@@ -69,7 +69,9 @@ def _is_darwin_system_root_alias(candidate: Path) -> bool:
         return False
 
 
-def _validate_ancestors_no_links(path: Path) -> None:
+def _validate_ancestors_no_links(path: Path) -> Path:
+    if ".." in path.parts:
+        raise ValueError("unsafe append log parent directory")
     abs_path = Path(os.path.abspath(os.fspath(path)))
     parent = abs_path.parent
     current = Path(parent.anchor)
@@ -82,6 +84,7 @@ def _validate_ancestors_no_links(path: Path) -> None:
             raise ValueError("unsafe append log parent directory")
         if not stat.S_ISDIR(st.st_mode):
             raise ValueError("unsafe append log parent directory")
+    return abs_path
 
 
 def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES, size: int | None = None) -> int:
@@ -117,7 +120,7 @@ def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES, size: int |
 
 
 def _open_checked_append_fd(path: Path, *, create: bool, mode: int = 0o600) -> tuple[int, bool]:
-    _validate_ancestors_no_links(path)
+    path = _validate_ancestors_no_links(path)
     pre_st: os.stat_result | None
     try:
         pre_st = os.lstat(path)

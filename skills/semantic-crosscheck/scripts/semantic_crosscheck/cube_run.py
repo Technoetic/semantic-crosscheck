@@ -42,7 +42,7 @@ from pathlib import Path
 
 from . import db, procutil
 from .cube_client import CubeClient
-from .result import EXIT_ENV, StageError
+from .result import EXIT_ENV, StageError, append_line_durable, trim_partial_trailing_line
 
 ADAPTER_DIR = Path(__file__).resolve().parents[2] / "adapters" / "cube"
 ADAPTER_FILES = ("server.js", "package.json", "package-lock.json")
@@ -346,15 +346,16 @@ def serve(cfg, run_dir: Path, log_path: Path | None = None):
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     lines: collections.deque = collections.deque(maxlen=200)
     ready = {"port": None}
-    log = open(log_path, "a", encoding="utf-8") if log_path else None
+    if log_path is not None:
+        trim_partial_trailing_line(log_path, create=True)
 
     def pump():
         for line in proc.stdout:
             line = line.rstrip("\n")
             lines.append(line)
-            if log:
-                log.write(line + "\n")
-                log.flush()
+            if log_path is not None:
+                clean = line.replace("\r", "").replace("\x00", "")
+                append_line_durable(log_path, clean, allow_empty=True, fsync_parent=True)
             if line.startswith("SXC_READY ") and ready["port"] is None:
                 ready["port"] = int(line.split()[1])
 
@@ -385,7 +386,5 @@ def serve(cfg, run_dir: Path, log_path: Path | None = None):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
-        t.join(timeout=10)             # let the pump drain the pipe before its file and the log are closed
+        t.join(timeout=10)             # let the pump drain the pipe before its stream is closed
         proc.stdout.close()
-        if log:
-            log.close()

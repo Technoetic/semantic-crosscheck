@@ -349,3 +349,13 @@ All v0.37.0 additions are original Python standard-library and `pg8000` implemen
 - [Holm (Scand. J. Stat. 1979), "A Simple Sequentially Rejective Multiple Test Procedure"](https://www.jstor.org/stable/4615733) (reused Reference Atlas source previously recorded for `agentic-vault` `v0.58.0`) for diagnostic-only step-down FWER adjustment (`holm_bonferroni_adjust`, `multiplicity_diagnostics`) in `tools/paired_release.py`.
 
 No external source code, Java/JVM library, paper artifact, or runtime dependency from these references is copied, installed, or bundled.
+
+## v0.38.0 crash-safe append-only log recovery, adversarial security audit protocol and reverse doc/security parity gate
+
+All v0.38.0 additions are original Python standard-library implementations with zero new runtime dependencies. They selectively adapt three engineering, crash-durability, and security-audit patterns conceptually informed by [Shirudo (`shirudo-dev/shirudo`)](https://github.com/shirudo-dev/shirudo) (`BSD-2-Clause`, commit `dbdb125edbdf2cc83344669cd50f8c07d723668a`):
+
+- crash-safe append-only log tail truncation (`last_line_end`, `trim_partial_trailing_line`, `append_line_durable`) with `ftruncate` rollback on write/`fsync` failure in `result.py` and `cube_run.py` (informed by `util/io.c`);
+- five-element adversarial security audit protocol with mandatory self-refutation, sibling-path variant hunting, and pairwise-disjoint three-state coverage matrix in `docs/security-audit-protocol.md` (informed by `.agents/skills/security-audit/`);
+- mechanical reverse Doc → Code CLI parity, `SECURITY.md` constant/path parity, and fail-closed audit report validation in `tools/check_doc_parity.py` (informed by `.github/scripts/check-docs.sh`).
+
+Linux eBPF/LSM kernel components, TPM 2.0 attestation, and the Java regex SQLi demo in `shirudo` are explicitly not adopted. No external source code or runtime dependency from `shirudo` is copied, installed, or bundled.

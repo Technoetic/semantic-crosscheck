@@ -66,7 +66,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import cube_gen, cube_run, db, ident, naming
-from .result import EXIT_CONFIG, StageError, check_status
+from .result import EXIT_CONFIG, StageError, check_status, reset_append_log
 
 OPERATORS = (
     "closure_depth_shift",
@@ -444,8 +444,8 @@ def _judge_raw(cfg, out: Path, mutant: Mutant, n: int, suite) -> tuple[str, dict
     log = run_dir / "server.log"
     try:
         cube_gen.write_model(mutant.model, run_dir / "model")
-        log.unlink(missing_ok=True)
-    except OSError as e:
+        reset_append_log(log)
+    except (OSError, ValueError) as e:
         return "error", {"witness": n, "reason": "write", "exception": type(e).__name__}
     try:
         with cube_run.serve(cfg, run_dir, log) as client:

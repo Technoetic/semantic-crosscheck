@@ -170,16 +170,22 @@ class DocSecurityParityAndAuditReportTest(unittest.TestCase):
     def test_detects_phantom_sxc_flag_in_fenced_doc(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp)
-            # Reuse the real parser via repo's skills path; populate minimal README with phantom flag
+            # Reuse the real parser via repo's skills path; populate minimal README with phantom stage & top-level flags
             (fake / "README.md").write_text(
-                "```bash\npython skills/semantic-crosscheck/scripts/sxc.py doctor --phantom-flag\n```\n",
+                "```bash\n"
+                "python skills/semantic-crosscheck/scripts/sxc.py doctor --phantom-flag\n"
+                "python skills/semantic-crosscheck/scripts/sxc.py --phantom-top\n"
+                "```\n",
                 encoding="utf-8",
             )
             with mock.patch.object(doc_parity, "_load_stage_options", return_value=doc_parity._load_stage_options(ROOT)):
                 res = doc_parity.check_fenced_cli_flags(fake)
             self.assertFalse(res["ok"])
-            self.assertEqual(len(res["phantom_doc_flags"]), 1)
-            self.assertEqual(res["phantom_doc_flags"][0]["flag"], "--phantom-flag")
+            self.assertEqual(len(res["phantom_doc_flags"]), 2)
+            self.assertEqual(
+                {entry["flag"] for entry in res["phantom_doc_flags"]},
+                {"--phantom-flag", "--phantom-top"},
+            )
 
     def test_validate_audit_report_enforces_five_elements_refutation_variants_and_coverage(self) -> None:
         good = _valid_audit_report()
@@ -197,9 +203,16 @@ class DocSecurityParityAndAuditReportTest(unittest.TestCase):
         bad_variants["findings"][0]["variant_hunt_paths"] = []
         self.assertIn("finding_0_missing_variant_hunt_paths", doc_parity.validate_audit_report(bad_variants)["errors"])
 
-        bad_cov = json.loads(json.dumps(good))
-        bad_cov["coverage"]["not_read"].append("./tools\\check_doc_parity.py")
-        self.assertIn("overlapping_coverage:read_clean&not_read", doc_parity.validate_audit_report(bad_cov)["errors"])
+        for sneaky in (
+            "./tools\\check_doc_parity.py",
+            "tools//check_doc_parity.py",
+            "tools/./check_doc_parity.py",
+            "docs/../tools/check_doc_parity.py",
+        ):
+            with self.subTest(sneaky=sneaky):
+                bad_cov = json.loads(json.dumps(good))
+                bad_cov["coverage"]["not_read"].append(sneaky)
+                self.assertIn("overlapping_coverage:read_clean&not_read", doc_parity.validate_audit_report(bad_cov)["errors"])
 
         bad_open = json.loads(json.dumps(good))
         bad_open["findings"][0]["status"] = "open"
@@ -227,23 +240,41 @@ class DocSecurityParityAndAuditReportTest(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertEqual(json.loads(buf.getvalue())["status"], "fail")
 
-    def test_cube_serve_preflights_unsafe_log_before_popen_and_truncates_oversized_utf8(self) -> None:
-        oversized = "가" * 30000  # 90,000 UTF-8 bytes > 65,536
-        trimmed = cube_run._truncate_utf8_bytes(oversized)
-        self.assertLessEqual(len(trimmed.encode("utf-8")), result.MAX_APPEND_LINE_BYTES)
+            # Duplicate JSON keys (e.g., verdict:"FAIL" then verdict:"PASS") must fail closed
+            dup_p = Path(tmp) / "audit-dup.json"
+            raw_pass = json.dumps(_valid_audit_report())
+            dup_raw = raw_pass.replace('"verdict": "PASS"', '"verdict": "FAIL", "verdict": "PASS"', 1)
+            dup_p.write_text(dup_raw, encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = doc_parity.main(["--repo", str(ROOT), "--audit-report", str(dup_p), "--json"])
+            self.assertEqual(rc, 1)
+            self.assertEqual(json.loads(buf.getvalue())["status"], "fail")
+
+    def test_reset_append_log_and_cube_serve_refuse_unsafe_targets_and_truncate_utf8(self) -> None:
+        # Exercise the multi-byte UTF-8 boundary truncation slow path explicitly
+        oversized = "가" * 100  # 300 UTF-8 bytes > 100-byte limit
+        trimmed = cube_run._truncate_utf8_bytes(oversized, limit=100)
+        self.assertLess(len(trimmed), len(oversized))
+        self.assertEqual(len(trimmed.encode("utf-8")), 99)  # 33 complete 3-byte chars, never split mid-char
         self.assertTrue(oversized.startswith(trimmed))
 
         with tempfile.TemporaryDirectory() as tmp:
+            # reset_append_log refuses hardlinked victim without truncating victim bytes
+            victim = Path(tmp) / "victim.log"
+            victim.write_bytes(b"PRECIOUS_DATA\n")
             run_dir = Path(tmp) / "run"
             (run_dir / "model").mkdir(parents=True)
-            real = Path(tmp) / "outside.log"
-            real.write_bytes(b"base\n")
             unsafe_log = run_dir / "server.log"
             try:
-                os.link(real, unsafe_log)
+                os.link(victim, unsafe_log)
             except OSError:
                 unsafe_log = None
             if unsafe_log is not None:
+                with self.assertRaises(ValueError):
+                    result.reset_append_log(unsafe_log)
+                self.assertEqual(victim.read_bytes(), b"PRECIOUS_DATA\n")
+
                 fake_cfg = mock.MagicMock()
                 fake_cfg.cube.version = "1.8.3"
                 with (
@@ -255,6 +286,40 @@ class DocSecurityParityAndAuditReportTest(unittest.TestCase):
                         with cube_run.serve(fake_cfg, run_dir, log_path=unsafe_log):
                             pass
                     popen_mock.assert_not_called()
+                self.assertEqual(victim.read_bytes(), b"PRECIOUS_DATA\n")
+
+            # Depth >= 2 ancestor junction / symlink traversal must fail closed
+            outside = Path(tmp) / "outside"
+            (outside / "sub").mkdir(parents=True)
+            outside_log = outside / "sub" / "server.log"
+            outside_log.write_bytes(b"KEEP_ME\n")
+            link_dir = Path(tmp) / "link_dir"
+            link_created = False
+            if os.name == "nt":
+                import subprocess
+                proc = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link_dir), str(outside)],
+                    capture_output=True,
+                    check=False,
+                )
+                link_created = proc.returncode == 0
+            else:
+                try:
+                    os.symlink(outside, link_dir)
+                    link_created = True
+                except OSError:
+                    link_created = False
+            if link_created:
+                nested = link_dir / "sub" / "server.log"
+                with self.assertRaises(ValueError):
+                    result.reset_append_log(nested)
+                with self.assertRaises(ValueError):
+                    result.append_line_durable(nested, "denied")
+                self.assertEqual(outside_log.read_bytes(), b"KEEP_ME\n")
+                if os.name == "nt":
+                    os.rmdir(link_dir)
+                else:
+                    link_dir.unlink()
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import errno
 import json
 import os
 import stat
+import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
@@ -22,13 +23,18 @@ EXIT_PASS, EXIT_FAIL, EXIT_CONFIG, EXIT_ENV = 0, 1, 2, 3
 MAX_APPEND_LINE_BYTES = 1024 * 1024
 _APPEND_CHUNK_BYTES = 4096
 _REPARSE_FLAG = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+_DARWIN_SYSTEM_SYMLINKS = {
+    "/var": "private/var",
+    "/tmp": "private/tmp",
+    "/etc": "private/etc",
+}
 
 
 def _fsync_dir(directory: Path) -> None:
     """Best-effort POSIX parent-directory fsync after atomic rename (Pillai et al., OSDI 2014)."""
     if os.name == "nt":
         return
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         dir_fd = os.open(str(directory), flags)
     except OSError:
@@ -49,6 +55,33 @@ def _is_reparse_or_symlink(st: os.stat_result) -> bool:
         return True
     attrs = getattr(st, "st_file_attributes", 0)
     return bool(attrs & _REPARSE_FLAG)
+
+
+def _is_darwin_system_root_alias(candidate: Path) -> bool:
+    if sys.platform != "darwin":
+        return False
+    expected = _DARWIN_SYSTEM_SYMLINKS.get(str(candidate))
+    if expected is None:
+        return False
+    try:
+        return os.readlink(str(candidate)) == expected
+    except OSError:
+        return False
+
+
+def _validate_ancestors_no_links(path: Path) -> None:
+    abs_path = Path(os.path.abspath(os.fspath(path)))
+    parent = abs_path.parent
+    current = Path(parent.anchor)
+    for part in parent.parts[1:]:
+        current = current / part
+        st = os.lstat(current)
+        if _is_reparse_or_symlink(st):
+            if _is_darwin_system_root_alias(current):
+                continue
+            raise ValueError("unsafe append log parent directory")
+        if not stat.S_ISDIR(st.st_mode):
+            raise ValueError("unsafe append log parent directory")
 
 
 def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES, size: int | None = None) -> int:
@@ -84,9 +117,7 @@ def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES, size: int |
 
 
 def _open_checked_append_fd(path: Path, *, create: bool, mode: int = 0o600) -> tuple[int, bool]:
-    parent_st = os.lstat(path.parent)
-    if _is_reparse_or_symlink(parent_st) or not stat.S_ISDIR(parent_st.st_mode):
-        raise ValueError("unsafe append log parent directory")
+    _validate_ancestors_no_links(path)
     pre_st: os.stat_result | None
     try:
         pre_st = os.lstat(path)
@@ -120,8 +151,11 @@ def _open_checked_append_fd(path: Path, *, create: bool, mode: int = 0o600) -> t
             post_st = os.lstat(path)
             if _is_reparse_or_symlink(post_st) or not stat.S_ISREG(post_st.st_mode) or post_st.st_nlink > 1:
                 raise ValueError("unsafe append log target")
-            if fst.st_ino and post_st.st_ino and (fst.st_ino != post_st.st_ino or fst.st_dev != post_st.st_dev):
-                raise ValueError("append log target changed during open")
+            if fst.st_ino and post_st.st_ino:
+                if fst.st_ino != post_st.st_ino:
+                    raise ValueError("append log target changed during open")
+                if fst.st_dev and post_st.st_dev and fst.st_dev != post_st.st_dev:
+                    raise ValueError("append log target changed during open")
         return fd, created
     except Exception:
         if fd >= 0:
@@ -152,6 +186,22 @@ def _validate_append_payload(
     if b"\n" in raw or b"\r" in raw or b"\x00" in raw:
         raise ValueError("append line contains embedded newline, CR, or NUL")
     return raw
+
+
+def reset_append_log(path: str | Path, *, mode: int = 0o600) -> None:
+    """Create or truncate ``path`` to 0 bytes fail-closed without following symlinks or hardlinks."""
+    target = Path(path)
+    fd, created = _open_checked_append_fd(target, create=True, mode=mode)
+    try:
+        os.ftruncate(fd, 0)
+        os.fsync(fd)
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    if created:
+        _fsync_dir(target.parent)
 
 
 def trim_partial_trailing_line(path: str | Path, *, create: bool = False, mode: int = 0o600) -> int:

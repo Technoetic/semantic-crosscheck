@@ -40,7 +40,7 @@ Once a defect class is confirmed in one stage or helper, hunt all sibling paths 
 Enforced mechanically by `tests/test_docs_cli.py`, `tests/test_docs_catalogue.py`, `tests/test_docs_security_parity.py`, and `tools/check_doc_parity.py`:
 
 - **CLI options (`sxc.parser()` ↔ `README.md`, `docs/reference/cli.md`, `commands/*.md`, `SKILL.md`, `docs/*.md`)**: forward (every stage option is documented) AND reverse (every `--flag` in fenced `sxc.py` doc invocations exists in `sxc.parser()`).
-- **`SECURITY.md` threat model ↔ code & security tests**: every cited repository file exists on disk; documented `sslmode` values, refused SSL parameters, Cube child `INHERITED_ENV_ALLOWLIST`, `CUBEJS_TESSERACT_SQL_PLANNER`, `DEFAULT_LIMIT`, and exit codes (`0`/`1`/`2`/`3`) match live code constants; and core security modules have security regression tests.
+- **`SECURITY.md` threat model ↔ code & security tests**: every cited repository file exists on disk; documented `sslmode` values, refused SSL parameters, Cube child `INHERITED_ENV_ALLOWLIST`, `CUBEJS_TESSERACT_SQL_PLANNER`, `DEFAULT_LIMIT`, and `EXIT_ENV` (`exit 3`) match live code constants (while `tests/test_docs_catalogue.py` verifies exit codes `0`/`1`/`2`/`3` against `docs/design.md`); and core security modules have security regression tests.
 
 ## 5. Three-State Coverage Matrix
 

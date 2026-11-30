@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -35,7 +36,7 @@ AUDIT_REPORT_SCHEMA = "semantic-crosscheck/security-audit-report/v1"
 _FENCE_RE = re.compile(r"^([`~]{3,})([^\n]*)$")
 _FLAG_RE = re.compile(r"(?<![\w-])(--[a-z][a-z0-9-]*)")
 _BACKTICK_RE = re.compile(r"`([^`\s]+)`")
-_SXC_CALL_RE = re.compile(r"(?:^|[\s/\\\"'])sxc\.py\s+([a-z][a-z0-9-]*)")
+_SXC_CALL_RE = re.compile(r"(?:^|[\s/\\\"'])sxc\.py\s+(--[a-z][a-z0-9-]*|[a-z][a-z0-9-]*)")
 _SHELL_LANGS = frozenset({"", "bash", "sh", "shell", "zsh", "text", "console", "powershell", "pwsh"})
 _FINDING_FIVE_ELEMENTS = (
     "adversary_and_input",
@@ -69,16 +70,19 @@ def _load_stage_options(repo_root: Path) -> tuple[set[str], dict[str, set[str]]]
         for opt in action.option_strings
         if opt.startswith("--")
     } | {"--help"}
-    sub_action = next(a for a in parser._actions if a.dest == "stage")
     stage_opts: dict[str, set[str]] = {}
-    for stage, sub_parser in sub_action.choices.items():
-        opts = {
-            opt
-            for action in sub_parser._actions
-            for opt in action.option_strings
-            if opt.startswith("--")
-        }
-        stage_opts[str(stage)] = opts | {"--help"}
+    for action in parser._actions:
+        if action.dest == "stage" and isinstance(action.choices, dict):
+            for stage, sub_parser in action.choices.items():
+                opts = {
+                    opt
+                    for sub_action in sub_parser._actions
+                    for opt in sub_action.option_strings
+                    if opt.startswith("--")
+                }
+                stage_opts[str(stage)] = opts | {"--help"}
+    if not stage_opts:
+        raise RuntimeError("missing stage subparsers")
     return top_opts, stage_opts
 
 
@@ -140,8 +144,40 @@ def _active_docs(repo_root: Path) -> list[Path]:
     return docs
 
 
+def _check_fenced_segment(
+    seg: str,
+    rel_doc: str,
+    lineno: int,
+    top_opts: set[str],
+    stage_opts: dict[str, set[str]],
+    unknown_stages: list[dict[str, Any]],
+    phantom_flags: list[dict[str, Any]],
+) -> int:
+    m = _SXC_CALL_RE.search(seg)
+    if not m:
+        return 0
+    token = m.group(1)
+    tail = seg[m.end():]
+    if token.startswith("--"):
+        for fl in (token, *_FLAG_RE.findall(tail)):
+            if fl not in top_opts:
+                phantom_flags.append({"doc": rel_doc, "line": lineno, "stage": "<top-level>", "flag": fl})
+        return 1
+    if token not in stage_opts:
+        unknown_stages.append({"doc": rel_doc, "line": lineno, "stage": token})
+        return 0
+    found = _FLAG_RE.findall(tail)
+    if not found:
+        return 0
+    allowed = stage_opts[token]
+    for fl in found:
+        if fl not in allowed:
+            phantom_flags.append({"doc": rel_doc, "line": lineno, "stage": token, "flag": fl})
+    return 1
+
+
 def check_fenced_cli_flags(repo_root: Path) -> dict[str, Any]:
-    """Verify every ``sxc.py <stage> --flag`` in fenced doc blocks exists in ``sxc.parser()``."""
+    """Verify every ``sxc.py <stage> --flag`` (and top-level flag) in fenced doc blocks exists in ``sxc.parser()``."""
     top_opts, stage_opts = _load_stage_options(repo_root)
     docs = _active_docs(repo_root)
     invocations_checked = 0
@@ -156,27 +192,9 @@ def check_fenced_cli_flags(repo_root: Path) -> dict[str, Any]:
                 continue
             for lineno, cmd in _join_continuations(blk_lines):
                 for seg in re.split(r"\s*(?:&&|\|\||;|\|)\s*", cmd):
-                    m = _SXC_CALL_RE.search(seg)
-                    if not m:
-                        continue
-                    stage = m.group(1)
-                    if stage.startswith("--"):
-                        continue
-                    tail = seg[m.end():]
-                    found = _FLAG_RE.findall(tail)
-                    if stage not in stage_opts:
-                        if f"--{stage}" not in top_opts:
-                            unknown_stages.append({"doc": rel_doc, "line": lineno, "stage": stage})
-                        continue
-                    if not found:
-                        continue
-                    invocations_checked += 1
-                    allowed = stage_opts[stage]
-                    for fl in found:
-                        if fl not in allowed:
-                            phantom_flags.append(
-                                {"doc": rel_doc, "line": lineno, "stage": stage, "flag": fl}
-                            )
+                    invocations_checked += _check_fenced_segment(
+                        seg, rel_doc, lineno, top_opts, stage_opts, unknown_stages, phantom_flags
+                    )
 
     ok = not (phantom_flags or unknown_stages)
     return {
@@ -264,11 +282,13 @@ def _nonempty_str(val: Any) -> bool:
 
 
 def _normalize_coverage_path(raw: str) -> str:
-    norm = raw.strip().replace("\\", "/")
+    stripped = raw.strip().replace("\\", "/")
+    if not stripped:
+        return ""
+    norm = posixpath.normpath(stripped)
     while norm.startswith("./"):
         norm = norm[2:]
-    norm = norm.rstrip("/")
-    return norm or raw.strip()
+    return norm or stripped
 
 
 def _parse_str_list(val: Any) -> list[str] | None:
@@ -364,13 +384,32 @@ def validate_audit_report(report: Any) -> dict[str, Any]:
     }
 
 
+def _loads_strict_json(raw: str) -> Any:
+    def _no_dups(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"duplicate_json_key:{k}")
+            out[k] = v
+        return out
+
+    def _reject_const(token: str) -> Any:
+        raise ValueError(f"non_finite_json_constant:{token}")
+
+    return json.loads(raw, object_pairs_hook=_no_dups, parse_constant=_reject_const)
+
+
 def run_parity_gate(repo_root: Path, *, audit_report_path: Path | None = None) -> dict[str, Any]:
     cli_res = check_fenced_cli_flags(repo_root)
     sec_res = check_security_claims_parity(repo_root)
     audit_res = None
     if audit_report_path is not None:
-        parsed = json.loads(audit_report_path.read_text(encoding="utf-8"))
-        audit_res = validate_audit_report(parsed)
+        try:
+            parsed = _loads_strict_json(audit_report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            audit_res = {"ok": False, "verdict": None, "errors": [f"invalid_audit_json:{exc}"]}
+        else:
+            audit_res = validate_audit_report(parsed)
     ok = (
         cli_res["ok"]
         and sec_res["ok"]

@@ -42,7 +42,7 @@ from pathlib import Path
 
 from . import db, procutil
 from .cube_client import CubeClient
-from .result import EXIT_ENV, StageError, append_line_durable, trim_partial_trailing_line
+from .result import EXIT_ENV, MAX_APPEND_LINE_BYTES, StageError, append_line_durable, trim_partial_trailing_line
 
 ADAPTER_DIR = Path(__file__).resolve().parents[2] / "adapters" / "cube"
 ADAPTER_FILES = ("server.js", "package.json", "package-lock.json")
@@ -323,6 +323,13 @@ def child_env(cfg, port: int, secret: str) -> dict:
     return env
 
 
+def _truncate_utf8_bytes(text: str, limit: int = MAX_APPEND_LINE_BYTES) -> str:
+    raw = text.encode("utf-8")
+    if len(raw) <= limit:
+        return text
+    return raw[:limit].decode("utf-8", errors="ignore")
+
+
 def _log_label(log_path: Path | None) -> str:
     return f"; see {Path(log_path).parent.name}/{Path(log_path).name}" if log_path else ""
 
@@ -340,22 +347,25 @@ def serve(cfg, run_dir: Path, log_path: Path | None = None):
     run_dir = Path(run_dir)
     if not (run_dir / "model").is_dir():
         raise StageError(f"no model directory in {run_dir.name}/: run `sxc.py cube` first", EXIT_ENV)
+    if log_path is not None:
+        trim_partial_trailing_line(log_path, create=True)
     secret = secrets.token_hex(32)
     env = child_env(cfg, int(cfg.cube.port), secret)
     proc = subprocess.Popen([node, str(home / "server.js")], cwd=str(run_dir), env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     lines: collections.deque = collections.deque(maxlen=200)
     ready = {"port": None}
-    if log_path is not None:
-        trim_partial_trailing_line(log_path, create=True)
 
     def pump():
         for line in proc.stdout:
             line = line.rstrip("\n")
             lines.append(line)
             if log_path is not None:
-                clean = line.replace("\r", "").replace("\x00", "")
-                append_line_durable(log_path, clean, allow_empty=True, fsync_parent=True)
+                clean = _truncate_utf8_bytes(line.replace("\r", "").replace("\x00", ""))
+                try:
+                    append_line_durable(log_path, clean, allow_empty=True, fsync_parent=True)
+                except (OSError, ValueError):
+                    pass
             if line.startswith("SXC_READY ") and ready["port"] is None:
                 ready["port"] = int(line.split()[1])
 

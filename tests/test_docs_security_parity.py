@@ -25,7 +25,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import check_doc_parity as doc_parity  # noqa: E402
-from semantic_crosscheck import result  # noqa: E402
+from semantic_crosscheck import cube_run, result  # noqa: E402
 
 
 def _valid_audit_report() -> dict:
@@ -198,7 +198,7 @@ class DocSecurityParityAndAuditReportTest(unittest.TestCase):
         self.assertIn("finding_0_missing_variant_hunt_paths", doc_parity.validate_audit_report(bad_variants)["errors"])
 
         bad_cov = json.loads(json.dumps(good))
-        bad_cov["coverage"]["not_read"].append("tools/check_doc_parity.py")
+        bad_cov["coverage"]["not_read"].append("./tools\\check_doc_parity.py")
         self.assertIn("overlapping_coverage:read_clean&not_read", doc_parity.validate_audit_report(bad_cov)["errors"])
 
         bad_open = json.loads(json.dumps(good))
@@ -214,6 +214,47 @@ class DocSecurityParityAndAuditReportTest(unittest.TestCase):
                 rc = doc_parity.main(["--repo", str(ROOT), "--audit-report", str(p), "--json"])
             self.assertEqual(rc, 0, buf.getvalue())
             self.assertEqual(json.loads(buf.getvalue())["status"], "pass")
+
+            # Structurally valid report with verdict="FAIL" must still fail the gate (exit 1)
+            fail_p = Path(tmp) / "audit-fail.json"
+            fail_report = _valid_audit_report()
+            fail_report["verdict"] = "FAIL"
+            fail_report["findings"][0]["status"] = "open"
+            fail_p.write_text(json.dumps(fail_report), encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = doc_parity.main(["--repo", str(ROOT), "--audit-report", str(fail_p), "--json"])
+            self.assertEqual(rc, 1)
+            self.assertEqual(json.loads(buf.getvalue())["status"], "fail")
+
+    def test_cube_serve_preflights_unsafe_log_before_popen_and_truncates_oversized_utf8(self) -> None:
+        oversized = "가" * 30000  # 90,000 UTF-8 bytes > 65,536
+        trimmed = cube_run._truncate_utf8_bytes(oversized)
+        self.assertLessEqual(len(trimmed.encode("utf-8")), result.MAX_APPEND_LINE_BYTES)
+        self.assertTrue(oversized.startswith(trimmed))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            (run_dir / "model").mkdir(parents=True)
+            real = Path(tmp) / "outside.log"
+            real.write_bytes(b"base\n")
+            unsafe_log = run_dir / "server.log"
+            try:
+                os.link(real, unsafe_log)
+            except OSError:
+                unsafe_log = None
+            if unsafe_log is not None:
+                fake_cfg = mock.MagicMock()
+                fake_cfg.cube.version = "1.8.3"
+                with (
+                    mock.patch.object(cube_run, "install_state", return_value="ok"),
+                    mock.patch.object(cube_run.procutil, "which", return_value="node"),
+                    mock.patch.object(cube_run.subprocess, "Popen") as popen_mock,
+                ):
+                    with self.assertRaises(ValueError):
+                        with cube_run.serve(fake_cfg, run_dir, log_path=unsafe_log):
+                            pass
+                    popen_mock.assert_not_called()
 
 
 if __name__ == "__main__":

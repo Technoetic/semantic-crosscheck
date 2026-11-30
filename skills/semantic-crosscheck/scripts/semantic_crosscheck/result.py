@@ -51,7 +51,7 @@ def _is_reparse_or_symlink(st: os.stat_result) -> bool:
     return bool(attrs & _REPARSE_FLAG)
 
 
-def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES) -> int:
+def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES, size: int | None = None) -> int:
     """Return byte offset immediately after the last ``\\n`` in ``fd`` (or 0).
 
     Adapted from ``shirudo-dev/shirudo`` ``util/io.c`` (BSD-2-Clause) so
@@ -60,10 +60,10 @@ def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES) -> int:
     """
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
-    size = os.fstat(fd).st_size
-    if size <= 0:
+    file_size = os.fstat(fd).st_size if size is None else size
+    if file_size <= 0:
         return 0
-    pos = size
+    pos = file_size
     while pos > 0:
         step = min(chunk_size, pos)
         pos -= step
@@ -120,6 +120,8 @@ def _open_checked_append_fd(path: Path, *, create: bool, mode: int = 0o600) -> t
             post_st = os.lstat(path)
             if _is_reparse_or_symlink(post_st) or not stat.S_ISREG(post_st.st_mode) or post_st.st_nlink > 1:
                 raise ValueError("unsafe append log target")
+            if fst.st_ino and post_st.st_ino and (fst.st_ino != post_st.st_ino or fst.st_dev != post_st.st_dev):
+                raise ValueError("append log target changed during open")
         return fd, created
     except Exception:
         if fd >= 0:
@@ -160,7 +162,7 @@ def trim_partial_trailing_line(path: str | Path, *, create: bool = False, mode: 
     fd, created = _open_checked_append_fd(target, create=create, mode=mode)
     try:
         size = os.fstat(fd).st_size
-        clean_end = last_line_end(fd)
+        clean_end = last_line_end(fd, size=size)
         trimmed = size - clean_end
         if trimmed > 0:
             os.ftruncate(fd, clean_end)
@@ -191,7 +193,7 @@ def append_line_durable(
     fd, created = _open_checked_append_fd(target, create=True, mode=mode)
     try:
         size = os.fstat(fd).st_size
-        clean_end = last_line_end(fd)
+        clean_end = last_line_end(fd, size=size)
         truncated_bytes = size - clean_end
         if truncated_bytes > 0:
             os.ftruncate(fd, clean_end)

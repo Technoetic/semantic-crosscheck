@@ -281,6 +281,8 @@ jobs:
         run: python tools/check_bom.py --tracked
       - name: Reject invisible Unicode and Bidi controls in tracked files
         run: python tools/check_unicode.py --tracked
+      - name: Reverse doc-vs-code CLI and SECURITY.md parity gate
+        run: python tools/check_doc_parity.py --repo . --json
       # Pinned official linux_amd64 tarball of rhysd/actionlint v1.7.12 (MIT), SHA-256 verified before extraction.
       - name: Workflow syntax and expression lint (actionlint)
         run: |
@@ -333,6 +335,7 @@ jobs:
             tools/run_paired_example.py \
             tools/check_bom.py \
             tools/check_unicode.py \
+            tools/check_doc_parity.py \
             tools/build_release_zip.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/__init__.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/_shacl_repair_worker.py \

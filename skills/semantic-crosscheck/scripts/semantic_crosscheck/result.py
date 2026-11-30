@@ -7,8 +7,11 @@ A result file is replaced atomically and removed before its stage runs again, so
 sees a half-written verdict or an earlier verdict left behind by an interrupted run.
 """
 
+import errno
 import json
 import os
+import stat
+import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
@@ -17,13 +20,21 @@ from pathlib import Path
 from .result_contract import SCHEMA_VERSION, STATUSES, ResultContractError, decode_result
 
 EXIT_PASS, EXIT_FAIL, EXIT_CONFIG, EXIT_ENV = 0, 1, 2, 3
+MAX_APPEND_LINE_BYTES = 1024 * 1024
+_APPEND_CHUNK_BYTES = 4096
+_REPARSE_FLAG = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+_DARWIN_SYSTEM_SYMLINKS = {
+    "/var": "private/var",
+    "/tmp": "private/tmp",
+    "/etc": "private/etc",
+}
 
 
 def _fsync_dir(directory: Path) -> None:
     """Best-effort POSIX parent-directory fsync after atomic rename (Pillai et al., OSDI 2014)."""
     if os.name == "nt":
         return
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         dir_fd = os.open(str(directory), flags)
     except OSError:
@@ -37,6 +48,241 @@ def _fsync_dir(directory: Path) -> None:
             os.close(dir_fd)
         except OSError:
             pass
+
+
+def _is_reparse_or_symlink(st: os.stat_result) -> bool:
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    attrs = getattr(st, "st_file_attributes", 0)
+    return bool(attrs & _REPARSE_FLAG)
+
+
+def _is_darwin_system_root_alias(candidate: Path) -> bool:
+    if sys.platform != "darwin":
+        return False
+    expected = _DARWIN_SYSTEM_SYMLINKS.get(str(candidate))
+    if expected is None:
+        return False
+    try:
+        return os.readlink(str(candidate)) == expected
+    except OSError:
+        return False
+
+
+def _validate_ancestors_no_links(path: Path) -> Path:
+    if ".." in path.parts:
+        raise ValueError("unsafe append log parent directory")
+    abs_path = Path(os.path.abspath(os.fspath(path)))
+    parent = abs_path.parent
+    current = Path(parent.anchor)
+    for part in parent.parts[1:]:
+        current = current / part
+        st = os.lstat(current)
+        if _is_reparse_or_symlink(st):
+            if _is_darwin_system_root_alias(current):
+                continue
+            raise ValueError("unsafe append log parent directory")
+        if not stat.S_ISDIR(st.st_mode):
+            raise ValueError("unsafe append log parent directory")
+    return abs_path
+
+
+def last_line_end(fd: int, *, chunk_size: int = _APPEND_CHUNK_BYTES, size: int | None = None) -> int:
+    """Return byte offset immediately after the last ``\\n`` in ``fd`` (or 0).
+
+    Adapted from ``shirudo-dev/shirudo`` ``util/io.c`` (BSD-2-Clause) so
+    append-only log writers can truncate crash-truncated partial trailing lines
+    before appending new records.
+    """
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+    file_size = os.fstat(fd).st_size if size is None else size
+    if file_size <= 0:
+        return 0
+    pos = file_size
+    while pos > 0:
+        step = min(chunk_size, pos)
+        pos -= step
+        os.lseek(fd, pos, os.SEEK_SET)
+        chunks: list[bytes] = []
+        remaining = step
+        while remaining > 0:
+            chunk = os.read(fd, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        buf = b"".join(chunks)
+        idx = buf.rfind(b"\n")
+        if idx != -1:
+            return pos + idx + 1
+    return 0
+
+
+def _open_checked_append_fd(path: Path, *, create: bool, mode: int = 0o600) -> tuple[int, bool]:
+    path = _validate_ancestors_no_links(path)
+    pre_st: os.stat_result | None
+    try:
+        pre_st = os.lstat(path)
+    except FileNotFoundError:
+        pre_st = None
+    if pre_st is not None:
+        if _is_reparse_or_symlink(pre_st) or not stat.S_ISREG(pre_st.st_mode) or pre_st.st_nlink > 1:
+            raise ValueError("unsafe append log target")
+
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    created = False
+    fd = -1
+    try:
+        if create and pre_st is None:
+            try:
+                fd = os.open(os.fspath(path), flags | os.O_CREAT | os.O_EXCL, mode)
+                created = True
+            except FileExistsError:
+                pre_st = os.lstat(path)
+                if _is_reparse_or_symlink(pre_st) or not stat.S_ISREG(pre_st.st_mode) or pre_st.st_nlink > 1:
+                    raise ValueError("unsafe append log target")
+                fd = os.open(os.fspath(path), flags)
+        else:
+            fd = os.open(os.fspath(path), flags)
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or fst.st_nlink > 1:
+            raise ValueError("unsafe append log target")
+        if pre_st is not None and os.name != "nt" and (fst.st_ino != pre_st.st_ino or fst.st_dev != pre_st.st_dev):
+            raise ValueError("append log target changed during open")
+        if os.name == "nt":
+            post_st = os.lstat(path)
+            if _is_reparse_or_symlink(post_st) or not stat.S_ISREG(post_st.st_mode) or post_st.st_nlink > 1:
+                raise ValueError("unsafe append log target")
+            if fst.st_ino and post_st.st_ino:
+                if fst.st_ino != post_st.st_ino:
+                    raise ValueError("append log target changed during open")
+                if fst.st_dev and post_st.st_dev and fst.st_dev != post_st.st_dev:
+                    raise ValueError("append log target changed during open")
+        return fd, created
+    except Exception:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        raise
+
+
+def _validate_append_payload(
+    line: str | bytes,
+    *,
+    max_line_bytes: int,
+    allow_empty: bool,
+) -> bytes:
+    if isinstance(line, str):
+        raw = line.encode("utf-8")
+    elif isinstance(line, (bytes, bytearray)):
+        raw = bytes(line)
+        raw.decode("utf-8")
+    else:
+        raise TypeError("line must be str or bytes")
+    if not allow_empty and len(raw) == 0:
+        raise ValueError("empty append line refused")
+    if len(raw) > max_line_bytes:
+        raise ValueError("append line exceeds max_line_bytes")
+    if b"\n" in raw or b"\r" in raw or b"\x00" in raw:
+        raise ValueError("append line contains embedded newline, CR, or NUL")
+    return raw
+
+
+def reset_append_log(path: str | Path, *, mode: int = 0o600) -> None:
+    """Create or truncate ``path`` to 0 bytes fail-closed without following symlinks or hardlinks."""
+    target = Path(path)
+    fd, created = _open_checked_append_fd(target, create=True, mode=mode)
+    try:
+        os.ftruncate(fd, 0)
+        os.fsync(fd)
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    if created:
+        _fsync_dir(target.parent)
+
+
+def trim_partial_trailing_line(path: str | Path, *, create: bool = False, mode: int = 0o600) -> int:
+    """Truncate any crash-truncated partial trailing line in ``path`` and return trimmed bytes."""
+    target = Path(path)
+    if not create and not target.exists() and not target.is_symlink():
+        return 0
+    fd, created = _open_checked_append_fd(target, create=create, mode=mode)
+    try:
+        size = os.fstat(fd).st_size
+        clean_end = last_line_end(fd, size=size)
+        trimmed = size - clean_end
+        if trimmed > 0:
+            os.ftruncate(fd, clean_end)
+            os.fsync(fd)
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    if created:
+        _fsync_dir(target.parent)
+    return trimmed
+
+
+def append_line_durable(
+    path: str | Path,
+    line: str | bytes,
+    *,
+    mode: int = 0o600,
+    max_line_bytes: int = MAX_APPEND_LINE_BYTES,
+    allow_empty: bool = False,
+    fsync_parent: bool = True,
+) -> dict[str, int | bool]:
+    """Durably append one complete newline-terminated line with crash-tail recovery and rollback."""
+    target = Path(path)
+    payload = _validate_append_payload(line, max_line_bytes=max_line_bytes, allow_empty=allow_empty)
+    frame = payload + b"\n"
+    fd, created = _open_checked_append_fd(target, create=True, mode=mode)
+    try:
+        size = os.fstat(fd).st_size
+        clean_end = last_line_end(fd, size=size)
+        truncated_bytes = size - clean_end
+        if truncated_bytes > 0:
+            os.ftruncate(fd, clean_end)
+            os.fsync(fd)
+        os.lseek(fd, clean_end, os.SEEK_SET)
+        try:
+            written = 0
+            view = memoryview(frame)
+            while written < len(frame):
+                n = os.write(fd, view[written:])
+                if n <= 0:
+                    raise OSError(errno.EIO, "short write")
+                written += n
+            os.fsync(fd)
+        except OSError:
+            try:
+                os.ftruncate(fd, clean_end)
+                os.fsync(fd)
+            except OSError:
+                pass
+            raise
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    if created and fsync_parent:
+        _fsync_dir(target.parent)
+    return {
+        "bytes_written": len(frame),
+        "clean_end": clean_end,
+        "truncated_bytes": truncated_bytes,
+        "had_partial_tail": truncated_bytes > 0,
+        "new_size": clean_end + len(frame),
+        "created": created,
+    }
 
 
 @dataclass

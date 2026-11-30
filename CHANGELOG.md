@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0] - 2026-11-30
+
+- Add pure-stdlib crash-safe append-only log durability (`last_line_end`, `trim_partial_trailing_line`, `append_line_durable`) in `result.py` and wire it into `cube_run.serve()` for `server.log`, rejecting embedded `\n`/`\r`/`\0`, symlinks, reparse points, and hardlinks, truncating crash-truncated trailing partial lines before append, fsyncing, and rolling back via `ftruncate` on write/`fsync` errors (informed by `shirudo-dev/shirudo` `util/io.c`, BSD-2-Clause).
+- Add the structured adversarial security audit protocol (`docs/security-audit-protocol.md`, referenced from `SECURITY.md`) specifying the five-element finding contract, explicit Not-Findings rules, mandatory self-refutation, global sibling-path variant hunting, bidirectional claims-vs-code checks, and pairwise-disjoint three-state coverage matrix (`read_clean` / `not_read` / `out_of_scope`).
+- Add `tools/check_doc_parity.py` (wired into CI `hygiene` and `ty` in `static`) enforcing reverse Doc → Code CLI flag parity across fenced `sxc.py` blocks, bidirectional `SECURITY.md` file-path & security-constant parity (`db.SSLMODES`, `db.UNSUPPORTED_SSL`, `cube_run.INHERITED_ENV_ALLOWLIST`, `SQL_PLANNER_VAR`, `DEFAULT_LIMIT`, `EXIT_ENV`), and fail-closed validation of `semantic-crosscheck/security-audit-report/v1` audit reports, alongside regression tests in `tests/test_docs_security_parity.py`.
+- Zero new runtime dependencies; `compat_v0_21_1` goldens and Cube `1.8.3` lockfile unchanged. Engine fingerprints change; rerun operational stages after upgrading. See [release scope and verification](docs/releases/v0.38.0.md).
+
 ## [0.37.0] - 2026-11-28
 
 - Extend zero-extra-round-trip PostgreSQL 17 catalog guards in `doctor.py` and `grain.py` (preserving `statement_budget = 5` in `grain`):
@@ -1269,3 +1276,5 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.36.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.36.0
 
 [0.37.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.37.0
+
+[0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0

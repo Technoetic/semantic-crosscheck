@@ -52,7 +52,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import compare, cube_gen, cube_run, db, ident, knowledge_sources, naming, stage_build, stage_cube
-from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError
+from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError, reset_append_log
 
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SEVERITY = ("error", "fail", "not_run")
@@ -421,7 +421,7 @@ def _stage(res: Result, conn, fcfg, env: str, work: Path, cases: list, fixture: 
 def _run_cases(res: Result, conn, fcfg, env: str, work: Path, planned: list, kinds: dict, built: list, source: dict,
                fixture: dict) -> None:
     log = work / "server.log"
-    log.write_text("", encoding="utf-8")
+    reset_append_log(log)
     relations = fixture_relations(fcfg, built)
     ran, problem = [], {}
     with share_locks(env, fcfg, relations) as locked:

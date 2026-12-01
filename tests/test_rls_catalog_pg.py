@@ -1071,8 +1071,8 @@ class RlsAndNullsNotDistinctPostgresTest(unittest.TestCase):
             "SELECT fact_id, sxc_demo.v039_secdef(fact_id) AS out_id FROM sxc_demo.v039_child;"
             "GRANT SELECT ON sxc_demo.v039_parent, sxc_demo.v039_child, sxc_demo.v039_rls_src, "
             "sxc_demo.v039_mv_unpop, sxc_demo.v039_v_over_mv, sxc_demo.v039_mv_pop, sxc_demo.v039_v_secdef "
-            "TO sxc_check;"
-            "GRANT EXECUTE ON FUNCTION sxc_demo.v039_secdef(integer) TO sxc_check;"
+            f'TO "{self.fx.check}";'
+            f'GRANT EXECUTE ON FUNCTION sxc_demo.v039_secdef(integer) TO "{self.fx.check}";'
         )
         adm = pgfixture._admin(self.fx.name)
         try:

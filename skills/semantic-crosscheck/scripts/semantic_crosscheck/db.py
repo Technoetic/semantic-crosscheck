@@ -176,6 +176,18 @@ def _parse(dsn: str, env_name: str) -> dict:
             "database": p["database"], "ssl_context": ssl_context(p["sslmode"], p["sslrootcert"], env_name)}
 
 
+def dsn_endpoint(dsn: str) -> tuple[str, int, str] | None:
+    """Structural (host, port, database) of a PostgreSQL URI, or None when malformed.
+
+    Used by endpoint-isolation guards (such as expect) so unsupported libpq query parameters
+    or PG* environment variables on an operational DSN never prevent same-database detection.
+    """
+    parts = _split(dsn) if isinstance(dsn, str) else None
+    if parts is None:
+        return None
+    return (parts["host"] or "127.0.0.1").lower(), int(parts["port"] or 5432), parts["database"] or "postgres"
+
+
 def redact(dsn: str) -> str:
     """scheme://user@host:port/database of a DSN, without password or parameters; never raises."""
     parts = _split(dsn) if isinstance(dsn, str) else None

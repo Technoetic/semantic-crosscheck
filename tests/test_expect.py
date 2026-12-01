@@ -405,6 +405,23 @@ class GuardTest(unittest.TestCase):
         self.assertIn("SXC_T_EXPECT_CUBE", str(raised.exception))
         self.assertNotIn("sentinel", str(raised.exception))
 
+        # Operational DSNs carrying libpq parameters refused by db.parse_dsn() still block same-DB fixture runs.
+        for op_query in (
+            "?sslmode=verify-full&channel_binding=require",
+            "?sslmode=verify-full&target_session_attrs=read-write",
+            "?sslcert=/tmp/client.crt",
+            "?sslmode=verify-full&sslmode=disable",
+        ):
+            with self.subTest(op_query=op_query):
+                op_env = {
+                    "SXC_T_EXPECT_OPERATIONAL": f"postgresql://prod_ro@127.0.0.1:5432/sxc_operational_sentinel{op_query}",
+                    "SXC_T_EXPECT_OWNER": f"postgresql://prod_owner@127.0.0.1:5432/sxc_operational_sentinel{op_query}",
+                    FIXTURE_ENV: "postgresql://fixture@127.0.0.1:5432/sxc_operational_sentinel?sslmode=verify-full",
+                }
+                e = self.run_guarded(op_env, args())
+                self.assertEqual(e.exit_code, EXIT_CONFIG)
+                self.assertIn("same database", str(e))
+
     def test_a_dedicated_database_passes_the_guard(self):
         fixture = "postgresql://xc_check@127.0.0.1:5432/sxc_fixture"
         with patch.dict(os.environ, {**OPERATIONAL, FIXTURE_ENV: fixture}):

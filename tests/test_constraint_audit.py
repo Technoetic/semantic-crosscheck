@@ -523,6 +523,51 @@ class ConstraintAuditTest(AuditInputs):
         payload = json.loads(self.artifact().read_text())
         self.assertEqual(payload['classification'], 'outside_declared_domain')
 
+    def test_relaxing_unique_nulls_not_distinct_and_two_column_check_records_deltas(self):
+        from semantic_crosscheck import constraint_audit as ca
+        schema_doc = {'version': 1, 'tables': {'window': {'columns': [
+            {'name': 'k', 'type': 'text', 'values': [None, 'A']},
+            {'name': 'start_date', 'type': 'date', 'values': ['2026-01-01', '2026-01-10']},
+            {'name': 'end_date', 'type': 'date', 'values': ['2026-01-05']},
+        ], 'rows': [1, 2]}}}
+        schema_path = self.root / 'v039_schema.json'
+        schema_path.write_text(json.dumps(schema_doc), encoding='utf-8')
+        spec = witness.load(schema_path)
+        cons_doc = {
+            'version': 1,
+            'tables': {'window': {'unique': [{'columns': ['k'], 'nulls_not_distinct': True}]}},
+            'checks': [{'table': 'window', 'column': 'start_date', 'op': 'le', 'other_column': 'end_date'}],
+        }
+        cons_path = self.root / 'v039_cons.json'
+        cons_path.write_text(json.dumps(cons_doc), encoding='utf-8')
+        orig = constraints.load(cons_path, spec.schema)
+        audit_doc = {
+            'version': 1,
+            'constraints_sha256': orig.sha256,
+            'provenance': [
+                {'rule': '/tables/window/unique/0', 'source': 'catalog'},
+                {'rule': '/checks/0', 'source': 'human'},
+            ],
+            'relax': ['/tables/window/unique/0', '/checks/0'],
+        }
+        audit_path = self.root / 'v039_audit.json'
+        audit_path.write_text(json.dumps(audit_doc), encoding='utf-8')
+        audit_dir = self.root / 'v039_out'
+        audit_dir.mkdir()
+        args = SimpleNamespace(
+            constraints=str(cons_path),
+            constraint_audit=str(audit_path),
+            witness_schema=str(schema_path),
+            reference_sql=str(self.root / 'reference.sql'),
+            candidate_sql=str(self.root / 'candidate.sql'),
+            replay=None,
+        )
+        plan = ca._plan(args, spec, audit_dir)
+        self.assertEqual(plan.summary['normalized_rule_deltas'],
+                         {'not_null': 0, 'unique': 1, 'foreign_keys': 0, 'checks': 1})
+        self.assertEqual(plan.relaxed.unique_nulls_not_distinct, ())
+        self.assertEqual(plan.relaxed.column_checks, ())
+
 
 if __name__ == '__main__':
     unittest.main()

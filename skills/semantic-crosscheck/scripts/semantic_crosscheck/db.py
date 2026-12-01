@@ -23,6 +23,29 @@ from .result import EXIT_ENV, StageError
 
 SSLMODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
 UNSUPPORTED_SSL = ("sslcert", "sslkey", "sslpassword", "sslcrl", "sslcrldir", "sslcertmode")
+UNSUPPORTED_LIBPQ_SECURITY = (
+    "channel_binding",
+    "sslnegotiation",
+    "target_session_attrs",
+    "sslminprotocolversion",
+    "sslmaxprotocolversion",
+    "gssencmode",
+    "require_auth",
+)
+UNSUPPORTED_PG_ENV = {
+    "PGSSLCERT": "sslcert",
+    "PGSSLKEY": "sslkey",
+    "PGSSLCRL": "sslcrl",
+    "PGSSLCRLDIR": "sslcrldir",
+    "PGSSLCERTMODE": "sslcertmode",
+    "PGCHANNELBINDING": "channel_binding",
+    "PGSSLNEGOTIATION": "sslnegotiation",
+    "PGTARGETSESSIONATTRS": "target_session_attrs",
+    "PGSSLMINPROTOCOLVERSION": "sslminprotocolversion",
+    "PGSSLMAXPROTOCOLVERSION": "sslmaxprotocolversion",
+    "PGGSSENCMODE": "gssencmode",
+    "PGREQUIREAUTH": "require_auth",
+}
 CONNECT_TIMEOUT_S = 30
 MIN_SERVER_VERSION = 170000   # MERGE ... RETURNING merge_action(), WHEN NOT MATCHED BY SOURCE, COPY ON_ERROR
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})|%00")
@@ -42,14 +65,18 @@ def _decode(part: str | None) -> str | None:
     return urllib.parse.unquote(part, errors="strict")
 
 
-def _params(query: str) -> dict:
-    """key=value&... with percent-decoding only ('+' stays '+', as in libpq); the last value of a key wins."""
-    out = {}
+def _params(query: str) -> list[tuple[str, str]]:
+    """Ordered (key, value) pairs with percent-decoding only ('+' stays '+', as in libpq)."""
+    out: list[tuple[str, str]] = []
     for item in query.split("&") if query else ():
         key, eq, value = item.partition("=")
         if not eq or not key:
             raise ValueError("bad parameter")
-        out[_decode(key)] = _decode(value)
+        decoded_key = _decode(key)
+        decoded_value = _decode(value)
+        if decoded_key is None or decoded_value is None:
+            raise ValueError("bad parameter")
+        out.append((decoded_key, decoded_value))
     return out
 
 
@@ -82,15 +109,28 @@ def parse_dsn(dsn: str, env_name: str) -> dict:
     parts = _split(dsn)
     if parts is None:
         raise StageError(f"{env_name} {_MALFORMED}", EXIT_ENV) from DsnError("malformed")
-    params = parts["params"]
-    unsupported = sorted(set(params) & set(UNSUPPORTED_SSL))
-    if unsupported:
-        raise StageError(f"{env_name}: DSN parameter {unsupported[0]} is not supported (client certificates and "
+    seen: dict[str, list[str]] = {}
+    for key, value in parts["params"]:
+        seen.setdefault(key.lower(), []).append(value)
+    unsupported_ssl = sorted(set(seen) & set(UNSUPPORTED_SSL))
+    if unsupported_ssl:
+        raise StageError(f"{env_name}: DSN parameter {unsupported_ssl[0]} is not supported (client certificates and "
                          "revocation lists are not implemented)", EXIT_ENV) from DsnError("unsupported_parameter")
-    sslmode = params.get("sslmode", "")
+    unsupported_sec = sorted(set(seen) & set(UNSUPPORTED_LIBPQ_SECURITY))
+    if unsupported_sec:
+        raise StageError(f"{env_name}: DSN parameter {unsupported_sec[0]} is not supported (libpq transport/session "
+                         "enforcement is not implemented)", EXIT_ENV) from DsnError("unsupported_parameter")
+    for pg_var in sorted(UNSUPPORTED_PG_ENV):
+        if os.environ.get(pg_var):
+            raise StageError(f"{env_name}: environment variable {pg_var} is not supported "
+                             f"({UNSUPPORTED_PG_ENV[pg_var]} is not implemented)", EXIT_ENV) from DsnError("unsupported_parameter")
+    for sec_key in ("sslmode", "sslrootcert"):
+        if len(seen.get(sec_key, ())) > 1:
+            raise StageError(f"{env_name}: duplicate DSN parameter {sec_key} is not allowed", EXIT_ENV) from DsnError("duplicate_parameter")
+    sslmode = (seen["sslmode"][0] if "sslmode" in seen else "") or os.environ.get("PGSSLMODE", "")
     if sslmode and sslmode not in SSLMODES:
         raise StageError(f"{env_name}: sslmode must be one of {', '.join(SSLMODES)}", EXIT_ENV) from DsnError("sslmode")
-    rootcert = params.get("sslrootcert", "")
+    rootcert = (seen["sslrootcert"][0] if "sslrootcert" in seen else "") or os.environ.get("PGSSLROOTCERT", "")
     if rootcert and rootcert != "system":
         rootcert = str(Path(rootcert).expanduser().resolve())     # the Cube child runs from another directory
     return {"user": parts["user"] or "", "password": parts["password"] or os.environ.get("PGPASSWORD"),
@@ -109,6 +149,8 @@ def dsn_from_env(env_name: str, purpose: str = "PostgreSQL DSN") -> dict:
 def ssl_context(sslmode: str, rootcert: str, env_name: str):
     """pg8000's ssl_context for an sslmode: False (no TLS), None (TLS if offered, unverified), True (TLS required,
     unverified) or a verifying ssl.SSLContext."""
+    if sslmode and sslmode not in SSLMODES:
+        raise StageError(f"{env_name}: sslmode must be one of {', '.join(SSLMODES)}", EXIT_ENV) from DsnError("sslmode")
     if sslmode == "disable":
         return False
     if sslmode in ("", "allow", "prefer"):

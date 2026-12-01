@@ -383,6 +383,122 @@ class StructuredReductionTest(unittest.TestCase):
                 profile=fk_profile,
             )
 
+    def test_fk_aware_ddmin_prelude_cuts_trials_handles_multiparent_and_replays_strictly(self):
+        # 1. Classic 32-parent + 32-child FK witness (P5): collapses ~725 steps / 591 invalid trials to <40 steps / 0 invalid.
+        schema = {
+            'parent': (('pid', 'integer'),),
+            'child': (('cid', 'integer'), ('pid', 'integer'), ('active', 'boolean')),
+        }
+        profile = self.profile({
+            'version': 1,
+            'tables': {'parent': {'primary_key': ['pid']}, 'child': {'primary_key': ['cid']}},
+            'foreign_keys': [{'table': 'child', 'columns': ['pid'],
+                              'references': {'table': 'parent', 'columns': ['pid']}}],
+        }, schema)
+        fixture = {
+            'parent': [[i] for i in range(32)],
+            'child': [[i, i, True] for i in range(32)],
+        }
+        calls = []
+
+        def predicate(trial):
+            calls.append(len(trial['parent']) + len(trial['child']))
+            return any(r[0] == 7 for r in trial['parent']) and any(r[1] == 7 and r[2] is not None for r in trial['child'])
+
+        reduced = reduction.shrink(fixture, predicate, 200, profile=profile, schema=schema)
+        self.assertEqual(reduced['tables'], {'parent': [[7]], 'child': [[7, 7, False]]})
+        self.assertTrue(reduced['deletion_1_minimal'])
+        self.assertFalse(reduced['budget_exhausted'])
+        self.assertLess(reduced['invalid_domain_trials'], 10)
+        self.assertGreaterEqual(reduced['operation_counts']['dependency_chunk_deletion']['accepted'], 1)
+        self.assertEqual(reduced['operation_counts']['chunk_deletion'], {'attempted': 0, 'accepted': 0})
+        self.assertLess(reduced['steps'], 40)
+        self.assertEqual(reduction.replay_trace(fixture, reduced['trace'], schema=schema, profile=profile), reduced['tables'])
+
+        # 2. Multi-parent FK schema (child references both left_parent and right_parent) reduces and replays cleanly.
+        mp_schema = {
+            'left_p': (('lid', 'integer'),),
+            'right_p': (('rid', 'integer'),),
+            'edge': (('eid', 'integer'), ('lid', 'integer'), ('rid', 'integer')),
+        }
+        mp_profile = self.profile({
+            'version': 1,
+            'tables': {
+                'left_p': {'primary_key': ['lid']},
+                'right_p': {'primary_key': ['rid']},
+                'edge': {'primary_key': ['eid']},
+            },
+            'foreign_keys': [
+                {'table': 'edge', 'columns': ['lid'], 'references': {'table': 'left_p', 'columns': ['lid']}},
+                {'table': 'edge', 'columns': ['rid'], 'references': {'table': 'right_p', 'columns': ['rid']}},
+            ],
+        }, mp_schema)
+        mp_fixture = {
+            'left_p': [[i] for i in range(8)],
+            'right_p': [[i] for i in range(8)],
+            'edge': [[i, i, i] for i in range(8)],
+        }
+        mp_reduced = reduction.shrink(
+            mp_fixture,
+            lambda t: any(r[0] == 5 for r in t['edge']),
+            200,
+            profile=mp_profile,
+            schema=mp_schema,
+        )
+        self.assertEqual(mp_reduced['tables'], {'left_p': [[5]], 'right_p': [[5]], 'edge': [[5, 5, 5]]})
+        self.assertTrue(mp_reduced['deletion_1_minimal'])
+        self.assertLess(mp_reduced['invalid_domain_trials'], 10)
+        self.assertGreaterEqual(mp_reduced['operation_counts']['dependency_chunk_deletion']['accepted'], 1)
+        self.assertEqual(reduction.replay_trace(mp_fixture, mp_reduced['trace'], schema=mp_schema, profile=mp_profile),
+                         mp_reduced['tables'])
+
+        # 3. Replay rejects forged dependency_chunk_deletion operations (missing dependants, smuggled rows, non-FK, single-seed).
+        forged = [
+            # Omitted dependent children:
+            [{'operation': 'dependency_chunk_deletion', 'table': 'parent',
+              'seed_indices': [0, 1], 'indices': {'parent': [0, 1]}}],
+            # Extra smuggled parent row outside seed closure:
+            [{'operation': 'dependency_chunk_deletion', 'table': 'parent',
+              'seed_indices': [0, 1], 'indices': {'parent': [0, 1, 2], 'child': [0, 1, 2]}}],
+            # Non-contiguous seeds:
+            [{'operation': 'dependency_chunk_deletion', 'table': 'parent',
+              'seed_indices': [0, 2], 'indices': {'parent': [0, 2], 'child': [0, 2]}}],
+            # Length-1 seed:
+            [{'operation': 'dependency_chunk_deletion', 'table': 'parent',
+              'seed_indices': [0], 'indices': {'parent': [0], 'child': [0]}}],
+            # Extra untrusted field:
+            [{'operation': 'dependency_chunk_deletion', 'table': 'parent',
+              'seed_indices': [0, 1], 'indices': {'parent': [0, 1], 'child': [0, 1]}, 'extra': 'ROW-VALUE'}],
+        ]
+        for trace in forged:
+            with self.subTest(forged=trace), self.assertRaises(ValueError) as failure:
+                reduction.replay_trace(fixture, trace, schema=schema, profile=profile)
+            self.assertNotIn('ROW-VALUE', str(failure.exception))
+
+        # Rejected on FK-free profile:
+        with self.assertRaises(ValueError):
+            reduction.replay_trace(
+                fixture,
+                [{'operation': 'dependency_chunk_deletion', 'table': 'parent',
+                  'seed_indices': [0, 1], 'indices': {'parent': [0, 1]}}],
+                schema=schema,
+                profile=None,
+            )
+
+        # Single-seed cycle masquerading as dependency_chunk_deletion is rejected.
+        fk_profile = self.cyclic_profile()
+        fk_fixture = self.fixture()
+        fk_fixture['part'] = [['A', None, 'B', None, None], ['B', None, 'A', None, None],
+                              ['C', None, 'C', None, None], ['D', None, 'C', None, None]]
+        with self.assertRaises(ValueError):
+            reduction.replay_trace(
+                fk_fixture,
+                [{'operation': 'dependency_chunk_deletion', 'table': 'part',
+                  'seed_indices': [0, 1], 'indices': {'part': [0, 1]}}],
+                schema=ce.SCHEMA,
+                profile=fk_profile,
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

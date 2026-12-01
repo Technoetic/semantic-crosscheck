@@ -100,7 +100,10 @@ class QuotedCallTest(unittest.TestCase):
     def test_quoted_known_volatile_calls_are_rejected_in_both_inputs(self):
         expressions = ['"random"()', 'pg_catalog . "random" ( )',
                        '"pg_catalog" . "clock_timestamp" ( )',
-                       '"nextval"(\'x\')', '"gen_random_uuid"()']
+                       '"nextval"(\'x\')', '"gen_random_uuid"()',
+                       '"random_normal"()', '"uuidv7"()', '"setseed"(0.5)',
+                       '"currval"(\'s\')', '"lastval"()', '"txid_current"()',
+                       '"pg_current_xact_id"()']
         for builder in (tlp._query, tlp._norec_query):
             for expression in expressions:
                 for spec in (self.spec(relation='SELECT ' + expression + ' FROM stock'),

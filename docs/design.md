@@ -212,19 +212,22 @@ exit 3, so one run lists everything to fix.
 
 ### 3.1 TLS
 
-| `sslmode` in the DSN | Python stages (pg8000) | Cube child |
+| `sslmode` in the DSN (or `PGSSLMODE`) | Python stages (pg8000) | Cube child |
 |---|---|---|
 | `disable` | no TLS | `CUBEJS_DB_SSL=false` |
-| `allow`, `prefer` or none | TLS when the server offers it, unverified | `CUBEJS_DB_SSL=false` (no TLS) |
+| absent | TLS when the server offers it, unverified | `CUBEJS_DB_SSL=false` (no TLS) |
+| `allow`, `prefer` | TLS when the server offers it, unverified | refused with exit 3 (Cube cannot negotiate opportunistic TLS and will not silently downgrade to plaintext) |
 | `require` | TLS required, unverified | `CUBEJS_DB_SSL=true`, `CUBEJS_DB_SSL_REJECT_UNAUTHORIZED=false` |
-| `verify-ca` | certificate checked against `sslrootcert` (or the system store when it is absent or `system`), no host name check | `CUBEJS_DB_SSL=true`, `CUBEJS_DB_SSL_REJECT_UNAUTHORIZED=true`, `CUBEJS_DB_SSL_CA=<absolute sslrootcert>`; Node.js then also checks the host name |
+| `verify-ca` | certificate checked against `sslrootcert` / `PGSSLROOTCERT` (or the system store when absent or `system`), no host name check | `CUBEJS_DB_SSL=true`, `CUBEJS_DB_SSL_REJECT_UNAUTHORIZED=true`, `CUBEJS_DB_SSL_CA=<absolute sslrootcert>`; Node.js then also checks the host name |
 | `verify-full` | certificate and host name checked | as `verify-ca` |
 
-Another `sslmode` value is exit 3 (`<VAR>: sslmode must be one of disable, allow, prefer, require, verify-ca,
-verify-full`); an `sslrootcert` that cannot be loaded as a PEM file is exit 3; a relative `sslrootcert` is
-resolved against the current directory. `sslcert`, `sslkey`, `sslpassword`, `sslcrl`, `sslcrldir` and
-`sslcertmode` are refused with exit 3 (client certificates and revocation lists are not implemented). Other DSN
-parameters are ignored.
+DSN query parameter keys are matched case-insensitively and duplicate `sslmode` or `sslrootcert` keys are refused with
+exit 3. Another `sslmode` value is exit 3 (`<VAR>: sslmode must be one of disable, allow, prefer, require, verify-ca,
+verify-full`); an `sslrootcert` that cannot be loaded as a PEM file is exit 3; a relative `sslrootcert` (or
+`PGSSLROOTCERT`) is resolved against the current directory. `sslcert`, `sslkey`, `sslpassword`, `sslcrl`, `sslcrldir`,
+`sslcertmode`, `channel_binding`, `sslnegotiation`, `target_session_attrs`, `sslminprotocolversion`,
+`sslmaxprotocolversion`, `gssencmode`, `require_auth`, and their corresponding `PG*` environment variables are refused
+with exit 3 rather than silently ignored. Other non-security DSN parameters are ignored.
 
 ## 4. Shared modules (stable contracts)
 

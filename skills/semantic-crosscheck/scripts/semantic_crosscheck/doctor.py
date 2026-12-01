@@ -47,6 +47,7 @@ from .result import EXIT_CONFIG, Result, StageError
 COMPONENTS = ("core", "reason", "cube")
 MIN_PYTHON, MIN_PG, MIN_JAVA = (3, 11), 170000, 11
 MIN_PG_NULLS_NOT_DISTINCT = 150000
+MIN_PG_18 = 180000
 WRITE_PRIVILEGES = ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "TRIGGER")
 PROBE_TIMEOUT_S = 60
 PLUGIN_ROOT = Path(__file__).resolve().parents[4]          # holds requirements/ (the repository root)
@@ -54,12 +55,33 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[4]          # holds requirements/
 
 def _privileges_sql(server_version_num: int = MIN_PG) -> str:
     """Catalog privilege, RLS, index and relation-hygiene query for one relation."""
+    ver = int(server_version_num)
     nulls_not_distinct = (
         "coalesce((SELECT bool_or(i.indisunique AND i.indisvalid AND i.indisready "
         "AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnullsnotdistinct) "
         "FROM pg_catalog.pg_index i WHERE i.indrelid = c.oid), false)"
-        if int(server_version_num) >= MIN_PG_NULLS_NOT_DISTINCT
+        if ver >= MIN_PG_NULLS_NOT_DISTINCT
         else "false"
+    )
+    not_enforced = (
+        "coalesce((SELECT count(*) FROM pg_catalog.pg_constraint con "
+        "WHERE con.conrelid = c.oid AND con.contype IN ('c', 'f') AND NOT con.conenforced), 0)::integer"
+        if ver >= MIN_PG_18
+        else "0::integer"
+    )
+    child_not_enforced = (
+        "(SELECT count(*) FROM pg_catalog.pg_constraint con "
+        "WHERE con.conrelid IN (SELECT oid FROM parts) AND con.contype IN ('c', 'f') "
+        "AND con.coninhcount = 0 AND NOT con.conenforced)"
+        if ver >= MIN_PG_18
+        else "0"
+    )
+    virtual_generated = (
+        "coalesce((SELECT count(*) FROM pg_catalog.pg_attribute a "
+        "WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped "
+        "AND a.attgenerated = 'v'), 0)::integer"
+        if ver >= MIN_PG_18
+        else "0::integer"
     )
     return f"""
     SELECT n.oid IS NOT NULL AS schema_exists, c.oid IS NOT NULL AS table_exists,
@@ -98,6 +120,11 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
            coalesce((SELECT count(*) FROM pg_catalog.pg_constraint con
                      WHERE con.conrelid = c.oid AND con.contype IN ('c', 'f') AND NOT con.convalidated), 0)::integer
              AS unvalidated_constraints,
+           {not_enforced} AS not_enforced_constraints,
+           coalesce((SELECT count(*) FROM pg_catalog.pg_trigger t
+                     WHERE t.tgrelid = c.oid AND t.tgconstraint <> 0
+                       AND t.tgenabled IN ('D', 'R')), 0)::integer
+             AS disabled_constraint_triggers,
            coalesce((SELECT count(*) FROM pg_catalog.pg_index i
                      WHERE i.indrelid = c.oid AND (NOT i.indisvalid OR NOT i.indisready)), 0)::integer
              AS invalid_indexes,
@@ -105,6 +132,7 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
                      WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
                        AND a.attgenerated <> ''), 0)::integer
              AS generated_columns,
+           {virtual_generated} AS virtual_generated_columns,
            coalesce((SELECT count(DISTINCT col.oid)
                      FROM pg_catalog.pg_attribute a
                      JOIN pg_catalog.pg_collation col ON col.oid = a.attcollation
@@ -112,15 +140,25 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
                        AND col.collversion IS NOT NULL
                        AND col.collversion IS DISTINCT FROM pg_collation_actual_version(col.oid)), 0)::integer
              AS mismatched_column_collations,
+           coalesce((SELECT count(*)
+                     FROM pg_catalog.pg_attribute a
+                     JOIN pg_catalog.pg_collation col ON col.oid = a.attcollation
+                     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                       AND NOT col.collisdeterministic), 0)::integer
+             AS nondeterministic_collation_columns,
            coalesce(children.child_partition_row_security, false) AS child_partition_row_security,
            coalesce(children.child_foreign_partitions, false) AS child_foreign_partitions,
            coalesce(children.child_unlogged_partitions, false) AS child_unlogged_partitions,
            coalesce(children.child_unvalidated_constraints, 0)::integer AS child_unvalidated_constraints,
+           coalesce(children.child_not_enforced_constraints, 0)::integer AS child_not_enforced_constraints,
+           coalesce(children.child_disabled_constraint_triggers, 0)::integer AS child_disabled_constraint_triggers,
            coalesce(children.child_invalid_indexes, 0)::integer AS child_invalid_indexes,
            coalesce(vdeps.view_volatile_functions, 0)::integer AS view_volatile_functions,
+           coalesce(vdeps.view_security_definer_functions, 0)::integer AS view_security_definer_functions,
            coalesce(vdeps.view_dep_rls_tables, false) AS view_dep_rls_tables,
            coalesce(vdeps.view_dep_unlogged_tables, false) AS view_dep_unlogged_tables,
-           coalesce(vdeps.view_dep_foreign_tables, false) AS view_dep_foreign_tables
+           coalesce(vdeps.view_dep_foreign_tables, false) AS view_dep_foreign_tables,
+           coalesce(vdeps.view_dep_unpopulated_mvs, false) AS view_dep_unpopulated_mvs
     FROM (SELECT 1) AS one
     LEFT JOIN pg_namespace n ON n.nspname = :schema
     LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = :table AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
@@ -139,6 +177,12 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
                 AND con.contype IN ('c', 'f')
                 AND con.coninhcount = 0
                 AND NOT con.convalidated) AS child_unvalidated_constraints,
+             {child_not_enforced} AS child_not_enforced_constraints,
+             (SELECT count(*)
+              FROM pg_catalog.pg_trigger t
+              WHERE t.tgrelid IN (SELECT oid FROM parts)
+                AND t.tgconstraint <> 0
+                AND t.tgenabled IN ('D', 'R')) AS child_disabled_constraint_triggers,
              (SELECT count(*)
               FROM pg_catalog.pg_index i
               WHERE i.indrelid IN (SELECT oid FROM parts)
@@ -148,11 +192,11 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
     ) AS children ON c.oid IS NOT NULL
     LEFT JOIN LATERAL (
       WITH RECURSIVE vrel(oid) AS (
-        SELECT c.oid WHERE c.relkind = 'v'
+        SELECT c.oid WHERE c.relkind IN ('v', 'm')
         UNION
         SELECT dep.refobjid
         FROM vrel vr
-        JOIN pg_catalog.pg_class vc ON vc.oid = vr.oid AND vc.relkind = 'v'
+        JOIN pg_catalog.pg_class vc ON vc.oid = vr.oid AND vc.relkind IN ('v', 'm')
         JOIN pg_catalog.pg_rewrite rw ON rw.ev_class = vc.oid AND rw.ev_type = '1'
         JOIN pg_catalog.pg_depend dep ON dep.objid = rw.oid
           AND dep.classid = 'pg_catalog.pg_rewrite'::regclass
@@ -170,7 +214,7 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
       vfuncs AS (
         SELECT DISTINCT dep.refobjid AS func_oid
         FROM vrel vr
-        JOIN pg_catalog.pg_class vc ON vc.oid = vr.oid AND vc.relkind = 'v'
+        JOIN pg_catalog.pg_class vc ON vc.oid = vr.oid AND vc.relkind IN ('v', 'm')
         JOIN pg_catalog.pg_rewrite rw ON rw.ev_class = vc.oid AND rw.ev_type = '1'
         JOIN pg_catalog.pg_depend dep ON dep.objid = rw.oid
           AND dep.classid = 'pg_catalog.pg_rewrite'::regclass
@@ -181,12 +225,17 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
               FROM vfuncs vf
               JOIN pg_catalog.pg_proc pr ON pr.oid = vf.func_oid
               WHERE pr.provolatile = 'v') AS view_volatile_functions,
+             (SELECT count(*)
+              FROM vfuncs vf
+              JOIN pg_catalog.pg_proc pr ON pr.oid = vf.func_oid
+              WHERE pr.prosecdef) AS view_security_definer_functions,
              bool_or(dc.relrowsecurity) AS view_dep_rls_tables,
              bool_or(dc.relpersistence = 'u') AS view_dep_unlogged_tables,
-             bool_or(dc.relkind = 'f') AS view_dep_foreign_tables
+             bool_or(dc.relkind = 'f') AS view_dep_foreign_tables,
+             bool_or(dc.relkind = 'm' AND NOT dc.relispopulated) AS view_dep_unpopulated_mvs
       FROM vrel_all va
       JOIN pg_catalog.pg_class dc ON dc.oid = va.oid
-    ) AS vdeps ON c.oid IS NOT NULL AND c.relkind = 'v'
+    ) AS vdeps ON c.oid IS NOT NULL AND c.relkind IN ('v', 'm')
 """
 
 
@@ -446,6 +495,31 @@ def collation_version_warnings(row: dict) -> list[str]:
 
 def _index_and_column_warnings(name: str, row: dict) -> list[str]:
     warnings: list[str] = []
+    disabled_trig = int(row.get("disabled_constraint_triggers", 0))
+    if disabled_trig > 0:
+        warnings.append(
+            f"entities.{name}: source relation has {disabled_trig} disabled or replica-only internal constraint "
+            "trigger(s) in pg_trigger (tgconstraint<>0, tgenabled IN ('D','R')); foreign-key enforcement can be "
+            "bypassed while pg_constraint.convalidated remains true"
+        )
+    child_disabled_trig = int(row.get("child_disabled_constraint_triggers", 0))
+    if child_disabled_trig > 0:
+        warnings.append(
+            f"entities.{name}: child partition(s) or inherited relation(s) have {child_disabled_trig} disabled or "
+            "replica-only internal constraint trigger(s) in pg_trigger (tgconstraint<>0, tgenabled IN ('D','R'))"
+        )
+    not_enforced = int(row.get("not_enforced_constraints", 0))
+    if not_enforced > 0:
+        warnings.append(
+            f"entities.{name}: source relation has {not_enforced} NOT ENFORCED CHECK/FOREIGN KEY constraint(s) in "
+            "pg_constraint (conenforced=false); neither existing nor newly written rows are enforced against them"
+        )
+    child_not_enforced = int(row.get("child_not_enforced_constraints", 0))
+    if child_not_enforced > 0:
+        warnings.append(
+            f"entities.{name}: child partition(s) or inherited relation(s) have {child_not_enforced} local NOT "
+            "ENFORCED CHECK/FOREIGN KEY constraint(s) in pg_constraint (conenforced=false)"
+        )
     invalid_idx = int(row.get("invalid_indexes", 0))
     if invalid_idx > 0:
         warnings.append(
@@ -465,37 +539,65 @@ def _index_and_column_warnings(name: str, row: dict) -> list[str]:
             f"entities.{name}: source relation defines {gen_cols} generated column(s) in pg_attribute "
             "(attgenerated<>''); derived column values depend on their PostgreSQL generation expression"
         )
+    virtual_gen = int(row.get("virtual_generated_columns", 0))
+    if virtual_gen > 0:
+        warnings.append(
+            f"entities.{name}: source relation defines {virtual_gen} VIRTUAL generated column(s) in pg_attribute "
+            "(attgenerated='v', PostgreSQL 18+); values are recomputed on read rather than stored on disk"
+        )
+    nondet_colls = int(row.get("nondeterministic_collation_columns", 0))
+    if nondet_colls > 0:
+        warnings.append(
+            f"entities.{name}: source relation uses {nondet_colls} column(s) with a nondeterministic collation in "
+            "pg_collation (collisdeterministic=false); PostgreSQL string equality and grouping can collapse "
+            "distinct Unicode byte sequences that Python, Cube and RDF treat as different"
+        )
     return warnings
 
 
 def _view_dependency_warnings(name: str, row: dict) -> list[str]:
-    if str(row.get("relkind", "")) != "v":
+    relkind = str(row.get("relkind", ""))
+    if relkind not in ("v", "m"):
         return []
+    label = "source view" if relkind == "v" else "source materialized view"
     warnings: list[str] = []
     volatile_funcs = int(row.get("view_volatile_functions", 0))
     if volatile_funcs > 0:
         warnings.append(
-            f"entities.{name}: source view references {volatile_funcs} unpinned VOLATILE function(s) via "
+            f"entities.{name}: {label} references {volatile_funcs} unpinned VOLATILE function(s) via "
             "pg_rewrite/pg_depend (provolatile='v'; pinned built-in pg_catalog functions are omitted by pg_depend); "
             "volatile functions can return different values across statements inside a single REPEATABLE READ snapshot"
         )
+    secdef_funcs = int(row.get("view_security_definer_functions", 0))
+    if secdef_funcs > 0:
+        warnings.append(
+            f"entities.{name}: {label} references {secdef_funcs} SECURITY DEFINER function(s) via "
+            "pg_rewrite/pg_depend (prosecdef=true); even with security_invoker=true, those functions execute with "
+            "the function owner's privileges and can bypass invoker permissions or RLS"
+        )
     if row.get("view_dep_rls_tables"):
         warnings.append(
-            f"entities.{name}: source view depends on underlying relation(s) with PostgreSQL row-level security "
+            f"entities.{name}: {label} depends on underlying relation(s) with PostgreSQL row-level security "
             "enabled (view_dep_rls_tables=true); visible rows can differ across roles depending on view "
             "security_invoker and underlying RLS policies"
         )
     if row.get("view_dep_unlogged_tables"):
         warnings.append(
-            f"entities.{name}: source view depends on underlying UNLOGGED relation(s) "
+            f"entities.{name}: {label} depends on underlying UNLOGGED relation(s) "
             "(view_dep_unlogged_tables=true); unlogged tables are truncated automatically after an unclean "
             "shutdown or crash"
         )
     if row.get("view_dep_foreign_tables"):
         warnings.append(
-            f"entities.{name}: source view depends on underlying foreign table(s) "
+            f"entities.{name}: {label} depends on underlying foreign table(s) "
             "(view_dep_foreign_tables=true); foreign tables do not participate in PostgreSQL REPEATABLE READ "
             "snapshot isolation across statements or stages"
+        )
+    if row.get("view_dep_unpopulated_mvs"):
+        warnings.append(
+            f"entities.{name}: {label} depends on an unpopulated materialized view "
+            "(view_dep_unpopulated_mvs=true, relispopulated=false); querying it will fail at runtime until "
+            "REFRESH MATERIALIZED VIEW is run"
         )
     return warnings
 
@@ -588,18 +690,26 @@ def _privileges(conn, cfg, res: Result, hints: dict, server_version_num: int = M
         view_security_invoker = bool(r.get("view_security_invoker", False))
         view_security_barrier = bool(r.get("view_security_barrier", False))
         unvalidated = int(r.get("unvalidated_constraints", 0))
+        not_enforced = int(r.get("not_enforced_constraints", 0))
+        disabled_trig = int(r.get("disabled_constraint_triggers", 0))
         invalid_indexes = int(r.get("invalid_indexes", 0))
         child_invalid_indexes = int(r.get("child_invalid_indexes", 0))
         generated_columns = int(r.get("generated_columns", 0))
+        virtual_generated_columns = int(r.get("virtual_generated_columns", 0))
         child_rls = bool(r.get("child_partition_row_security", False))
         child_foreign = bool(r.get("child_foreign_partitions", False))
         child_unlogged = bool(r.get("child_unlogged_partitions", False))
         child_unvalidated = int(r.get("child_unvalidated_constraints", 0))
+        child_not_enforced = int(r.get("child_not_enforced_constraints", 0))
+        child_disabled_trig = int(r.get("child_disabled_constraint_triggers", 0))
         mismatched_colls = int(r.get("mismatched_column_collations", 0))
+        nondet_colls = int(r.get("nondeterministic_collation_columns", 0))
         view_volatile_functions = int(r.get("view_volatile_functions", 0))
+        view_secdef_functions = int(r.get("view_security_definer_functions", 0))
         view_dep_rls = bool(r.get("view_dep_rls_tables", False))
         view_dep_unlogged = bool(r.get("view_dep_unlogged_tables", False))
         view_dep_foreign = bool(r.get("view_dep_foreign_tables", False))
+        view_dep_unpopulated_mvs = bool(r.get("view_dep_unpopulated_mvs", False))
         unpopulated_mv = r["table_exists"] and relkind == "m" and not is_populated
         ok = r["table_exists"] and r["can_use"] and r["can_select"] and not unpopulated_mv
         res.add(f"privileges:select:{name}", _st(ok), f"entities.{name}", schema_exists=r["schema_exists"],
@@ -607,9 +717,11 @@ def _privileges(conn, cfg, res: Result, hints: dict, server_version_num: int = M
                 is_populated=is_populated, schema_usage=r["can_use"], select=r["can_select"],
                 view_security_invoker=view_security_invoker, view_security_barrier=view_security_barrier,
                 view_volatile_functions=view_volatile_functions,
+                view_security_definer_functions=view_secdef_functions,
                 view_dep_rls_tables=view_dep_rls,
                 view_dep_unlogged_tables=view_dep_unlogged,
                 view_dep_foreign_tables=view_dep_foreign,
+                view_dep_unpopulated_mvs=view_dep_unpopulated_mvs,
                 row_security=bool(r.get("row_security", False)),
                 force_row_security=bool(r.get("force_row_security", False)),
                 bypass_rls=bool(r.get("bypass_rls", False)),
@@ -620,9 +732,15 @@ def _privileges(conn, cfg, res: Result, hints: dict, server_version_num: int = M
                 invalid_indexes=invalid_indexes,
                 child_invalid_indexes=child_invalid_indexes,
                 generated_columns=generated_columns,
+                virtual_generated_columns=virtual_generated_columns,
                 unvalidated_constraints=unvalidated,
                 child_unvalidated_constraints=child_unvalidated,
+                not_enforced_constraints=not_enforced,
+                child_not_enforced_constraints=child_not_enforced,
+                disabled_constraint_triggers=disabled_trig,
+                child_disabled_constraint_triggers=child_disabled_trig,
                 mismatched_column_collations=mismatched_colls,
+                nondeterministic_collation_columns=nondet_colls,
                 has_rules=has_rules)
         if not ok:
             hints.setdefault(f"privileges:select:{name}", select_hint(cfg, name, r))

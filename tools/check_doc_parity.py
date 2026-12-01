@@ -249,6 +249,9 @@ def check_security_claims_parity(repo_root: Path) -> dict[str, Any]:
     for param in db.UNSUPPORTED_SSL:
         if f"`{param}`" not in sec_text:
             missing_constants.append(f"unsupported_ssl:{param}")
+    for param in db.UNSUPPORTED_LIBPQ_SECURITY:
+        if f"`{param}`" not in sec_text:
+            missing_constants.append(f"unsupported_libpq_security:{param}")
     for env_var in sorted(cube_run.INHERITED_ENV_ALLOWLIST):
         if f"`{env_var}`" not in sec_text:
             missing_constants.append(f"env_allowlist:{env_var}")

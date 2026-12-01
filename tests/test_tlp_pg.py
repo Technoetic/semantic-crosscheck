@@ -71,6 +71,22 @@ class TlpPostgresTest(unittest.TestCase):
                 self.assertTrue(answer['equal'])
                 self.assertEqual(answer['baseline_aggregate'], expected)
 
+    def test_actual_min_and_max_across_partitions_empty_and_all_null(self):
+        for agg_fn, relation, expected in (
+            ('min', 'SELECT qty FROM stock', Decimal('0.000')),
+            ('max', 'SELECT qty FROM stock', None),  # checked for equality below with positive value
+            ('min', 'SELECT qty FROM stock WHERE FALSE', None),
+            ('max', 'SELECT qty FROM stock WHERE qty IS NULL', None),
+        ):
+            with self.subTest(agg_fn=agg_fn, relation=relation):
+                spec = self.spec(relation_sql=relation, aggregate={'function': agg_fn, 'column': 'qty'})
+                answer = self.evaluate(spec)
+                self.assertTrue(answer['equal'])
+                if expected is not None or 'WHERE' in relation:
+                    self.assertEqual(answer['baseline_aggregate'], expected)
+                else:
+                    self.assertGreater(answer['baseline_aggregate'], Decimal('0'))
+
     def test_wrong_null_omission_and_union_distinct_are_real_detected_disagreements(self):
         spec = self.spec()
         # Replace only the transform, then run actual SQL + real checker.

@@ -64,7 +64,8 @@ class DsnCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {})
         patcher.start()
         self.addCleanup(patcher.stop)
-        os.environ.pop("PGPASSWORD", None)
+        for var in ("PGPASSWORD", "PGSSLMODE", "PGSSLROOTCERT", *db.UNSUPPORTED_PG_ENV):
+            os.environ.pop(var, None)
         FakeConnection.made = []
         FakeConnection.version = "170004"
 
@@ -149,6 +150,85 @@ class ParseTest(DsnCase):
         self.assertEqual(Path(p["sslrootcert"]).name, "ca+root.pem")
         self.assertEqual(db.parse_dsn("postgresql://u@h/db?sslmode=verify-full&sslrootcert=system", ENV)["sslrootcert"],
                          "system")
+
+    def test_case_insensitive_keys_duplicates_unsupported_libpq_and_pgssl_env(self):
+        # Uppercase/mixed-case keys are normalized instead of silently downgraded.
+        p = db.parse_dsn("postgresql://u@h/db?SSLMODE=verify-full&SslRootCert=certs/ca.pem", ENV)
+        self.assertEqual(p["sslmode"], "verify-full")
+        self.assertEqual(Path(p["sslrootcert"]).name, "ca.pem")
+        self.assertTrue(Path(p["sslrootcert"]).is_absolute())
+
+        # Uppercase unsupported SSL params and unsupported libpq transport/session params fail closed.
+        for query, expected in (
+            ("SSLCERT=/tmp/client.crt", "sslcert"),
+            ("SslKey=/tmp/client.key", "sslkey"),
+            ("channel_binding=require", "channel_binding"),
+            ("CHANNEL_BINDING=require", "channel_binding"),
+            ("sslnegotiation=direct", "sslnegotiation"),
+            ("target_session_attrs=read-only", "target_session_attrs"),
+            ("sslminprotocolversion=TLSv1.3", "sslminprotocolversion"),
+            ("sslmaxprotocolversion=TLSv1.3", "sslmaxprotocolversion"),
+            ("gssencmode=require", "gssencmode"),
+            ("require_auth=scram-sha-256", "require_auth"),
+        ):
+            with self.subTest(query=query):
+                with self.assertRaises(StageError) as caught:
+                    db.parse_dsn(f"postgresql://u:{SECRET}@h/db?{query}", ENV)
+                self.assertEqual(caught.exception.exit_code, EXIT_ENV)
+                self.assertIn(expected, str(caught.exception))
+                self.assertIsInstance(caught.exception.__cause__, db.DsnError)
+                self.assertNotIn(SECRET, str(caught.exception))
+
+        # Duplicate sslmode / sslrootcert keys fail closed regardless of case or order.
+        for query, key in (
+            ("sslmode=verify-full&sslmode=disable", "sslmode"),
+            ("SSLMODE=verify-full&sslmode=verify-full", "sslmode"),
+            ("sslrootcert=a.pem&SSLROOTCERT=b.pem", "sslrootcert"),
+        ):
+            with self.subTest(dup=query):
+                with self.assertRaises(StageError) as caught:
+                    db.parse_dsn(f"postgresql://u:{SECRET}@h/db?{query}", ENV)
+                self.assertEqual(caught.exception.exit_code, EXIT_ENV)
+                self.assertIn(f"duplicate DSN parameter {key}", str(caught.exception))
+                self.assertIsInstance(caught.exception.__cause__, db.DsnError)
+                self.assertNotIn(SECRET, str(caught.exception))
+
+        # PGSSLMODE and PGSSLROOTCERT apply when absent from DSN, and explicit DSN overrides them.
+        os.environ["PGSSLMODE"] = "verify-full"
+        os.environ["PGSSLROOTCERT"] = "certs/env-ca.pem"
+        from_env = db.parse_dsn("postgresql://u@h/db", ENV)
+        self.assertEqual(from_env["sslmode"], "verify-full")
+        self.assertEqual(Path(from_env["sslrootcert"]).name, "env-ca.pem")
+        self.assertTrue(Path(from_env["sslrootcert"]).is_absolute())
+        overridden = db.parse_dsn("postgresql://u@h/db?sslmode=disable&sslrootcert=system", ENV)
+        self.assertEqual((overridden["sslmode"], overridden["sslrootcert"]), ("disable", "system"))
+
+        # Invalid PGSSLMODE fails closed.
+        os.environ["PGSSLMODE"] = "VERIFY-FULL"
+        with self.assertRaises(StageError) as caught:
+            db.parse_dsn("postgresql://u@h/db", ENV)
+        self.assertEqual(caught.exception.exit_code, EXIT_ENV)
+        self.assertIn("sslmode must be one of", str(caught.exception))
+        os.environ.pop("PGSSLMODE", None)
+        os.environ.pop("PGSSLROOTCERT", None)
+
+        # Unsupported PG* TLS/security environment variables fail closed without echoing values.
+        for pg_var in sorted(db.UNSUPPORTED_PG_ENV):
+            with self.subTest(pg_var=pg_var):
+                os.environ[pg_var] = f"secret-{SECRET}"
+                try:
+                    with self.assertRaises(StageError) as caught:
+                        db.parse_dsn("postgresql://u@h/db", ENV)
+                    self.assertEqual(caught.exception.exit_code, EXIT_ENV)
+                    self.assertIn(pg_var, str(caught.exception))
+                    self.assertNotIn(SECRET, str(caught.exception))
+                finally:
+                    os.environ.pop(pg_var, None)
+
+        # Direct ssl_context calls reject unknown sslmode fail-closed.
+        with self.assertRaises(StageError) as caught:
+            db.ssl_context("verify_full", "", ENV)
+        self.assertEqual(caught.exception.exit_code, EXIT_ENV)
 
 
 class SslModeTest(DsnCase):

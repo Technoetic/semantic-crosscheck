@@ -107,9 +107,12 @@ protection against between-probe replacement, or a shared PostgreSQL/Cube MVCC s
 
 A DSN may carry the password in the URL (percent-encoded: reserved characters such as `/ # ? @ : %` in the
 user name or password must be encoded); when it does not, `PGPASSWORD` is used. TLS settings go in the
-DSN: `?sslmode=disable|allow|prefer|require|verify-ca|verify-full` and `sslrootcert=<file>` (or
-`system`); see SECURITY.md for what each mode verifies. `sslcert`, `sslkey`, `sslpassword`, `sslcrl`,
-`sslcrldir` and `sslcertmode` are refused. A malformed DSN is exit 3 naming only the variable.
+DSN (case-insensitive parameter keys, no duplicate `sslmode`/`sslrootcert`): `?sslmode=disable|allow|prefer|require|verify-ca|verify-full`
+and `sslrootcert=<file>` (or `system`), or via `PGSSLMODE` / `PGSSLROOTCERT` when omitted from the DSN; see
+SECURITY.md for what each mode verifies (Cube refuses explicit `allow`/`prefer` with exit 3 rather than downgrading
+to plaintext). `sslcert`, `sslkey`, `sslpassword`, `sslcrl`, `sslcrldir`, `sslcertmode`, `channel_binding`,
+`sslnegotiation`, `target_session_attrs`, `sslminprotocolversion`, `sslmaxprotocolversion`, `gssencmode`,
+`require_auth` and their `PG*` environment variables are refused. A malformed DSN is exit 3 naming only the variable.
 
 ## `[entities.<name>]`
 

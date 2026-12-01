@@ -184,6 +184,12 @@ def _plan(args, spec, directory):
         if not after <= before:
             raise ValueError('Projection widened declarations unexpectedly')
         deltas[name] = len(before - after)
+    if not set(relaxed.unique_nulls_not_distinct) <= set(original.unique_nulls_not_distinct):
+        raise ValueError('Projection widened declarations unexpectedly')
+    before_col_checks, after_col_checks = set(original.column_checks), set(relaxed.column_checks)
+    if not after_col_checks <= before_col_checks:
+        raise ValueError('Projection widened declarations unexpectedly')
+    deltas['checks'] += len(before_col_checks - after_col_checks)
     if not any(deltas.values()):
         raise ValueError('No effective relaxation')
     ids = {rule: f'r{index:04d}' for index, rule in enumerate(sorted(catalog), 1)}

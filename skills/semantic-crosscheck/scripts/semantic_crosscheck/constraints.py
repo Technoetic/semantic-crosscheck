@@ -24,6 +24,7 @@ RULE_LIMIT = 128
 CELL_LIMIT = 4096
 ROW_LIMIT = 10000
 OPS = frozenset(('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in'))
+COLUMN_CHECK_OPS = frozenset(('eq', 'ne', 'lt', 'le', 'gt', 'ge'))
 _DECIMAL = re.compile(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z')
 _INTEGER = re.compile(r'[+-]?[0-9]+\Z')
 _NUMERIC_TYPE = re.compile(r'numeric\(([0-9]+),([0-9]+)\)\Z')
@@ -41,6 +42,8 @@ class Profile:
     unique: tuple
     foreign_keys: tuple
     checks: tuple
+    unique_nulls_not_distinct: tuple = ()
+    column_checks: tuple = ()
 
     def unchanged(self):
         try:
@@ -130,6 +133,10 @@ def _value(value, kind, literal=False):
         if not isinstance(value, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
             raise ValueError('ISO date scalar')
         return dt.date.fromisoformat(value)
+    if kind == 'boolean':
+        if type(value) is not bool:
+            raise ValueError('Boolean scalar')
+        return value
     if kind == 'integer':
         if isinstance(value, bool) or not isinstance(value, (int, str)):
             raise ValueError('Integer scalar')
@@ -157,6 +164,12 @@ def _value(value, kind, literal=False):
     raise ValueError('Unsupported synthetic type')
 
 
+def _compare_scalar(left, op, right):
+    return (left == right if op == 'eq' else left != right if op == 'ne' else
+            left < right if op == 'lt' else left <= right if op == 'le' else
+            left > right if op == 'gt' else left >= right)
+
+
 def load(path, schema):
     """Validate a whole profile before any connection; retain its exact byte hash."""
     try:
@@ -171,7 +184,7 @@ def load(path, schema):
             raise ValueError('Profile version')
         if not isinstance(document['tables'], dict) or len(document['tables']) > len(schema):
             raise ValueError('Tables map')
-        not_null, unique, foreign_keys, checks = [], [], [], []
+        not_null, unique, unique_nnd, foreign_keys, checks, column_checks = [], [], [], [], [], []
         for table, rules in document['tables'].items():
             _table(table, schema)
             _fields(rules, set(), {'primary_key', 'unique', 'not_null'})
@@ -183,11 +196,22 @@ def load(path, schema):
                 key = _columns(table, rules['primary_key'], schema)
                 unique.append((table, key))
                 not_null.extend((table, index) for index in key)
-            for names in _list(rules.get('unique', [])):
-                key = (table, _columns(table, names, schema))
+            for entry in _list(rules.get('unique', [])):
+                if isinstance(entry, dict):
+                    _fields(entry, {'columns'}, {'columns', 'nulls_not_distinct'})
+                    cols = _columns(table, entry['columns'], schema)
+                    nnd = entry.get('nulls_not_distinct', False)
+                    if type(nnd) is not bool:
+                        raise ValueError('Unique nulls_not_distinct')
+                else:
+                    cols = _columns(table, entry, schema)
+                    nnd = False
+                key = (table, cols)
                 if key in unique:
                     raise ValueError('Repeated key')
                 unique.append(key)
+                if nnd:
+                    unique_nnd.append(key)
         for rule in _list(document.get('foreign_keys', [])):
             _fields(rule, {'table', 'columns', 'references'}, {'table', 'columns', 'references'})
             table = _table(rule['table'], schema)
@@ -204,21 +228,43 @@ def load(path, schema):
                 raise ValueError('Foreign key types')
             foreign_keys.append((table, columns, target, target_columns))
         for rule in _list(document.get('checks', [])):
-            _fields(rule, {'table', 'column', 'op', 'value'}, {'table', 'column', 'op', 'value'})
-            table = _table(rule['table'], schema)
-            column = _columns(table, [rule['column']], schema)[0]
-            kind = schema[table][column][1]
-            op = rule['op']
-            if not isinstance(op, str) or op not in OPS:
-                raise ValueError('CHECK operator')
-            if kind == 'text' and op not in ('eq', 'ne', 'in'):
-                raise ValueError('Ordered text CHECK requires an undeclared collation')
-            values = _list(rule['value'], nonempty=True) if op == 'in' else [rule['value']]
-            checks.append((table, column, op, tuple(_value(value, kind, literal=True) for value in values)))
-        if len(not_null) + len(unique) + len(foreign_keys) + len(checks) > RULE_LIMIT:
+            if isinstance(rule, dict) and 'other_column' in rule:
+                _fields(rule, {'table', 'column', 'op', 'other_column'}, {'table', 'column', 'op', 'other_column'})
+                table = _table(rule['table'], schema)
+                left_col = _columns(table, [rule['column']], schema)[0]
+                right_col = _columns(table, [rule['other_column']], schema)[0]
+                left_kind = schema[table][left_col][1]
+                right_kind = schema[table][right_col][1]
+                op = rule['op']
+                if not isinstance(op, str) or op not in COLUMN_CHECK_OPS:
+                    raise ValueError('Column CHECK operator')
+                both_numeric = bool(_NUMERIC_TYPE.fullmatch(left_kind) and _NUMERIC_TYPE.fullmatch(right_kind))
+                if left_kind != right_kind and not both_numeric:
+                    raise ValueError('Incompatible column CHECK types')
+                if left_kind == 'text' and op not in ('eq', 'ne'):
+                    raise ValueError('Ordered text CHECK requires an undeclared collation')
+                if left_kind == 'boolean' and op not in ('eq', 'ne'):
+                    raise ValueError('Ordered boolean CHECK unsupported')
+                column_checks.append((table, left_col, op, right_col))
+            else:
+                _fields(rule, {'table', 'column', 'op', 'value'}, {'table', 'column', 'op', 'value'})
+                table = _table(rule['table'], schema)
+                column = _columns(table, [rule['column']], schema)[0]
+                kind = schema[table][column][1]
+                op = rule['op']
+                if not isinstance(op, str) or op not in OPS:
+                    raise ValueError('CHECK operator')
+                if kind == 'text' and op not in ('eq', 'ne', 'in'):
+                    raise ValueError('Ordered text CHECK requires an undeclared collation')
+                if kind == 'boolean' and op not in ('eq', 'ne', 'in'):
+                    raise ValueError('Ordered boolean CHECK unsupported')
+                values = _list(rule['value'], nonempty=True) if op == 'in' else [rule['value']]
+                checks.append((table, column, op, tuple(_value(value, kind, literal=True) for value in values)))
+        if len(not_null) + len(unique) + len(foreign_keys) + len(checks) + len(column_checks) > RULE_LIMIT:
             raise ValueError('Total constraint limit')
         return Profile(source.resolve(), hashlib.sha256(raw).hexdigest(), tuple(set(not_null)),
-                       tuple(unique), tuple(foreign_keys), tuple(checks))
+                       tuple(unique), tuple(foreign_keys), tuple(checks),
+                       tuple(unique_nnd), tuple(column_checks))
     except (OSError, UnicodeError, ValueError, TypeError, KeyError, OverflowError, InvalidOperation, RecursionError):
         raise StageError('counterexample: constraints profile missing, too large or outside the supported version 1 contract', EXIT_CONFIG) from None
 
@@ -244,11 +290,13 @@ def validate_fixture(fixture, schema, profile=None):
         for table, column in profile.not_null:
             if any(row[column] is None for row in normalized[table]):
                 raise ValueError('NOT NULL')
+        nnd_set = set(profile.unique_nulls_not_distinct)
         for table, columns in profile.unique:
+            nnd = (table, columns) in nnd_set
             seen = set()
             for row in normalized[table]:
                 key = tuple(row[index] for index in columns)
-                if None in key:  # PostgreSQL default NULLS DISTINCT, including composite keys.
+                if not nnd and None in key:  # PostgreSQL default NULLS DISTINCT, including composite keys.
                     continue
                 if key in seen:
                     raise ValueError('UNIQUE')
@@ -264,12 +312,15 @@ def validate_fixture(fixture, schema, profile=None):
                 value = row[column]
                 if value is None:
                     continue  # SQL UNKNOWN satisfies CHECK; NOT NULL is independent.
-                threshold = values[0]
-                matches = (value in values if op == 'in' else value == threshold if op == 'eq' else
-                           value != threshold if op == 'ne' else value < threshold if op == 'lt' else
-                           value <= threshold if op == 'le' else value > threshold if op == 'gt' else
-                           value >= threshold)
+                matches = value in values if op == 'in' else _compare_scalar(value, op, values[0])
                 if not matches:
+                    raise ValueError('CHECK')
+        for table, left_col, op, right_col in profile.column_checks:
+            for row in normalized[table]:
+                left_val, right_val = row[left_col], row[right_col]
+                if left_val is None or right_val is None:
+                    continue  # SQL UNKNOWN satisfies CHECK; NOT NULL is independent.
+                if not _compare_scalar(left_val, op, right_val):
                     raise ValueError('CHECK')
     except (ValueError, TypeError, KeyError, UnicodeError, OverflowError, InvalidOperation):
         raise ConstraintViolation('Synthetic fixture is outside its supported integrity domain') from None

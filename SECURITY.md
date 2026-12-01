@@ -6,7 +6,7 @@ and how to report a vulnerability.
 
 ## Supported versions
 
-Security fixes are made for the latest release (currently 0.38.x). Older releases are not patched. Pre-release security audits follow the [structured adversarial security audit protocol](docs/security-audit-protocol.md) (`docs/security-audit-protocol.md`, validated by `tools/check_doc_parity.py`).
+Security fixes are made for the latest release (currently 0.39.x). Older releases are not patched. Pre-release security audits follow the [structured adversarial security audit protocol](docs/security-audit-protocol.md) (`docs/security-audit-protocol.md`, validated by `tools/check_doc_parity.py`).
 
 ## Reporting a vulnerability
 
@@ -53,23 +53,18 @@ disclosure.
 
 ## TLS
 
-The DSN's `sslmode` decides TLS for the Python stages (pg8000) and for the Cube child:
+The DSN's `sslmode` (or `PGSSLMODE` when absent from the DSN) decides TLS for the Python stages (pg8000) and for the Cube child:
 
 | `sslmode` | Python stages | Cube |
 |---|---|---|
 | `disable` | no TLS | no TLS |
-| `allow`, `prefer` or none | TLS when the server offers it, without certificate verification | no TLS |
+| absent | TLS when the server offers it, without certificate verification | no TLS (for local non-TLS servers; specify `require`, `verify-ca` or `verify-full` for TLS) |
+| `allow`, `prefer` | TLS when the server offers it, without certificate verification | refused with exit 3 (Cube's driver cannot negotiate opportunistic TLS and will not silently downgrade to plaintext) |
 | `require` | TLS required, without certificate verification | TLS required, without certificate verification |
-| `verify-ca` | the certificate is checked against `sslrootcert`, or the system store when it is absent or `system`; no host name check | the certificate and the host name are checked (Node.js always checks the host name) |
+| `verify-ca` | the certificate is checked against `sslrootcert` (or `PGSSLROOTCERT`), or the system store when absent or `system`; no host name check | the certificate and the host name are checked (Node.js always checks the host name) |
 | `verify-full` | the certificate and the host name are checked | the certificate and the host name are checked |
 
-Any other `sslmode`, an `sslrootcert` that cannot be loaded as a PEM file, and the parameters
-`sslcert`, `sslkey`, `sslpassword`, `sslcrl`, `sslcrldir` and `sslcertmode` are refused with exit 3: client
-certificates and revocation lists are not implemented. A relative `sslrootcert` is resolved against the
-current directory. Because `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` are outside the Cube child
-environment allowlist, pass any custom PostgreSQL root CA through the DSN's `sslrootcert` parameter
-(forwarded to Cube as `CUBEJS_DB_SSL_CA`). Use `verify-full` (or `verify-ca`) whenever the connection
-leaves the database host.
+DSN query parameter keys are matched case-insensitively, and duplicate `sslmode` or `sslrootcert` parameters are refused with exit 3. Any other `sslmode`, an `sslrootcert` that cannot be loaded as a PEM file, the client-certificate and revocation parameters `sslcert`, `sslkey`, `sslpassword`, `sslcrl`, `sslcrldir` and `sslcertmode`, the unsupported libpq transport/session parameters `channel_binding`, `sslnegotiation`, `target_session_attrs`, `sslminprotocolversion`, `sslmaxprotocolversion`, `gssencmode` and `require_auth`, and their corresponding `PG*` environment variables (`PGSSLCERT`, `PGSSLKEY`, `PGSSLCRL`, `PGSSLCRLDIR`, `PGSSLCERTMODE`, `PGCHANNELBINDING`, `PGSSLNEGOTIATION`, `PGTARGETSESSIONATTRS`, `PGSSLMINPROTOCOLVERSION`, `PGSSLMAXPROTOCOLVERSION`, `PGGSSENCMODE`, `PGREQUIREAUTH`) are refused with exit 3 rather than silently ignored. A relative `sslrootcert` (or `PGSSLROOTCERT`) is resolved against the current directory. Because `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` are outside the Cube child environment allowlist, pass any custom PostgreSQL root CA through the DSN's `sslrootcert` parameter or `PGSSLROOTCERT` (forwarded to Cube as `CUBEJS_DB_SSL_CA`). Use `verify-full` (or `verify-ca`) whenever the connection leaves the database host.
 
 ## Out of scope and known limits
 
@@ -118,7 +113,7 @@ leaves the database host.
 
 - Turn on private vulnerability reporting, `main` branch protection, Dependabot security updates and the
   `refs/tags/v*` immutable tag ruleset in repository settings.
-- Tag the release (`git tag -a v0.38.0`) and push the tag: README's Codex command pins `--ref v0.38.0`, and the
+- Tag the release (`git tag -a v0.39.0`) and push the tag: README's Codex command pins `--ref v0.39.0`, and the
   release archive is built from the tag with `tools/build_release_zip.py` (`SOURCE_DATE_EPOCH` UTC deterministic ZIP)
   and published with its SHA256SUMS.
 - Enable the hooks in the publishing clone with `git config core.hooksPath .githooks`, and set

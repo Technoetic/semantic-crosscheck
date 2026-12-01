@@ -112,6 +112,39 @@ class TlpTest(unittest.TestCase):
         self.assertNotIn('secret-host', json.dumps(result.to_dict()))
         self.assertTrue(result.not_proven)
 
+    def test_pg17_pg18_volatile_functions_blocked_and_min_max_aggregates_supported(self):
+        new_volatiles = (
+            'random_normal()',
+            'setseed(0.5)',
+            "currval('s')",
+            'lastval()',
+            'txid_current()',
+            'pg_current_xact_id()',
+            'uuidv7()',
+            'uuidv4()',
+        )
+        for call in new_volatiles:
+            for spec_doc in (
+                document(relation_sql=f'SELECT {call} AS qty FROM stock'),
+                document(predicate_sql=f'{call} IS NOT NULL'),
+            ):
+                loaded = tlp.load_spec(self.spec(spec_doc))
+                for builder in (tlp._query, tlp._norec_query):
+                    with self.subTest(call=call, builder=builder.__name__), \
+                            self.assertRaisesRegex(ValueError, '^Known unstable SQL input$'):
+                        builder(loaded)
+
+        # Algebraic MIN and MAX aggregates are accepted and use matching outer combiners.
+        for agg_fn in ('min', 'max'):
+            with self.subTest(agg_fn=agg_fn):
+                loaded = tlp.load_spec(self.spec(document(aggregate={'function': agg_fn, 'column': 'qty'})))
+                sql = tlp._query(loaded)
+                self.assertIn(f'{agg_fn.upper()}("qty")', sql)
+                self.assertIn(f'(SELECT {agg_fn.upper()}(value) FROM sxc_tlp_partials)', sql)
+                # Star argument remains restricted to COUNT(*).
+                with self.assertRaises(tlp.StageError):
+                    tlp.load_spec(self.spec(document(aggregate={'function': agg_fn, 'column': '*'})))
+
 
 if __name__ == '__main__':
     unittest.main()

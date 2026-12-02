@@ -30,7 +30,13 @@ _FIELDS = {'schema_version', 'scenario', 'relation_sql', 'predicate_sql', 'aggre
 _ANSWER_FIELDS = {'baseline', 'partitioned', 'baseline_aggregate', 'partition_aggregate', 'aggregate_type'}
 _FORBIDDEN = {'WITH', 'RECURSIVE', 'INTO', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'COPY',
               'CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'CALL', 'DO', 'GRANT', 'REVOKE', 'LOCK', 'FOR'}
-_VOLATILE = {'RANDOM', 'CLOCK_TIMESTAMP', 'TIMEOFDAY', 'NEXTVAL', 'SETVAL', 'GEN_RANDOM_UUID'}
+_VOLATILE = {
+    'RANDOM', 'RANDOM_NORMAL', 'SETSEED',
+    'CLOCK_TIMESTAMP', 'TIMEOFDAY',
+    'NEXTVAL', 'SETVAL', 'CURRVAL', 'LASTVAL',
+    'GEN_RANDOM_UUID', 'UUIDV4', 'UUIDV7',
+    'TXID_CURRENT', 'PG_CURRENT_XACT_ID',
+}
 
 
 def _quoted_call_names(lexemes):
@@ -182,7 +188,7 @@ def load_spec(path):
         aggregate = spec['aggregate']
         if not isinstance(aggregate, dict) or set(aggregate) != {'function', 'column'}:
             raise ValueError('Aggregate fields')
-        if aggregate['function'] not in ('count', 'sum'):
+        if aggregate['function'] not in ('count', 'sum', 'min', 'max'):
             raise ValueError('Aggregate function')
         column = aggregate['column']
         if column != '*':
@@ -249,6 +255,7 @@ def _query(spec):
     aggregate = spec['aggregate']
     column = '*' if aggregate['column'] == '*' else ident.quote(aggregate['column'])
     expression = aggregate['function'].upper() + '(' + column + ')'
+    combiner = 'SUM' if aggregate['function'] in ('count', 'sum') else aggregate['function'].upper()
     partials = ' UNION ALL '.join(
         'SELECT ' + expression + ' AS value FROM sxc_tlp_evaluated WHERE ' + condition
         for condition in (_P, 'NOT ' + _P, _P + ' IS NULL'))
@@ -263,7 +270,7 @@ def _query(spec):
       'baseline', (SELECT COALESCE(json_agg(row_to_json(e)), '[]'::json) FROM sxc_tlp_evaluated AS e),
       'partitioned', (SELECT COALESCE(json_agg(row_to_json(e)), '[]'::json) FROM sxc_tlp_partitioned AS e),
       'baseline_aggregate', (SELECT value FROM sxc_tlp_aggregate),
-      'partition_aggregate', (SELECT SUM(value) FROM sxc_tlp_partials),
+      'partition_aggregate', (SELECT {combiner}(value) FROM sxc_tlp_partials),
       'aggregate_type', (SELECT pg_typeof(value)::text FROM sxc_tlp_aggregate)
     )::text AS tlp_document'''
 

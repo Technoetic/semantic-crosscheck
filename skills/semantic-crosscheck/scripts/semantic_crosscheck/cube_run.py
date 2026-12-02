@@ -252,10 +252,19 @@ def installed(home: Path) -> bool:
     return install_state(home) == "ok"
 
 
-def ssl_env(sslmode: str, rootcert: str) -> dict:
+def ssl_env(sslmode: str, rootcert: str, env_name: str = "SXC_PG_DSN") -> dict[str, str]:
     """CUBEJS_DB_SSL* for the DSN's sslmode. Cube verifies the server certificate only with
     CUBEJS_DB_SSL_REJECT_UNAUTHORIZED=true (its default is false), and node then checks the host name as well, so
-    verify-ca is as strict as verify-full in the Cube child."""
+    verify-ca is as strict as verify-full in the Cube child. Explicit 'allow' and 'prefer' modes are refused rather
+    than silently downgraded to plaintext because Cube's PostgreSQL driver cannot negotiate opportunistic TLS."""
+    if sslmode in ("", "disable"):
+        return {"CUBEJS_DB_SSL": "false"}
+    if sslmode in ("allow", "prefer"):
+        raise StageError(
+            f"{env_name}: sslmode={sslmode} is not supported by Cube (Cube cannot negotiate opportunistic TLS "
+            "and will not silently downgrade to plaintext; use require, verify-ca, verify-full or disable)",
+            EXIT_ENV,
+        ) from db.DsnError("cube_sslmode")
     if sslmode == "require":
         return {"CUBEJS_DB_SSL": "true", "CUBEJS_DB_SSL_REJECT_UNAUTHORIZED": "false"}
     if sslmode in ("verify-ca", "verify-full"):
@@ -263,7 +272,7 @@ def ssl_env(sslmode: str, rootcert: str) -> dict:
         if rootcert and rootcert != "system":
             env["CUBEJS_DB_SSL_CA"] = rootcert
         return env
-    return {"CUBEJS_DB_SSL": "false"}
+    raise StageError(f"{env_name}: sslmode must be one of {', '.join(db.SSLMODES)}", EXIT_ENV) from db.DsnError("sslmode")
 
 
 def sql_planner(env: dict) -> str:
@@ -319,7 +328,7 @@ def child_env(cfg, port: int, secret: str) -> dict:
         env["SXC_CUBE_DEBUG"] = "1"
     if p.get("password"):
         env["CUBEJS_DB_PASS"] = p["password"]
-    env.update(ssl_env(p["sslmode"], p["sslrootcert"]))
+    env.update(ssl_env(p["sslmode"], p["sslrootcert"], env_name))
     return env
 
 

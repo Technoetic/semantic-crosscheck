@@ -74,7 +74,7 @@ def _identifier(value):
 
 
 def _kind(value):
-    if value in ('text', 'integer', 'date'):
+    if value in ('text', 'integer', 'date', 'boolean'):
         return value
     numeric = _NUMERIC_TYPE.fullmatch(value) if isinstance(value, str) else None
     if numeric:
@@ -128,7 +128,7 @@ def load(path):
                 for value in constraints._list(column['values'], DOMAIN_LIMIT, nonempty=True):
                     stored = constraints._value(value, kind)
                     # PostgreSQL numeric casts can collapse distinct input literals.
-                    if stored not in domain:
+                    if not any(type(existing) is type(stored) and existing == stored for existing in domain):
                         domain.append(stored)
                 values.append(tuple(domain))
             schema[table], domains[table] = tuple(typed), tuple(values)
@@ -161,7 +161,8 @@ def validate_fixture(spec, fixture, profile=None):
                 raise ValueError('Fixture row count outside declared bounds')
             for row in fixture[table]:
                 for index, (value, (_, kind)) in enumerate(zip(row, columns)):
-                    if constraints._value(value, kind) not in spec.domains[table][index]:
+                    stored = constraints._value(value, kind)
+                    if not any(type(item) is type(stored) and item == stored for item in spec.domains[table][index]):
                         raise ValueError('Fixture value outside finite domain')
     except (ValueError, TypeError, KeyError, UnicodeError, OverflowError, InvalidOperation):
         raise constraints.ConstraintViolation('Synthetic fixture is outside its declared finite witness domain') from None
@@ -227,8 +228,10 @@ def generate(spec, profile=None, max_examples=64, timeout_ms=1000, *, row_symmet
         # Profile has no stored schema: validate its source against this schema
         # before using column indices supplied by another profile load.
         current = constraints.load(profile.source, spec.schema)
-        if (current.sha256, set(current.not_null), current.unique, current.foreign_keys, current.checks) != (
-                profile.sha256, set(profile.not_null), profile.unique, profile.foreign_keys, profile.checks):
+        if (current.sha256, set(current.not_null), current.unique, current.unique_nulls_not_distinct,
+                current.foreign_keys, current.checks, current.column_checks) != (
+                profile.sha256, set(profile.not_null), profile.unique, profile.unique_nulls_not_distinct,
+                profile.foreign_keys, profile.checks, profile.column_checks):
             raise StageError('counterexample: witness constraint profile is bound to another schema', EXIT_CONFIG)
     try:
         z3 = importlib.import_module('z3')
@@ -285,20 +288,26 @@ def generate(spec, profile=None, max_examples=64, timeout_ms=1000, *, row_symmet
             rt, rr, rc = right
             left_domain, right_domain = spec.domains[lt][lc], spec.domains[rt][rc]
             return z3.Or([z3.And(cells[left] == li, cells[right] == ri)
-                          for li, lv in enumerate(left_domain) for ri, rv in enumerate(right_domain) if lv == rv])
+                          for li, lv in enumerate(left_domain) for ri, rv in enumerate(right_domain)
+                          if type(lv) is type(rv) and lv == rv])
 
         if profile is not None:
             for table, column in profile.not_null:
                 for row in range(spec.row_bounds[table][1]):
                     remaining()
                     solver.add(z3.Implies(counts[table] > row, z3.Not(null(table, row, column))))
+            nnd_set = set(profile.unique_nulls_not_distinct)
             for table, columns in profile.unique:
+                nnd = (table, columns) in nnd_set
                 for left in range(spec.row_bounds[table][1]):
                     for right in range(left + 1, spec.row_bounds[table][1]):
                         remaining()
-                        nullable = [null(table, row, column) for row in (left, right) for column in columns]
                         same = z3.And([equal((table, left, column), (table, right, column)) for column in columns])
-                        solver.add(z3.Implies(counts[table] > right, z3.Or(nullable + [z3.Not(same)])))
+                        if nnd:
+                            solver.add(z3.Implies(counts[table] > right, z3.Not(same)))
+                        else:
+                            nullable = [null(table, row, column) for row in (left, right) for column in columns]
+                            solver.add(z3.Implies(counts[table] > right, z3.Or(nullable + [z3.Not(same)])))
             for table, columns, target, target_columns in profile.foreign_keys:
                 for row in range(spec.row_bounds[table][1]):
                     remaining()
@@ -316,6 +325,26 @@ def generate(spec, profile=None, max_examples=64, timeout_ms=1000, *, row_symmet
                     remaining()
                     solver.add(z3.Implies(counts[table] > row,
                                          z3.Or([cells[table, row, column] == index for index in allowed])))
+            for table, left_col, op, right_col in profile.column_checks:
+                remaining()
+                left_dom = spec.domains[table][left_col]
+                right_dom = spec.domains[table][right_col]
+                valid_pairs = [
+                    (li, ri)
+                    for li, lv in enumerate(left_dom)
+                    for ri, rv in enumerate(right_dom)
+                    if lv is None or rv is None or _matches(lv, op, (rv,))
+                ]
+                for row in range(spec.row_bounds[table][1]):
+                    remaining()
+                    pair_clauses = [
+                        z3.And(cells[table, row, left_col] == li, cells[table, row, right_col] == ri)
+                        for li, ri in valid_pairs
+                    ]
+                    solver.add(z3.Implies(
+                        counts[table] > row,
+                        z3.Or(pair_clauses) if pair_clauses else z3.BoolVal(False),
+                    ))
 
         def check():
             nonlocal checks

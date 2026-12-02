@@ -15,6 +15,7 @@ SPEC_LIMIT = 65536
 MAX_CONTRACTS = 32
 MAX_ROWS = 1000000
 STATEMENT_CAP_MS = 30000
+MIN_PG_18 = 180000
 _CONTRACT_FIELDS = {'measure', 'source', 'group_by', 'aggregate', 'filters',
                     'output', 'node', 'join', 'null_policy'}
 _AGGS = {'sum', 'count', 'min', 'max'}
@@ -41,6 +42,15 @@ _UNVALIDATED_CONSTRAINTS_NOT_PROVEN = (
     'A checked relation or child partition has unvalidated CHECK or FOREIGN KEY constraints '
     '(convalidated=false); existing rows are not checked against those constraints.'
 )
+_NOT_ENFORCED_CONSTRAINTS_NOT_PROVEN = (
+    'A checked relation or child partition has NOT ENFORCED CHECK or FOREIGN KEY constraints '
+    '(conenforced=false, PostgreSQL 18+); neither existing nor newly written rows are enforced against them.'
+)
+_DISABLED_CONSTRAINT_TRIGGERS_NOT_PROVEN = (
+    'A checked relation or child partition has disabled or replica-only internal constraint trigger(s) '
+    '(pg_trigger.tgconstraint<>0, tgenabled IN (\'D\',\'R\')); foreign-key enforcement can be bypassed while '
+    'convalidated remains true.'
+)
 _INVALID_INDEXES_NOT_PROVEN = (
     'A checked relation or child partition has invalid or unready index(es) in pg_index '
     '(indisvalid=false or indisready=false); PostgreSQL ignores them for uniqueness and query planning.'
@@ -48,6 +58,14 @@ _INVALID_INDEXES_NOT_PROVEN = (
 _GENERATED_COLUMNS_NOT_PROVEN = (
     'A checked relation defines generated column(s) in pg_attribute (attgenerated<>\'\'); '
     'derived column values depend on their PostgreSQL generation expression.'
+)
+_VIRTUAL_GENERATED_COLUMNS_NOT_PROVEN = (
+    'A checked relation defines VIRTUAL generated column(s) in pg_attribute (attgenerated=\'v\', PostgreSQL 18+); '
+    'values are recomputed on read rather than stored on disk.'
+)
+_NONDET_COLLATION_NOT_PROVEN = (
+    'A checked relation uses column(s) with a nondeterministic collation (pg_collation.collisdeterministic=false); '
+    'PostgreSQL string equality and grouping can collapse distinct Unicode byte sequences.'
 )
 
 
@@ -300,18 +318,29 @@ def _where(actual):
     return ' AND '.join(clauses) or 'TRUE', params
 
 
-def evaluate(conn, actual, max_rows):
-    """Return bounded counts only; caller supplies a read-only repeatable snapshot.
-
-    At most five statements: two physical-relation provenance/RLS/index checks,
-    two bounded row counts, then one materialized aggregation/key/join count
-    query. Relation counts inspect max_rows+1; an overflow never executes
-    partial evidence. Active row-level security without BYPASSRLS fails closed.
-    """
-    catalog_flags: dict[str, bool | int] = {}
-    for side in ('source', 'node'):
-        schema, table = ident.split(actual[side]['table'])
-        meta_rows = db.rows(conn, '''SELECT c.relkind,
+def _catalog_meta_sql(server_version_num: int = 170000) -> str:
+    ver = int(server_version_num)
+    not_enforced = (
+        "coalesce((SELECT count(*) FROM pg_catalog.pg_constraint con "
+        "WHERE con.conrelid = c.oid AND con.contype IN ('c', 'f') AND NOT con.conenforced), 0)::integer"
+        if ver >= MIN_PG_18
+        else "0::integer"
+    )
+    child_not_enforced = (
+        "(SELECT count(*) FROM pg_catalog.pg_constraint con "
+        "WHERE con.conrelid IN (SELECT oid FROM parts) AND con.contype IN ('c', 'f') "
+        "AND con.coninhcount = 0 AND NOT con.conenforced)"
+        if ver >= MIN_PG_18
+        else "0"
+    )
+    virtual_generated = (
+        "coalesce((SELECT count(*) FROM pg_catalog.pg_attribute a "
+        "WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped "
+        "AND a.attgenerated = 'v'), 0)::integer"
+        if ver >= MIN_PG_18
+        else "0::integer"
+    )
+    return f'''SELECT c.relkind,
           coalesce(c.relpersistence::text, 'p') AS relpersistence,
           coalesce(c.relrowsecurity, false) AS relrowsecurity,
           coalesce((SELECT r.rolbypassrls FROM pg_catalog.pg_roles r WHERE r.rolname = current_user), false) AS rolbypassrls,
@@ -322,6 +351,11 @@ def evaluate(conn, actual, max_rows):
           coalesce((SELECT count(*) FROM pg_catalog.pg_constraint con
                     WHERE con.conrelid = c.oid AND con.contype IN ('c', 'f') AND NOT con.convalidated), 0)::integer
             AS unvalidated_constraints,
+          {not_enforced} AS not_enforced_constraints,
+          coalesce((SELECT count(*) FROM pg_catalog.pg_trigger t
+                    WHERE t.tgrelid = c.oid AND t.tgconstraint <> 0
+                      AND t.tgenabled IN ('D', 'R')), 0)::integer
+            AS disabled_constraint_triggers,
           coalesce((SELECT count(*) FROM pg_catalog.pg_index i
                     WHERE i.indrelid = c.oid AND (NOT i.indisvalid OR NOT i.indisready)), 0)::integer
             AS invalid_indexes,
@@ -329,10 +363,19 @@ def evaluate(conn, actual, max_rows):
                     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
                       AND a.attgenerated <> ''), 0)::integer
             AS generated_columns,
+          {virtual_generated} AS virtual_generated_columns,
+          coalesce((SELECT count(*)
+                    FROM pg_catalog.pg_attribute a
+                    JOIN pg_catalog.pg_collation col ON col.oid = a.attcollation
+                    WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                      AND NOT col.collisdeterministic), 0)::integer
+            AS nondeterministic_collation_columns,
           coalesce(children.child_partition_row_security, false) AS child_partition_row_security,
           coalesce(children.child_foreign_partitions, false) AS child_foreign_partitions,
           coalesce(children.child_unlogged_partitions, false) AS child_unlogged_partitions,
           coalesce(children.child_unvalidated_constraints, 0)::integer AS child_unvalidated_constraints,
+          coalesce(children.child_not_enforced_constraints, 0)::integer AS child_not_enforced_constraints,
+          coalesce(children.child_disabled_constraint_triggers, 0)::integer AS child_disabled_constraint_triggers,
           coalesce(children.child_invalid_indexes, 0)::integer AS child_invalid_indexes
           FROM pg_catalog.pg_class c
           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -351,6 +394,12 @@ def evaluate(conn, actual, max_rows):
                       AND con.contype IN ('c', 'f')
                       AND con.coninhcount = 0
                       AND NOT con.convalidated) AS child_unvalidated_constraints,
+                   {child_not_enforced} AS child_not_enforced_constraints,
+                   (SELECT count(*)
+                    FROM pg_catalog.pg_trigger t
+                    WHERE t.tgrelid IN (SELECT oid FROM parts)
+                      AND t.tgconstraint <> 0
+                      AND t.tgenabled IN ('D', 'R')) AS child_disabled_constraint_triggers,
                    (SELECT count(*)
                     FROM pg_catalog.pg_index i
                     WHERE i.indrelid IN (SELECT oid FROM parts)
@@ -358,7 +407,22 @@ def evaluate(conn, actual, max_rows):
             FROM parts p
             JOIN pg_catalog.pg_class ch ON ch.oid = p.oid
           ) AS children ON true
-          WHERE n.nspname = :schema AND c.relname = :table''', schema=schema, table=table)
+          WHERE n.nspname = :schema AND c.relname = :table'''
+
+
+def evaluate(conn, actual, max_rows, server_version_num: int = 170000):
+    """Return bounded counts only; caller supplies a read-only repeatable snapshot.
+
+    At most five statements: two physical-relation provenance/RLS/index checks,
+    two bounded row counts, then one materialized aggregation/key/join count
+    query. Relation counts inspect max_rows+1; an overflow never executes
+    partial evidence. Active row-level security without BYPASSRLS fails closed.
+    """
+    catalog_flags: dict[str, bool | int] = {}
+    meta_sql = _catalog_meta_sql(server_version_num)
+    for side in ('source', 'node'):
+        schema, table = ident.split(actual[side]['table'])
+        meta_rows = db.rows(conn, meta_sql, schema=schema, table=table)
         if not meta_rows or meta_rows[0]['relkind'] not in ('r', 'p'):
             return {'reason': 'unsupported_relation', 'complete': False}
         meta = meta_rows[0]
@@ -374,8 +438,14 @@ def evaluate(conn, actual, max_rows):
         catalog_flags[side + '_invalid_indexes'] = int(meta.get('invalid_indexes', 0))
         catalog_flags[side + '_child_invalid_indexes'] = int(meta.get('child_invalid_indexes', 0))
         catalog_flags[side + '_generated_columns'] = int(meta.get('generated_columns', 0))
+        catalog_flags[side + '_virtual_generated_columns'] = int(meta.get('virtual_generated_columns', 0))
+        catalog_flags[side + '_nondeterministic_collation_columns'] = int(meta.get('nondeterministic_collation_columns', 0))
         catalog_flags[side + '_unvalidated_constraints'] = int(meta.get('unvalidated_constraints', 0))
         catalog_flags[side + '_child_unvalidated_constraints'] = int(meta.get('child_unvalidated_constraints', 0))
+        catalog_flags[side + '_not_enforced_constraints'] = int(meta.get('not_enforced_constraints', 0))
+        catalog_flags[side + '_child_not_enforced_constraints'] = int(meta.get('child_not_enforced_constraints', 0))
+        catalog_flags[side + '_disabled_constraint_triggers'] = int(meta.get('disabled_constraint_triggers', 0))
+        catalog_flags[side + '_child_disabled_constraint_triggers'] = int(meta.get('child_disabled_constraint_triggers', 0))
         if child_foreign:
             return {**catalog_flags, 'reason': 'unsupported_relation', 'complete': False}
         if row_security and not bypass_rls:
@@ -458,16 +528,21 @@ def run(cfg, args, out: Path) -> Result:
     conn = None
     try:
         conn = db.connect(cfg.source.dsn_env)
+        server_version = db.server_version_num(conn)
         with db.read_only(conn, timeout, isolation='repeatable read'):
             rls_seen = False
             child_rls_seen = False
             child_foreign_seen = False
             unlogged_seen = False
             unvalidated_seen = False
+            not_enforced_seen = False
+            disabled_trig_seen = False
             invalid_idx_seen = False
             generated_col_seen = False
+            virtual_gen_seen = False
+            nondet_coll_seen = False
             for index, (contract, actual) in enumerate(zip(spec['contracts'], operations), 1):
-                evidence = evaluate(conn, actual, max_rows)
+                evidence = evaluate(conn, actual, max_rows, server_version_num=server_version)
                 if evidence.get('source_row_security') or evidence.get('node_row_security'):
                     rls_seen = True
                 if ((evidence.get('source_child_partition_row_security') and not evidence.get('source_row_security'))
@@ -483,12 +558,25 @@ def run(cfg, args, out: Path) -> Result:
                         or evidence.get('source_child_unvalidated_constraints')
                         or evidence.get('node_child_unvalidated_constraints')):
                     unvalidated_seen = True
+                if (evidence.get('source_not_enforced_constraints') or evidence.get('node_not_enforced_constraints')
+                        or evidence.get('source_child_not_enforced_constraints')
+                        or evidence.get('node_child_not_enforced_constraints')):
+                    not_enforced_seen = True
+                if (evidence.get('source_disabled_constraint_triggers') or evidence.get('node_disabled_constraint_triggers')
+                        or evidence.get('source_child_disabled_constraint_triggers')
+                        or evidence.get('node_child_disabled_constraint_triggers')):
+                    disabled_trig_seen = True
                 if (evidence.get('source_invalid_indexes') or evidence.get('node_invalid_indexes')
                         or evidence.get('source_child_invalid_indexes')
                         or evidence.get('node_child_invalid_indexes')):
                     invalid_idx_seen = True
                 if evidence.get('source_generated_columns') or evidence.get('node_generated_columns'):
                     generated_col_seen = True
+                if evidence.get('source_virtual_generated_columns') or evidence.get('node_virtual_generated_columns'):
+                    virtual_gen_seen = True
+                if (evidence.get('source_nondeterministic_collation_columns')
+                        or evidence.get('node_nondeterministic_collation_columns')):
+                    nondet_coll_seen = True
                 if not evidence['complete']:
                     status = 'not_run'
                 else:
@@ -517,10 +605,18 @@ def run(cfg, args, out: Path) -> Result:
                 result.not_proven.append(_UNLOGGED_NOT_PROVEN)
             if unvalidated_seen:
                 result.not_proven.append(_UNVALIDATED_CONSTRAINTS_NOT_PROVEN)
+            if not_enforced_seen:
+                result.not_proven.append(_NOT_ENFORCED_CONSTRAINTS_NOT_PROVEN)
+            if disabled_trig_seen:
+                result.not_proven.append(_DISABLED_CONSTRAINT_TRIGGERS_NOT_PROVEN)
             if invalid_idx_seen:
                 result.not_proven.append(_INVALID_INDEXES_NOT_PROVEN)
             if generated_col_seen:
                 result.not_proven.append(_GENERATED_COLUMNS_NOT_PROVEN)
+            if virtual_gen_seen:
+                result.not_proven.append(_VIRTUAL_GENERATED_COLUMNS_NOT_PROVEN)
+            if nondet_coll_seen:
+                result.not_proven.append(_NONDET_COLLATION_NOT_PROVEN)
         # Bind completion to exactly the files checked at startup.
         if hashlib.sha256(_read(source)).hexdigest() != spec['spec_sha256'] or hashlib.sha256(Path(cfg.path).read_bytes()).hexdigest() != config_sha:
             raise ValueError('input changed')

@@ -5,6 +5,7 @@
 # commit identity of the maintainer's published history
 technoetic@hotmail.com
 
-# GitHub: private-address commit identities, and the committer of commits made on github.com (web merges)
+# GitHub: private-address commit identities, web merge committer, and Dependabot Signed-off-by trailer
 @users.noreply.github.com
 noreply@github.com
+support@github.com

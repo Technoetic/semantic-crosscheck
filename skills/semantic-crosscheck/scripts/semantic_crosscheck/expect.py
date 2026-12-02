@@ -91,13 +91,9 @@ MissingMember = compare.MissingMember   # compare.cube_rows refuses a Cube row w
 
 
 # ---- guards and the fixture configuration ---------------------------------------------------------------
-def _endpoint(value: str, name: str):
-    """(host, port, database) of a DSN, or None when it does not parse (then only the values are compared)."""
-    try:
-        p = db.parse_dsn(value, name)
-    except StageError:
-        return None
-    return str(p["host"]).lower(), int(p["port"]), p["database"]
+def _endpoint(value: str) -> tuple[str, int, str] | None:
+    """(host, port, database) of a DSN, or None when it does not structurally parse."""
+    return db.dsn_endpoint(value)
 
 
 def fixture_env(cfg, args) -> str:
@@ -115,12 +111,12 @@ def fixture_env(cfg, args) -> str:
     if not value:
         raise StageError(f"environment variable {name} is not set (DSN of the dedicated expect fixture database)",
                          EXIT_ENV)
-    mine = _endpoint(value, name)
+    mine = _endpoint(value)
     for ref, other in zip(OPERATIONAL, (cfg.source.dsn_env, cfg.source.owner_dsn_env, cfg.cube.dsn_env)):
         if not other:
             continue
         theirs = os.environ.get(other)
-        same = bool(theirs) and (theirs == value or (mine is not None and mine == _endpoint(theirs, other)))
+        same = bool(theirs) and (theirs == value or (mine is not None and mine == _endpoint(theirs)))
         if other == name or same:
             raise StageError(f"expect: {name} names the same database as {other} ({ref}); point it at a dedicated "
                              "fixture database, never an operational one", EXIT_CONFIG)

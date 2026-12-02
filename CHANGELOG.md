@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.39.0] - 2026-12-02
+
+- Harden PostgreSQL DSN and TLS handling fail-closed across `db.py` and `cube_run.py` (informed by PostgreSQL 17 `libpq-connect` / `libpq-envars`):
+  - Normalize DSN query parameter keys case-insensitively (`SSLMODE`, `SSLCERT`, etc.), refuse duplicate `sslmode` or `sslrootcert` parameters, refuse unsupported libpq transport/session security parameters (`channel_binding`, `sslnegotiation`, `target_session_attrs`, `sslminprotocolversion`, `sslmaxprotocolversion`, `gssencmode`, `require_auth`) and corresponding `PG*` environment variables (`UNSUPPORTED_PG_ENV`), and honor `PGSSLMODE` and `PGSSLROOTCERT` consistently across Python and Cube stages.
+  - Refuse explicit `sslmode=allow` / `sslmode=prefer` (and any unknown mode) in `cube_run.ssl_env()` with `EXIT_ENV` rather than silently downgrading Cube to plaintext; extend `tools/check_doc_parity.py` to enforce `SECURITY.md` parity for `db.UNSUPPORTED_LIBPQ_SECURITY`.
+- Extend zero-extra-round-trip PostgreSQL 17/18 catalog hygiene guards in `doctor.py`, `grain.py`, and `report.py`:
+  - Detect disabled or replica-only internal FK constraint triggers (`pg_trigger.tgconstraint <> 0 AND tgenabled IN ('D', 'R')`) on parent relations and child partitions even when `pg_constraint.convalidated` remains `true`.
+  - Traverse materialized view (`relkind = 'm'`) dependency chains in `vdeps` to surface unpopulated materialized-view dependencies (`view_dep_unpopulated_mvs`) and `SECURITY DEFINER` functions (`pg_proc.prosecdef = true`, `view_security_definer_functions`) called inside views/materialized views.
+  - Detect nondeterministic ICU column collations (`pg_collation.collisdeterministic = false`, `nondeterministic_collation_columns`) and version-gate PostgreSQL 18 (`>= 180000`) `NOT ENFORCED` constraints (`conenforced = false`) and `VIRTUAL` generated columns (`attgenerated = 'v'`).
+- Expand TLP and Z3 finite-domain integrity witness expressiveness in `tlp.py`, `constraints.py`, `witness.py`, `counterexample.py`, and `constraint_audit.py`:
+  - Block PostgreSQL 17/18 volatile functions (`random_normal`, `setseed`, `currval`, `lastval`, `txid_current`, `pg_current_xact_id`, `uuidv4`, `uuidv7`) in both unquoted and double-quoted invocations, and support exact numeric algebraic `MIN` and `MAX` TLP aggregates (`MIN`/`MAX` outer partition combiners).
+  - Support `boolean` synthetic columns (with strict Python/Z3/CTE/simplification handling), PostgreSQL 15–18 `UNIQUE NULLS NOT DISTINCT` (`{"columns": [...], "nulls_not_distinct": true}`), and two-column relational `CHECK` rules (`{"table": ..., "column": ..., "op": ..., "other_column": ...}`) with SQL three-valued `UNKNOWN` semantics and constraint-audit delta tracking.
+- Add an FK-aware reverse-dependency-closure DDMIN prelude (`dependency_chunk_deletion` in `reduction.OPERATIONS`, informed by *AutoDiDact*, `arXiv:2611.20969`) to `reduction.shrink()` with strict exact-closure `replay_trace()` validation, cutting steps and invalid FK trials on foreign-key-coupled witnesses while preserving `deletion_1_minimal` guarantees and existing single-seed `dependency_group_deletion` / FK-free `chunk_deletion` contracts.
+- Zero new runtime dependencies; `compat_v0_21_1` goldens and Cube `1.8.3` lockfile unchanged. Engine fingerprints change; rerun operational stages after upgrading. See [release scope and verification](docs/releases/v0.39.0.md).
+
 ## [0.38.0] - 2026-11-30
 
 - Add pure-stdlib crash-safe append-only log durability (`last_line_end`, `trim_partial_trailing_line`, `append_line_durable`) in `result.py` and wire it into `cube_run.serve()` for `server.log`, rejecting embedded `\n`/`\r`/`\0`, symlinks, reparse points, and hardlinks, truncating crash-truncated trailing partial lines before append, fsyncing, and rolling back via `ftruncate` on write/`fsync` errors (informed by `shirudo-dev/shirudo` `util/io.c`, BSD-2-Clause).
@@ -1278,3 +1293,5 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.37.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.37.0
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
+
+[0.39.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.39.0

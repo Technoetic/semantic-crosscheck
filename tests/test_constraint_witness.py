@@ -319,6 +319,92 @@ class WitnessSolverTest(_WitnessCase):
         self.assertEqual((generated.fixtures, generated.reason), ((), 'solver_timeout'))
         self.assertLessEqual(elapsed[0], .081, 'compilation continued after a completed rule exhausted its budget')
 
+    def test_boolean_columns_unique_nulls_not_distinct_and_two_column_checks(self):
+        # 1. Boolean columns + boolean literal & 2-column equality CHECKs.
+        bool_spec = self.spec({'flags': {'columns': [
+            {'name': 'active', 'type': 'boolean', 'values': [None, False, True]},
+            {'name': 'verified', 'type': 'boolean', 'values': [False, True]}], 'rows': [1, 1]}})
+        witness.validate_fixture(bool_spec, {'flags': [[True, False]]})
+        with self.assertRaises(constraints.ConstraintViolation):
+            witness.validate_fixture(bool_spec, {'flags': [[1, False]]})
+        bool_profile = self.profile(bool_spec, {
+            'version': 1, 'tables': {'flags': {'not_null': ['active']}},
+            'checks': [
+                {'table': 'flags', 'column': 'active', 'op': 'eq', 'other_column': 'verified'},
+                {'table': 'flags', 'column': 'active', 'op': 'eq', 'value': True},
+            ],
+        })
+        bool_gen = witness.generate(bool_spec, bool_profile, 10, 5000)
+        self.assertEqual(bool_gen.fixtures, ({'flags': [[True, True]]},))
+        self.assertEqual(bool_gen.reason, 'space_exhausted')
+
+        # Ordered boolean CHECKs and incompatible 2-column CHECK types are refused at load time.
+        for bad_check in (
+            {'table': 'flags', 'column': 'active', 'op': 'lt', 'value': True},
+            {'table': 'flags', 'column': 'active', 'op': 'le', 'other_column': 'verified'},
+            {'table': 'flags', 'column': 'active', 'op': 'in', 'other_column': 'verified'},
+            {'table': 'flags', 'column': 'active', 'op': 'eq', 'value': True, 'other_column': 'verified'},
+        ):
+            with self.subTest(bad_check=bad_check), self.assertRaises(StageError):
+                self.profile(bool_spec, {'version': 1, 'tables': {}, 'checks': [bad_check]})
+
+        # 2. UNIQUE NULLS NOT DISTINCT forbids duplicate NULLs (single & composite) while allowing distinct partial NULLs.
+        nnd_spec = self.spec({'t': {'columns': [
+            {'name': 'k', 'type': 'text', 'values': [None, 'A']}], 'rows': [2, 2]}})
+        nnd_profile = self.profile(nnd_spec, {'version': 1, 'tables': {
+            't': {'unique': [{'columns': ['k'], 'nulls_not_distinct': True}]}}})
+        nnd_gen = witness.generate(nnd_spec, nnd_profile, 10, 5000)
+        # Only ([None], ['A']) survives; ([None], [None]) is excluded by NULLS NOT DISTINCT.
+        self.assertEqual(nnd_gen.fixtures, ({'t': [[None], ['A']]},))
+        with self.assertRaises(constraints.ConstraintViolation):
+            witness.validate_fixture(nnd_spec, {'t': [[None], [None]]}, nnd_profile)
+
+        # Composite UNIQUE NULLS NOT DISTINCT: (1, None) & (2, None) allowed; (1, None) & (1, None) forbidden.
+        comp_spec = self.spec({'t': {'columns': [
+            {'name': 'a', 'type': 'integer', 'values': [1, 2]},
+            {'name': 'b', 'type': 'text', 'values': [None]}], 'rows': [2, 2]}})
+        comp_nnd = self.profile(comp_spec, {'version': 1, 'tables': {
+            't': {'unique': [{'columns': ['a', 'b'], 'nulls_not_distinct': True}]}}})
+        comp_gen = witness.generate(comp_spec, comp_nnd, 10, 5000)
+        self.assertEqual(comp_gen.fixtures, ({'t': [[1, None], [2, None]]},))
+        with self.assertRaises(constraints.ConstraintViolation):
+            witness.validate_fixture(comp_spec, {'t': [[1, None], [1, None]]}, comp_nnd)
+
+        # Non-boolean nulls_not_distinct flag fails closed.
+        with self.assertRaises(StageError):
+            self.profile(nnd_spec, {'version': 1, 'tables': {'t': {'unique': [{'columns': ['k'], 'nulls_not_distinct': 1}]}}})
+
+        # 3. Two-column relational CHECK (start_date <= end_date) with SQL 3-valued NULL handling.
+        date_spec = self.spec({'window': {'columns': [
+            {'name': 'start_date', 'type': 'date', 'values': [None, '2026-01-01', '2026-01-10']},
+            {'name': 'end_date', 'type': 'date', 'values': ['2026-01-01', '2026-01-05']}], 'rows': [1, 1]}})
+        date_profile = self.profile(date_spec, {'version': 1, 'tables': {}, 'checks': [
+            {'table': 'window', 'column': 'start_date', 'op': 'le', 'other_column': 'end_date'}]})
+        date_gen = witness.generate(date_spec, date_profile, 20, 5000)
+        self.assertEqual(date_gen.reason, 'space_exhausted')
+        # Invalid rows (2026-01-10 > 2026-01-01 or 2026-01-05) are excluded; NULL start_date passes (SQL UNKNOWN).
+        self.assertEqual(date_gen.fixtures, (
+            {'window': [[None, '2026-01-01']]},
+            {'window': [[None, '2026-01-05']]},
+            {'window': [['2026-01-01', '2026-01-01']]},
+            {'window': [['2026-01-01', '2026-01-05']]},
+        ))
+        with self.assertRaises(constraints.ConstraintViolation):
+            witness.validate_fixture(date_spec, {'window': [['2026-01-10', '2026-01-05']]}, date_profile)
+
+        # Cross-precision numeric 2-column CHECK (qty_open <= qty_total) works; mismatched types fail.
+        num_spec = self.spec({'ord': {'columns': [
+            {'name': 'qty_open', 'type': 'numeric(10,2)', 'values': ['1.00', '5.00']},
+            {'name': 'qty_total', 'type': 'numeric(12,3)', 'values': ['3.000']},
+            {'name': 'code', 'type': 'text', 'values': ['A']}], 'rows': [1, 1]}})
+        num_profile = self.profile(num_spec, {'version': 1, 'tables': {}, 'checks': [
+            {'table': 'ord', 'column': 'qty_open', 'op': 'le', 'other_column': 'qty_total'}]})
+        self.assertEqual(witness.generate(num_spec, num_profile, 10, 5000).fixtures,
+                         ({'ord': [['1.00', '3.000', 'A']]},))
+        with self.assertRaises(StageError):
+            self.profile(num_spec, {'version': 1, 'tables': {}, 'checks': [
+                {'table': 'ord', 'column': 'qty_open', 'op': 'le', 'other_column': 'code'}]})
+
 
 if __name__ == '__main__':
     unittest.main()

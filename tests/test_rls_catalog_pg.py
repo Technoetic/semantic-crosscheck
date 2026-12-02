@@ -49,12 +49,38 @@ class CatalogGuardUnitTests(unittest.TestCase):
             "pg_proc",
             "provolatile",
             "view_volatile_functions",
+            "view_security_definer_functions",
             "view_dep_rls_tables",
             "view_dep_unlogged_tables",
             "view_dep_foreign_tables",
+            "view_dep_unpopulated_mvs",
+            "disabled_constraint_triggers",
+            "child_disabled_constraint_triggers",
+            "nondeterministic_collation_columns",
+            "not_enforced_constraints",
+            "child_not_enforced_constraints",
+            "virtual_generated_columns",
+            "pg_trigger",
+            "prosecdef",
+            "collisdeterministic",
         ):
             self.assertIn(token, pg17_sql)
+        self.assertNotIn("conenforced", pg17_sql)
+        self.assertNotIn("attgenerated = 'v'", pg17_sql)
         self.assertIn("pg_database_collation_actual_version", doctor._DB_COLLATION_VERSION_SQL)
+
+        pg18_sql = doctor._privileges_sql(180000)
+        self.assertIn("conenforced", pg18_sql)
+        self.assertIn("attgenerated = 'v'", pg18_sql)
+        self.assertNotEqual(pg17_sql, pg18_sql)
+
+        grain_pg17 = grain._catalog_meta_sql(170006)
+        grain_pg18 = grain._catalog_meta_sql(180000)
+        for token in ("disabled_constraint_triggers", "nondeterministic_collation_columns", "pg_trigger", "collisdeterministic"):
+            self.assertIn(token, grain_pg17)
+        self.assertNotIn("conenforced", grain_pg17)
+        self.assertIn("conenforced", grain_pg18)
+        self.assertIn("attgenerated = 'v'", grain_pg18)
 
         pg14_sql = doctor._privileges_sql(140009)
         self.assertIn("relrowsecurity", pg14_sql)
@@ -152,10 +178,18 @@ class CatalogGuardUnitTests(unittest.TestCase):
             ("invalid_indexes", 1),
             ("child_invalid_indexes", 1),
             ("generated_columns", 1),
+            ("virtual_generated_columns", 1),
+            ("disabled_constraint_triggers", 1),
+            ("child_disabled_constraint_triggers", 1),
+            ("not_enforced_constraints", 1),
+            ("child_not_enforced_constraints", 1),
+            ("nondeterministic_collation_columns", 1),
             ("view_volatile_functions", 1),
+            ("view_security_definer_functions", 1),
             ("view_dep_rls_tables", True),
             ("view_dep_unlogged_tables", True),
             ("view_dep_foreign_tables", True),
+            ("view_dep_unpopulated_mvs", True),
         ):
             relkind = "v" if key.startswith("view_") else "r"
             fake_results = {"doctor": {"checks": [{"id": "privileges:select:x", "status": "pass",
@@ -163,6 +197,47 @@ class CatalogGuardUnitTests(unittest.TestCase):
             fake_summary = {"stages": {"doctor": {"counted_as": "pass"}}}
             with self.subTest(flag=key):
                 self.assertIn("catalog_hygiene_warnings", report_mod.active_assumptions(fake_summary, fake_results, None))
+
+    def test_v039_catalog_warnings_triggers_mv_chains_secdef_collation_and_pg18(self):
+        tbl_warns = doctor.catalog_warnings(
+            "fk_tbl",
+            {
+                "table_exists": True,
+                "relkind": "p",
+                "disabled_constraint_triggers": 2,
+                "child_disabled_constraint_triggers": 1,
+                "not_enforced_constraints": 1,
+                "child_not_enforced_constraints": 2,
+                "virtual_generated_columns": 1,
+                "nondeterministic_collation_columns": 3,
+                "view_security_definer_functions": 1,
+                "view_dep_unpopulated_mvs": True,
+            },
+        )
+        self.assertEqual(len(tbl_warns), 6)
+        self.assertTrue(any("2 disabled or replica-only internal constraint trigger(s)" in w for w in tbl_warns))
+        self.assertTrue(any("1 disabled or replica-only internal constraint trigger(s)" in w for w in tbl_warns))
+        self.assertTrue(any("1 NOT ENFORCED CHECK/FOREIGN KEY" in w for w in tbl_warns))
+        self.assertTrue(any("2 local NOT ENFORCED CHECK/FOREIGN KEY" in w for w in tbl_warns))
+        self.assertTrue(any("1 VIRTUAL generated column(s)" in w for w in tbl_warns))
+        self.assertTrue(any("3 column(s) with a nondeterministic collation" in w for w in tbl_warns))
+        self.assertFalse(any("SECURITY DEFINER" in w or "unpopulated materialized view" in w for w in tbl_warns))
+
+        for relkind, label in (("v", "source view"), ("m", "source materialized view")):
+            with self.subTest(relkind=relkind):
+                v_warns = doctor.catalog_warnings(
+                    "v_mv",
+                    {
+                        "table_exists": True,
+                        "relkind": relkind,
+                        "view_security_invoker": True,
+                        "view_security_definer_functions": 2,
+                        "view_dep_unpopulated_mvs": True,
+                    },
+                )
+                self.assertEqual(len(v_warns), 2)
+                self.assertTrue(any(f"{label} references 2 SECURITY DEFINER function(s)" in w for w in v_warns))
+                self.assertTrue(any(f"{label} depends on an unpopulated materialized view" in w for w in v_warns))
 
     def test_grain_evaluate_fails_closed_on_foreign_child_partition(self):
         actual = {
@@ -971,6 +1046,122 @@ class RlsAndNullsNotDistinctPostgresTest(unittest.TestCase):
         payload = json.dumps(g_res.to_dict())
         for secret in ("v037_dup", "v037_pidx", "v037_dup_uidx", "gross"):
             self.assertNotIn(secret, payload)
+
+    def test_v039_live_pg17_disabled_fk_triggers_mv_chain_secdef_and_nondet_icu(self):
+        self._owner_exec(
+            "CREATE COLLATION sxc_demo.v039_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);"
+            "CREATE TABLE sxc_demo.v039_parent (pid integer PRIMARY KEY);"
+            "INSERT INTO sxc_demo.v039_parent VALUES (1);"
+            "CREATE TABLE sxc_demo.v039_child ("
+            "  fact_id integer PRIMARY KEY,"
+            "  pid integer REFERENCES sxc_demo.v039_parent(pid),"
+            "  node_id text,"
+            "  label text COLLATE sxc_demo.v039_ci,"
+            "  qty numeric"
+            ");"
+            "INSERT INTO sxc_demo.v039_child VALUES (1, 1, 'a', 'Alpha', 10);"
+            "CREATE TABLE sxc_demo.v039_rls_src (id integer PRIMARY KEY, label text);"
+            "ALTER TABLE sxc_demo.v039_rls_src ENABLE ROW LEVEL SECURITY;"
+            "CREATE MATERIALIZED VIEW sxc_demo.v039_mv_unpop AS SELECT id, label FROM sxc_demo.v039_rls_src WITH NO DATA;"
+            "CREATE VIEW sxc_demo.v039_v_over_mv WITH (security_invoker = true) AS SELECT id, label FROM sxc_demo.v039_mv_unpop;"
+            "CREATE MATERIALIZED VIEW sxc_demo.v039_mv_pop AS SELECT id, label FROM sxc_demo.v039_rls_src WITH DATA;"
+            "CREATE FUNCTION sxc_demo.v039_secdef(x integer) RETURNS integer LANGUAGE sql SECURITY DEFINER "
+            "AS 'SELECT $1 + 1';"
+            "CREATE VIEW sxc_demo.v039_v_secdef WITH (security_invoker = true) AS "
+            "SELECT fact_id, sxc_demo.v039_secdef(fact_id) AS out_id FROM sxc_demo.v039_child;"
+            "GRANT SELECT ON sxc_demo.v039_parent, sxc_demo.v039_child, sxc_demo.v039_rls_src, "
+            "sxc_demo.v039_mv_unpop, sxc_demo.v039_v_over_mv, sxc_demo.v039_mv_pop, sxc_demo.v039_v_secdef "
+            f'TO "{self.fx.check}";'
+            f'GRANT EXECUTE ON FUNCTION sxc_demo.v039_secdef(integer) TO "{self.fx.check}";'
+        )
+        adm = pgfixture._admin(self.fx.name)
+        try:
+            adm.run("ALTER TABLE sxc_demo.v039_child DISABLE TRIGGER ALL")
+        finally:
+            adm.close()
+
+        def cleanup():
+            self._owner_exec(
+                "DROP VIEW IF EXISTS sxc_demo.v039_v_over_mv, sxc_demo.v039_v_secdef;"
+                "DROP MATERIALIZED VIEW IF EXISTS sxc_demo.v039_mv_unpop, sxc_demo.v039_mv_pop;"
+                "DROP FUNCTION IF EXISTS sxc_demo.v039_secdef(integer);"
+                "DROP TABLE IF EXISTS sxc_demo.v039_child, sxc_demo.v039_parent, sxc_demo.v039_rls_src CASCADE;"
+                "DROP COLLATION IF EXISTS sxc_demo.v039_ci;"
+            )
+
+        self.addCleanup(cleanup)
+
+        cfg_path = self.tmp / "v039_hygiene.toml"
+        cfg_path.write_text(
+            'version = 1\n'
+            '[source]\nschemas = ["sxc_demo"]\noutput_schema = "sxc_out"\nstatement_timeout_ms = 5000\n'
+            '[entities.child]\ntable = "sxc_demo.v039_child"\nkey = ["fact_id"]\n'
+            '[entities.v_mv]\ntable = "sxc_demo.v039_v_over_mv"\nkey = ["id"]\n'
+            '[entities.mv_pop]\ntable = "sxc_demo.v039_mv_pop"\nkey = ["id"]\n'
+            '[entities.v_secdef]\ntable = "sxc_demo.v039_v_secdef"\nkey = ["fact_id"]\n'
+            '[entities.node]\ntable = "sxc_demo.rls_node"\nkey = ["node_id"]\n'
+            '[measures.ctotal]\nentity = "child"\ncolumn = "qty"\nagg = "sum"\nby = "node_id"\nnode = "node"\n',
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = sxc.main(["doctor", "--config", str(cfg_path), "--out", str(self.tmp)])
+        self.assertEqual(code, 0)
+        doc_res = json.loads((self.tmp / "doctor" / "result.json").read_text(encoding="utf-8"))
+        checks = {c["id"]: c for c in doc_res["checks"]}
+
+        child_d = checks["privileges:select:child"]["detail"]
+        self.assertGreaterEqual(child_d["disabled_constraint_triggers"], 1)
+        self.assertEqual(child_d["nondeterministic_collation_columns"], 1)
+        self.assertEqual(child_d["not_enforced_constraints"], 0)
+        self.assertTrue(any("disabled or replica-only internal constraint trigger(s)" in n for n in doc_res["not_proven"]))
+        self.assertTrue(any("nondeterministic collation" in n for n in doc_res["not_proven"]))
+
+        vmv_d = checks["privileges:select:v_mv"]["detail"]
+        self.assertTrue(vmv_d["view_dep_unpopulated_mvs"])
+        self.assertTrue(vmv_d["view_dep_rls_tables"])
+        self.assertTrue(any("depends on an unpopulated materialized view" in n for n in doc_res["not_proven"]))
+
+        mv_d = checks["privileges:select:mv_pop"]["detail"]
+        self.assertTrue(mv_d["view_dep_rls_tables"])
+        self.assertFalse(mv_d["view_dep_unpopulated_mvs"])
+
+        vsec_d = checks["privileges:select:v_secdef"]["detail"]
+        self.assertTrue(vsec_d["view_security_invoker"])
+        self.assertEqual(vsec_d["view_security_definer_functions"], 1)
+        self.assertTrue(any("SECURITY DEFINER function(s)" in n for n in doc_res["not_proven"]))
+
+        # Grain records disabled FK triggers and nondeterministic collation columns without leaking identifiers.
+        spec_v039 = self.tmp / "v039_grain.json"
+        spec_v039.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "contracts": [{
+                    "measure": "ctotal",
+                    "source": {"entity": "child", "table": "sxc_demo.v039_child", "key": ["fact_id"]},
+                    "group_by": ["node_id"],
+                    "aggregate": {"function": "sum", "column": "qty"},
+                    "filters": {"exact": {}, "normalized": {}},
+                    "output": {"cube": "m_ctotal", "key": ["key"], "value": "value", "reaggregate": "sum"},
+                    "node": {"entity": "node", "table": "sxc_demo.rls_node", "key": ["node_id"]},
+                    "join": {"relationship": "one_to_one", "node_key": ["node_id"], "output_key": ["key"]},
+                    "null_policy": {"operation": "exclude", "allow_excluded_rows": False},
+                }],
+            }),
+            encoding="utf-8",
+        )
+        g_res = grain.run(
+            config.load(cfg_path),
+            SimpleNamespace(spec=str(spec_v039), max_rows=10000, config=str(cfg_path),
+                            _diagnostic_configuration_sha=None),
+            self.tmp,
+        )
+        ev = next(c for c in g_res.checks if c.id == "grain:c0001:evidence").detail
+        self.assertGreaterEqual(ev["source_disabled_constraint_triggers"], 1)
+        self.assertEqual(ev["source_nondeterministic_collation_columns"], 1)
+        self.assertIn(grain._DISABLED_CONSTRAINT_TRIGGERS_NOT_PROVEN, g_res.not_proven)
+        self.assertIn(grain._NONDET_COLLATION_NOT_PROVEN, g_res.not_proven)
+        self.assertNotIn("v039_child", json.dumps(g_res.to_dict()))
+        self.assertNotIn("v039_ci", json.dumps(g_res.to_dict()))
 
 
 if __name__ == "__main__":

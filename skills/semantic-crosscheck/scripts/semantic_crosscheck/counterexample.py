@@ -116,7 +116,7 @@ def wrap_sql(query, fixture, profile=None, schema=None):
             for name, kind in columns:
                 ident.check(name)
                 numeric = re.fullmatch(r'numeric\(([0-9]+),([0-9]+)\)', kind)
-                if kind not in ('text', 'integer', 'date') and not (
+                if kind not in ('text', 'integer', 'date', 'boolean') and not (
                         numeric and 1 <= int(numeric[1]) <= 38 and 0 <= int(numeric[2]) <= int(numeric[1])):
                     raise ValueError('Unsupported synthetic type')
     for table, columns in selected_schema.items():

@@ -48,6 +48,8 @@ class EnvCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {})
         patcher.start()
         self.addCleanup(patcher.stop)
+        for var in ("PGSSLMODE", "PGSSLROOTCERT", *cube_run.db.UNSUPPORTED_PG_ENV):
+            os.environ.pop(var, None)
         self.tmp = Path(tempfile.mkdtemp(prefix="sxc_t_sec_cube_"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
@@ -207,11 +209,9 @@ class ChildEnvTest(EnvCase):
         cases = {
             "": {"CUBEJS_DB_SSL": "false"},
             "?sslmode=disable": {"CUBEJS_DB_SSL": "false"},
-            "?sslmode=prefer": {"CUBEJS_DB_SSL": "false"},
-            "?sslmode=allow": {"CUBEJS_DB_SSL": "false"},
             "?sslmode=require": {"CUBEJS_DB_SSL": "true", "CUBEJS_DB_SSL_REJECT_UNAUTHORIZED": "false"},
             "?sslmode=verify-ca": {"CUBEJS_DB_SSL": "true", "CUBEJS_DB_SSL_REJECT_UNAUTHORIZED": "true"},
-            "?sslmode=verify-full&sslrootcert=system": {"CUBEJS_DB_SSL": "true", "CUBEJS_DB_SSL_REJECT_UNAUTHORIZED": "true"},
+            "?SSLMODE=verify-full&sslrootcert=system": {"CUBEJS_DB_SSL": "true", "CUBEJS_DB_SSL_REJECT_UNAUTHORIZED": "true"},
             f"?sslmode=verify-full&sslrootcert={Path(ca).as_posix()}": {
                 "CUBEJS_DB_SSL": "true", "CUBEJS_DB_SSL_REJECT_UNAUTHORIZED": "true", "CUBEJS_DB_SSL_CA": str(Path(ca).resolve())},
         }
@@ -219,6 +219,34 @@ class ChildEnvTest(EnvCase):
             with self.subTest(query=query):
                 env = self.env_for(f"postgresql://u@h/db{query}")
                 self.assertEqual({k: v for k, v in env.items() if k.startswith("CUBEJS_DB_SSL")}, expected)
+
+        # Explicit allow/prefer modes are refused rather than silently downgraded to plaintext in Cube.
+        for query in ("?sslmode=prefer", "?sslmode=allow", "?SSLMODE=prefer"):
+            with self.subTest(refused=query):
+                with self.assertRaises(StageError) as caught:
+                    self.env_for(f"postgresql://u@h/db{query}")
+                self.assertEqual(caught.exception.exit_code, EXIT_ENV)
+                self.assertIn("not supported by Cube", str(caught.exception))
+
+        # PGSSLMODE / PGSSLROOTCERT propagate consistently into Cube child TLS config.
+        os.environ["PGSSLMODE"] = "verify-full"
+        os.environ["PGSSLROOTCERT"] = ca
+        env = self.env_for("postgresql://u@h/db")
+        self.assertEqual(
+            {k: v for k, v in env.items() if k.startswith("CUBEJS_DB_SSL")},
+            {"CUBEJS_DB_SSL": "true", "CUBEJS_DB_SSL_REJECT_UNAUTHORIZED": "true", "CUBEJS_DB_SSL_CA": str(Path(ca).resolve())},
+        )
+        os.environ["PGSSLMODE"] = "prefer"
+        with self.assertRaises(StageError) as caught:
+            self.env_for("postgresql://u@h/db")
+        self.assertEqual(caught.exception.exit_code, EXIT_ENV)
+        os.environ.pop("PGSSLMODE", None)
+        os.environ.pop("PGSSLROOTCERT", None)
+
+        # Direct ssl_env() rejects unknown modes fail-closed.
+        with self.assertRaises(StageError) as caught:
+            cube_run.ssl_env("bogus", "")
+        self.assertEqual(caught.exception.exit_code, EXIT_ENV)
 
 
 # ---- install location and state --------------------------------------------------------------------------

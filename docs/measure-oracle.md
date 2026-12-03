@@ -8,6 +8,7 @@ SQL, or Cube model. A shared wrong configured filter can therefore produce a
 disagreement even when the generated SQL and Cube agree with each other.
 For a fact measure that should count each fact once when related rows exist,
 see the [version-2 related-row contract](measure-oracle-joins.md).
+For grouped contribution counts and last-observation stock balances, see the [version-3 contracts](measure-verification.md).
 
 ```console
 python skills/semantic-crosscheck/scripts/sxc.py cube --config examples/measure-oracle/crosscheck.toml --out .sxc-measure

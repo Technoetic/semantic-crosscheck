@@ -1,0 +1,65 @@
+version = 1
+
+[source]
+dsn_env = "SXC_PG_DSN"
+owner_dsn_env = "SXC_PG_OWNER_DSN"
+schemas = ["sxc_demo"]
+output_schema = "sxc_out"
+
+[entities.facts]
+table = "sxc_demo.probe_facts"
+key = ["fact_id"]
+[entities.lines]
+table = "sxc_demo.probe_lines"
+key = ["line_id"]
+[entities.multiplied]
+table = "sxc_demo.probe_multiplied"
+key = ["line_id"]
+[entities.once]
+table = "sxc_demo.probe_once"
+key = ["fact_id"]
+
+[measures.multiplied_sum]
+entity = "multiplied"
+column = "amount"
+by = "fact_id"
+agg = "sum"
+[measures.multiplied_count]
+entity = "multiplied"
+column = "fact_id"
+by = "fact_id"
+agg = "count"
+[measures.once_count]
+entity = "once"
+column = "fact_id"
+by = "fact_id"
+agg = "count"
+
+[entities.observations]
+table = "sxc_demo.probe_observations"
+key = ["id"]
+[entities.latest]
+table = "sxc_demo.probe_latest"
+key = ["id"]
+[entities.history]
+table = "sxc_demo.probe_history"
+key = ["id"]
+[entities.last_day]
+table = "sxc_demo.probe_last_day"
+key = ["id"]
+
+[measures.stock_latest]
+entity = "latest"
+column = "qty"
+by = "item"
+agg = "sum"
+[measures.stock_history]
+entity = "history"
+column = "qty"
+by = "item"
+agg = "sum"
+[measures.stock_last_day]
+entity = "last_day"
+column = "qty"
+by = "item"
+agg = "sum"

@@ -853,7 +853,12 @@ def main(argv=None) -> int:
                 cfg = config.load(cfg_file)
             # The fingerprint is taken before the stage runs: an edit during the run then leaves the result recorded
             # with the old inputs, so report sees it as stale instead of certifying files the stage never read.
-            inputs = inputs_fingerprint(cfg)
+            if stage == "verify" and cfg.verify.gold_lineage is not None:
+                from semantic_crosscheck import gold_lineage
+                args._lineage_snapshot = gold_lineage.capture(cfg)
+                inputs = inputs_fingerprint(cfg, lineage_snapshot=args._lineage_snapshot)
+            else:
+                inputs = inputs_fingerprint(cfg)
             if inputs.get("config_sha256") != before:
                 raise StageError(f"{cfg_file.name} changed while the stage was starting; rerun it", EXIT_CONFIG)
         revision_start = provenance.begin(None if diagnostic_mode else cfg, result_name)

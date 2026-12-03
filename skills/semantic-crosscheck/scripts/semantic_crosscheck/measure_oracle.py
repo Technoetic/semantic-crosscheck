@@ -297,11 +297,22 @@ def load_spec(path):
         spec = _decode(raw, spec=True)
         common = {'schema_version', 'entity', 'column', 'aggregation', 'where', 'cube_query'}
         version = spec['schema_version']
-        if type(version) is not int or version not in (1, 2):
+        if type(version) is not int or version not in (1, 2, 3):
             raise ValueError('version')
-        if version == 2:
+        if version == 3 and 'latest_by' in spec:
+            _keys(spec, common | {'latest_by'}, {'max_rows'})
+            latest = spec['latest_by']
+            _keys(latest, {'key', 'day', 'as_of'})
+            ident.check(latest['key'])
+            ident.check(latest['day'])
+            _day(latest['as_of'])
+            if (len({latest['key'], latest['day'], spec['column']}) != 3
+                    or spec['aggregation'] != 'sum' or spec['where'] != []):
+                raise ValueError('latest observation requires a distinct entity key, date and stock amount')
+        elif version in (2, 3):
             from . import measure_oracle_join
-            _keys(spec, common | {'related_exists'}, {'max_rows'})
+            required = common | {'related_exists'} | ({'group_by'} if version == 3 else set())
+            _keys(spec, required, {'max_rows'})
             measure_oracle_join.validate(spec)
         else:
             _keys(spec, common, {'max_rows', 'group_by', 'time_window'})
@@ -628,6 +639,9 @@ def _source(cfg, spec):
             if 'related_exists' in spec:
                 from . import measure_oracle_join
                 return measure_oracle_join.source(cfg, spec, conn, _read_table)
+            if 'latest_by' in spec:
+                from . import measure_oracle_stock
+                return measure_oracle_stock.source(entity.table, spec, conn, _read_table)
             columns = {spec['column']} | {p['column'] for p in spec['where']}
             if 'group_by' in spec:
                 columns.add(spec['group_by'])
@@ -676,6 +690,8 @@ def run(cfg, args, out: Path) -> Result:
         if grouped and _CUBE_KIND[answer['group_kind']] != group_type:
             raise NotRun('group_type_mismatch')
         detail = {name: answer[name] for name in ('source_rows', 'qualifying_rows', 'non_null_values')}
+        if 'latest_by' in spec:
+            detail['entities_without_prior'] = answer['entities_without_prior']
         if 'related_exists' in spec:
             for name in ('related_rows', 'matched_facts', 'multi_match_facts', 'qualifying_multi_match_facts',
                          'null_foreign_keys', 'orphan_related_rows'):
@@ -726,6 +742,12 @@ def run(cfg, args, out: Path) -> Result:
             res.not_proven.append('All qualifying measure values were NULL; no non-NULL measure value was exercised.')
         if 'related_exists' in spec and not answer['qualifying_multi_match_facts']:
             res.not_proven.append('No qualifying fact matched multiple related rows.')
+        if 'related_exists' in spec:
+            detail['contribution_counts_compared'] = grouped and detail['source_groups'] > detail['missing_groups']
+            if grouped and not detail['contribution_counts_compared']:
+                res.not_proven.append('No eligible fact had a corresponding Cube count group to compare.')
+            elif not grouped:
+                res.not_proven.append('The scalar Cube answer does not show how often each fact contributed.')
         res.add('measure_oracle', 'pass' if equal else 'fail', **detail)
     except NotRun as exc:
         res.add('measure_oracle', 'not_run', reason=exc.reason)

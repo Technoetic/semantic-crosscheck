@@ -184,9 +184,12 @@ def _observe(cfg, selected, cfg_sha):
         sql, identity = _read(root / _safe_relative(gold.sql), min(MAX_TOTAL, budget), root)
         budget -= len(sql)
         identities.append(identity)
+        omitted = asdict(gold)
+        if gold.pair_domain is None:
+            omitted.pop('pair_domain')
         contracts.append({'id': gold.id, 'sql_sha256': _sha(sql), 'members': sorted(set(gold.map.values())),
                           'case_count': len(gold.expect), 'omitted_count': len(gold.expect) + len(gold.params) + len(gold.param_sets),
-                          'omitted_sha256': _sha(_json(asdict(gold)))})
+                          'omitted_sha256': _sha(_json(omitted))})
     snapshot = sources.capture(cfg, _cases(selected))
     public = snapshot.public()
     if not snapshot.ok:

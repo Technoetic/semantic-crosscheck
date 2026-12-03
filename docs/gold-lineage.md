@@ -1,0 +1,33 @@
+# Gold SQL view lineage
+
+When a reference query reads a view that reads the generated output, a matching Cube result can give the impression that two independent definitions agree. The optional relation check follows the view definitions supplied alongside the project. This check runs during ordinary `verify` and affects how `report` counts V1, V2, and mutant detections.
+
+Declare a local PostgreSQL SQL file relative to the configuration and list the physical tables you have verified as the independent sources. An empty base list is valid.
+
+```toml
+[verify.gold_lineage]
+ddl = "gold/reviewed_views.sql"
+base_tables = ["source.orders"]
+```
+
+For example, this file declares a generated path and an independent path.
+
+```sql
+CREATE VIEW audit.expanded AS SELECT * FROM sxc_out.parts_closure;
+CREATE VIEW audit.indirect AS SELECT * FROM audit.expanded;
+CREATE VIEW audit.orders AS SELECT * FROM source.orders;
+```
+
+Install the pinned optional PostgreSQL 17 parser from `requirements/sql-structure.txt` in the verification environment. Run the normal verify and report stages. The DDL is parsed offline. These statements never run against the database.
+
+| Gold SELECT source | Recorded lineage | Effect |
+| --- | --- | --- |
+| `audit.indirect` | `generated_dependency` | Counts as generated evidence. |
+| `audit.orders` | `no_observed_dependency` | The declared relation graph reaches a listed base table. The normal generated-text check still applies. |
+| An undeclared relation | `unresolved` | Cannot count as authored evidence. |
+
+Verify records one of these fixed labels per gold ID. Report groups the IDs by label. Absence of a traced edge establishes only what this supplied DDL and base-table list show. Confirm that the definitions and base-table classifications match the deployment. The report guards freshness using the captured DDL bytes in the gold-input fingerprint. Editing the DDL requires a new verify run.
+
+The supported profile is a file of at most 64 ordinary schema-qualified `CREATE VIEW ... AS SELECT` statements, with up to 256 explicitly named base tables and 64 KiB each of DDL or gold SQL. Use qualifying schema names for relations. Nonrecursive SELECT CTEs can refer to earlier CTEs and subqueries can refer to visible CTEs. A missing parser or file, unsupported DDL, conflicting definitions, cycles, table-valued functions, recursive CTEs, unknown scalar functions or exhausted traversal bounds leave the affected query unresolved. Common aggregate functions are interpreted with their ordinary PostgreSQL meaning. The check follows relation references; dynamic SQL, implicit dependencies through casts/operators and the production search path require separate review.
+
+The project considered multi-statement relation lineage in [SQLLineage](https://github.com/reata/sqllineage/blob/c6fdc6455423f3147c73de1c7bf1a31d1a5bb5be/README.md#L60). The implementation reuses this plugin's existing optional pglast binding.

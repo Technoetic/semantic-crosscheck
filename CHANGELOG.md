@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0] - 2026-12-03
+
+- Add opt-in gold SQL view-dependency tracing and report incomplete lineage.
+- Extend the measure oracle with fact contribution counts and per-entity as-of stock verification.
+- Report executed two-way coverage for gold queries with declared parameter domains.
+- See [examples, usage, references and limits](docs/releases/v0.40.0.md).
+
 ## [0.39.0] - 2026-12-02
 
 - Harden PostgreSQL DSN and TLS handling fail-closed across `db.py` and `cube_run.py` (informed by PostgreSQL 17 `libpq-connect` / `libpq-envars`):
@@ -1294,4 +1301,5 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.40.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.40.0
 [0.39.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.39.0

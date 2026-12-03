@@ -383,7 +383,7 @@ class StageError(Exception):
         self.exit_code = exit_code
 
 
-def inputs_fingerprint(cfg) -> dict:
+def inputs_fingerprint(cfg, *, lineage_snapshot=None) -> dict:
     """SHA-256 of the configuration file and of the gold SQL files (in gold order). report compares a stage's recorded
     fingerprint with the current files, so editing crosscheck.toml or a gold query without rerunning makes the
     earlier results stale instead of letting them pass."""
@@ -399,6 +399,11 @@ def inputs_fingerprint(cfg) -> dict:
         p = g.sql_path(cfg)
         gold.update(p.read_bytes() if p.is_file() else b"<missing>")
         gold.update(b"\0")
+    if getattr(getattr(cfg, "verify", None), "gold_lineage", None) is not None:
+        from . import gold_lineage
+        raw, = gold_lineage.capture(cfg) if lineage_snapshot is None else lineage_snapshot
+        gold.update(b"\0sxc-gold-lineage-v1\0")
+        gold.update(b"missing" if raw is None else b"present\0" + raw)
     return {"config_sha256": config, "gold_sha256": gold.hexdigest(),
             "engine_sha256": engine_fingerprint(), "revision_query_sha256": revision_query_fingerprint(cfg)}
 

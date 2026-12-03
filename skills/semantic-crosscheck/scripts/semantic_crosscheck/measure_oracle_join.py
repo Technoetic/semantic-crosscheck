@@ -8,8 +8,11 @@ def validate(spec):
     _keys(relation, {'entity', 'fact_key', 'foreign_key'})
     for value in relation.values():
         ident.check(value)
-    if relation['entity'] == spec['entity'] or 'group_by' in spec or 'time_window' in spec:
-        raise ValueError('two distinct entities and a global measure required')
+    if relation['entity'] == spec['entity']:
+        raise ValueError('two distinct entities required')
+    if 'group_by' in spec and (spec['group_by'] != relation['fact_key']
+                               or spec['column'] != relation['fact_key'] or spec['aggregation'] != 'count'):
+        raise ValueError('per-fact contribution comparison requires counting the grouped fact identity')
 
 
 def _key(value, expected_type):

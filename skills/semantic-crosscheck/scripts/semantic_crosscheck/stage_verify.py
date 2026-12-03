@@ -90,9 +90,10 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from . import (closure_oracle, compare, cube_gen, cube_run, data_rules, db, evidence, mutate, mutation_coverage, naming,
+from . import (closure_oracle, compare, cube_gen, cube_run, data_rules, db, evidence, gold_lineage, mutate, mutation_coverage, naming,
                shape_q, sweep)
 from .result import EXIT_CONFIG, Check, Result, StageError, check_status, require_stage, reset_append_log
+from .parameter_pairs import PairAudit
 
 PARTS = ("v1", "v2", "v3", "v4")
 MAX_INDEXES = 10
@@ -203,7 +204,7 @@ def run(cfg, args, out: Path) -> Result:
     mutate.selected(cfg)
     require_stage(out, "cube")
     model = _model(out)
-    v = _Verify(cfg, out, model, only, golds)
+    v = _Verify(cfg, out, model, only, golds, lineage_snapshot=getattr(args, "_lineage_snapshot", None))
     conn = db.connect(cfg.source.dsn_env)
     try:
         v.run(conn)
@@ -337,7 +338,7 @@ class _Sweep:
 
 
 class _Verify:
-    def __init__(self, cfg, out: Path, model: dict, only: list[str], golds: list | None = None):
+    def __init__(self, cfg, out: Path, model: dict, only: list[str], golds: list | None = None, *, lineage_snapshot=None):
         self.cfg, self.out, self.model, self.only = cfg, out, model, only
         self.golds = list(enumerate(cfg.gold)) if golds is None else golds
         self.res = Result("verify")
@@ -357,7 +358,13 @@ class _Verify:
         self.full = set(only) == set(PARTS) and len(self.golds) == len(cfg.gold)
         self.gold_kinds: dict[str, str] = {}             # gold id -> authored | generated (stored at plan time)
         self.gold_found: dict[str, list[str]] = {}       # gold id -> generated_text matches
+        self.lineage_states: dict[str, str] = {}
+        self.lineage = None
+        if cfg.verify.gold_lineage is not None:
+            snapshot = gold_lineage.capture(cfg) if lineage_snapshot is None else lineage_snapshot
+            self.lineage = gold_lineage.Lineage(cfg, snapshot)
         self.counts: dict[str, dict] = {}                # gold id -> comparisons per part and value_rows per member
+        self.pair_audits = {g.id: PairAudit(g) for g in cfg.gold if g.pair_domain is not None}
         self.facet_rows: list[dict] | None = None
         self.ledger: list[dict] = []                     # V4 coverage rows (verify/mutation-coverage.json "mutants")
         self.observation_id = uuid.uuid4().hex
@@ -384,6 +391,13 @@ class _Verify:
         found = generated_text(self.cfg, raw) if raw is not None else []
         self.gold_found[g.id] = found
         self.gold_kinds[g.id] = "generated" if found else "authored"
+        if self.lineage is not None:
+            state = self.lineage.classify(raw)
+            self.lineage_states[g.id] = state
+            if state == gold_lineage.GENERATED:
+                self.gold_kinds[g.id] = "generated"
+            elif state == gold_lineage.UNKNOWN and not found:
+                self.gold_kinds[g.id] = "unclassified"
         self.counts[g.id] = {"v1": [0, 0], "v2": [0, 0], "value_rows": dict.fromkeys(sorted(set(g.map.values())), 0)}
 
     def _count(self, g, part: str, comparisons: int, nonempty: int, value_rows: dict):
@@ -575,6 +589,8 @@ class _Verify:
             for j, params in enumerate(plist):
                 r = compare.run_binding(conn, client, self.cfg, g, params, cache=self.cache if j < self.mb else None,
                                         types=plan["types"])
+                if stratum == "param_sets" and g.id in self.pair_audits:
+                    self.pair_audits[g.id].observe(j, params, r)
                 if j < self.mb:
                     self.baseline[f"{cid}[{j}]"] = compare.status(r)
                 agg.add(j, r)
@@ -919,16 +935,23 @@ class _Verify:
         elif authored:
             reason, named = "gold_not_run", authored
         elif generated:
-            reason, named = "generated_text", generated
+            reason, named = self._lineage_gap(generated), generated
         elif any(self.gold_kinds.get(gid) == "authored" for gid in using):
             reason, named = "filter_only", [gid for gid in using if self.gold_kinds.get(gid) == "authored"]
         elif using:
-            reason, named = "generated_text", using
+            reason, named = self._lineage_gap(using), using
         else:
             reason = "no_gold_reads"
         row = {"element": f.element, "facet": f.id, "status": status, "reason": reason, "compared_by": comparing,
                "uses_only_by": using, "detected_by": detected.get(f.id, [])}
         return row, named
+
+    def _lineage_gap(self, ids):
+        if any(self.gold_kinds.get(gid) == "unclassified" for gid in ids):
+            return "lineage_unresolved"
+        if any(self.lineage_states.get(gid) == gold_lineage.GENERATED and not self.gold_found.get(gid) for gid in ids):
+            return "generated_dependency"
+        return "generated_text"
 
     def facets(self):
         """Full-scope runs only: every facet of the configuration with its authored evidence or the reason there is
@@ -1014,13 +1037,17 @@ class _Verify:
                          "compares": compares, "uses_only": sorted(_members(g) - set(compares)), "comparisons": n,
                          "nonempty_comparisons": nonempty,
                          "value_rows": dict(sorted(self.counts[g.id]["value_rows"].items()))})
+            if g.id in self.lineage_states:
+                gold[-1]["lineage"] = self.lineage_states[g.id]
         zero, empty = self._zero_row_checks()
         return {"schema_version": EVIDENCE_SCHEMA, "rule_version": evidence.RULE_VERSION, "mode": self.mode,
                 "scope": "full" if self.full else "narrowed", "gold": gold,
                 "facets": self.facet_rows if self.full else None, "facets_reason": "" if self.full else "narrowed",
                 "zero_row_checks": zero, "empty_stratum_zero_row_checks": empty,
                 "gold_no_rows": [x["id"] for x in gold if x["comparisons"] and not x["nonempty_comparisons"]],
-                "mutation": self.mutation_split()}
+                "mutation": self.mutation_split(),
+                **({"parameter_pair_coverage": {gid: audit.summary() for gid, audit in self.pair_audits.items()}}
+                   if self.pair_audits else {})}
 
 
 # ---- next action -------------------------------------------------------------------------------------

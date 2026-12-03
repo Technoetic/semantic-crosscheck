@@ -151,12 +151,20 @@ def gold_kinds(entries) -> tuple[dict, int]:
         if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
             continue
         recorded, text = entry.get("kind"), entry.get("generated_text")
-        if recorded == "authored" and isinstance(text, list) and not text:
+        lineage = entry.get("lineage", "no_observed_dependency")
+        if isinstance(text, list) and not text and lineage not in ("no_observed_dependency", "generated_dependency"):
+            kind = "unclassified"
+        elif recorded == "authored" and isinstance(text, list) and not text and lineage == "no_observed_dependency":
             kind = "authored"
         else:
             kind = "generated"
             overridden += recorded != "generated"
-        kinds[entry["id"]] = "generated" if kinds.get(entry["id"]) == "generated" else kind
+        previous = kinds.get(entry["id"])
+        if "generated" in (previous, kind):
+            kind = "generated"
+        elif "unclassified" in (previous, kind):
+            kind = "unclassified"
+        kinds[entry["id"]] = kind
     return kinds, overridden
 
 
@@ -172,7 +180,7 @@ def check_kind(stage: str, check_id: str, golds: dict) -> str:
     if not rule.recorded:
         return rule.kind
     recorded = golds.get(check_id.split(":")[1]) if isinstance(golds, dict) else None
-    if recorded is None:
+    if recorded in (None, "unclassified"):
         return "unclassified"
     return "authored" if recorded == "authored" else "generated"
 
@@ -291,6 +299,7 @@ MUTATION_OPERATORS = ("closure_depth_shift", "closure_path_count_one", "closure_
                       "measure_normalization_drop", "measure_agg_to_max", "dated_shift_one_day", "closure_join_swap",
                       "closure_end_swap")
 FACET_REASONS = ("not_in_model", "no_values", "no_rows_compared", "gold_not_run", "generated_text", "filter_only",
+                 "lineage_unresolved", "generated_dependency",
                  "no_gold_reads")
 CLASS_ELEMENT = "ontology.class_column"
 ANY_CUBE = "*"   # the cube of the class facet when no entity cube of the model holds the class column
@@ -596,7 +605,7 @@ def summarise(included: dict, excluded: list, verify_checks: list, recorded) -> 
                       "detected": sum(r["status"] == "detected" for r in rows),
                       "accepted": [r["facet"] for r in rows if r["status"] == "accepted"],
                       "gaps": [{"facet": r["facet"], "reason": r["reason"]} for r in rows if r["status"] == "gap"]}
-    return {
+    result = {
         "schema_version": 1, "rule_version": RULE_VERSION,
         "included_stages": list(included), "excluded_stages": [dict(x) for x in excluded],
         "observation_recorded": obs is not None, "mode": obs["mode"] if obs else None,
@@ -608,6 +617,17 @@ def summarise(included: dict, excluded: list, verify_checks: list, recorded) -> 
         "gold_no_rows": list(seen["gold_no_rows"]) if seen else [],
         "gold_generated_text": [g for g, k in golds.items() if k == "generated"],
     }
+    if seen:
+        rows = [g for g in seen["gold"] if isinstance(g, dict) and isinstance(g.get("id"), str)
+                and g["id"] in golds and "lineage" in g]
+        if rows:
+            states = ("generated_dependency", "unresolved", "no_observed_dependency")
+            result["gold_lineage"] = {state: sorted({g["id"] for g in rows if
+                (g["lineage"] if g["lineage"] in states else "unresolved") == state}) for state in states}
+            text_ids = {g["id"] for g in rows if g.get("generated_text")}
+            indirect_only = set(result["gold_lineage"]["generated_dependency"]) - text_ids
+            result["gold_generated_text"] = [g for g in result["gold_generated_text"] if g not in indirect_only]
+    return result
 
 
 def _cut(ids: list) -> str:
@@ -683,6 +703,9 @@ def render_md(ev: dict) -> list[str]:
                  + f"; in strata named `empty`: {len(empty)}" + (f" ({_md(_cut(empty))})" if empty else "")
                  + f". Gold queries that compared no row: {_md(_cut(ev['gold_no_rows'])) or 'none'}.")
     lines.append(f"- Gold SQL with generated text: {_md(_cut(ev['gold_generated_text'])) or 'none'}.")
+    if ev.get("gold_lineage"):
+        for state, ids in ev["gold_lineage"].items():
+            lines.append(f"- Gold relation lineage ({state}): {_md(_cut(ids)) or 'none'}.")
     excluded = ", ".join(f"{x['stage']} ({x['why']})" for x in ev["excluded_stages"])
     lines.append(f"- Stages not included: {_md(excluded) or 'none'}.")
     return lines + [""]
@@ -714,6 +737,8 @@ def console_lines(ev: dict) -> list[str]:
                  + (f", {len(empty)} more in strata named empty" if empty else "")
                  + f"; gold queries that compared no row: {_cut(ev['gold_no_rows']) or 'none'}"
                  + f"; gold SQL with generated text: {_cut(ev['gold_generated_text']) or 'none'}")
+    for state, ids in ev.get("gold_lineage", {}).items():
+        lines.append(f"gold relation lineage ({state}): {_cut(ids) or 'none'}")
     if ev["excluded_stages"]:
         lines.append("not included: " + ", ".join(f"{x['stage']} ({x['why']})" for x in ev["excluded_stages"]))
     if not ev["observation_recorded"]:

@@ -1,0 +1,7 @@
+{
+  "schema_version": 3, "entity": "facts", "column": "fact_id", "aggregation": "count", "where": [],
+  "related_exists": {"entity": "lines", "fact_key": "fact_id", "foreign_key": "fact_id"},
+  "group_by": "fact_id",
+  "cube_query": {"measures": ["m_multiplied_count.value"], "dimensions": ["m_multiplied_count.key"]},
+  "max_rows": 20
+}

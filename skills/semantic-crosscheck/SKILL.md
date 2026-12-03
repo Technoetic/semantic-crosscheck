@@ -290,3 +290,7 @@ paths, DSN names or runtime receipts are exported. Both modes need explicit
 configuration; export also needs repeatable `--select`. Preview applies nothing.
 Operation PASS leaves execution, correctness, authenticity and application
 `not_proven`; operational report gates remain unchanged. See [OKF profile](../../docs/okf.md).
+
+## Independent verification options in v0.40.0
+
+Use the [gold lineage guide](../../docs/gold-lineage.md) when a reference query depends on views. See [measure verification](../../docs/measure-verification.md) for additive contribution counts and per-entity as-of snapshots. Use [parameter pair coverage](../../docs/parameter-pair-coverage.md) to audit comparisons against a declared finite domain. Report the limits with the corresponding result, including unresolved dependencies and missing comparisons.

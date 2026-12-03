@@ -16,6 +16,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path, PureWindowsPath
 
 from . import evidence, ident
+from . import parameter_pairs
 from .result import EXIT_CONFIG, StageError
 
 AGGS = ("sum", "count", "min", "max")
@@ -205,6 +206,7 @@ class Gold:
     params: dict = field(default_factory=dict)         # param name -> Param (at most one swept parameter)
     param_sets: list = field(default_factory=list)     # explicit list of {param: value} dicts (multi-parameter queries)
     expect: list = field(default_factory=list)         # [[gold.expect]] cases (Expect), checked only by the expect stage
+    pair_domain: dict | None = None                    # independent finite domain for V2 pair coverage
 
     def sql_path(self, cfg: "Config") -> Path:
         return cfg.base_dir() / self.sql
@@ -235,6 +237,7 @@ class Verify:
     accepted_gaps: list = field(default_factory=list)   # elements, facets or V4 check ids with known gaps (evidence)
     gold_observation: str = "disclose"    # "require" (opt-in): missing authored evidence changes check statuses
     doctor_observation: str = "disclose"  # "require" (opt-in): report requires a current passing doctor result
+    gold_lineage: dict | None = None      # optional declared local view definitions and trusted base relations
 
 
 @dataclass
@@ -556,6 +559,25 @@ def _parse(text: str, p: Path) -> Config:
         _err("verify.gold_observation", 'use "disclose" or "require"')
     if not isinstance(verify.doctor_observation, str) or verify.doctor_observation not in DOCTOR_OBSERVATION:
         _err("verify.doctor_observation", 'use "disclose" or "require"')
+    if verify.gold_lineage is not None:
+        ref = "verify.gold_lineage"
+        _known_keys(verify.gold_lineage, ("ddl", "base_tables"), ref)
+        ddl = verify.gold_lineage.get("ddl")
+        _relative_file(ref + ".ddl", ddl)
+        if not ddl.lower().endswith(".sql"):
+            _err(ref + ".ddl", "must name a local SQL file")
+        tables = verify.gold_lineage.get("base_tables")
+        if not isinstance(tables, list) or len(tables) > 256:
+            _err(ref + ".base_tables", "use a list of at most 256 qualified table names")
+        try:
+            for table in tables:
+                if not isinstance(table, str):
+                    raise ValueError()
+                ident.qualified(table)
+            if len(set(tables)) != len(tables):
+                raise ValueError()
+        except ValueError:
+            _err(ref + ".base_tables", "use distinct schema-qualified base table names")
     ops = verify.mutation_operators
     if ops != "default" and not (isinstance(ops, list) and all(isinstance(op, str) for op in ops)):
         _err("verify.mutation_operators", 'use "default" or a list of operator names')
@@ -684,6 +706,7 @@ def _parse(text: str, p: Path) -> Config:
         cfg.ontology = ont
 
     gold_ids = set()
+    pair_domains = 0
     for i, g in enumerate(raw.get("gold", [])):
         g = dict(g)
         ref = f"gold[{i}] {g.get('id', '?')}"
@@ -747,6 +770,11 @@ def _parse(text: str, p: Path) -> Config:
                 _err(ref, "param_sets entries must be non-empty tables")
             for pname in ps:
                 ident.check(pname)
+        if gg.pair_domain is not None:
+            pair_domains += 1
+            if pair_domains > parameter_pairs.MAX_DOMAINS:
+                _err(ref, "at most eight gold queries may declare a pair_domain")
+            parameter_pairs.PairDomain(gg.pair_domain, gg.param_sets)
         gg.expect = _expect_cases(ref, gg, expects)
         cfg.gold.append(gg)
     _accepted_gaps(cfg)

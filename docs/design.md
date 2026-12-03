@@ -1322,7 +1322,7 @@ Lists hold ids only; lists in lines are cut at 10 ids with `, and <n> more`.
 |---|---|
 | V4 `detection` | `authored`, `generated_only`, `unattributed`, `none` |
 | facet `status` | `compared`, `detected`, `accepted`, `gap` |
-| facet `reason`, `gold_evidence` `reason` | `not_in_model`, `no_values`, `no_rows_compared`, `gold_not_run`, `generated_text`, `filter_only`, `no_gold_reads` |
+| facet `reason`, `gold_evidence` `reason` | `not_in_model`, `no_values`, `no_rows_compared`, `gold_not_run`, `generated_text`, `filter_only`, `lineage_unresolved`, `generated_dependency`, `no_gold_reads` |
 | mutant split buckets | `killed_authored`, `killed_generated_only`, `unattributed`, `accepted`, `survived`, `not_judged`, `equivalent`, `not_applicable` |
 | V4 `reason` (require mode) | `generated_only`, `unattributed`, `suite_incomplete` |
 | `v1:<gold>` `reason` (require mode) | `no_rows_compared` |
@@ -1682,3 +1682,7 @@ the verdict the same under either reading.
   (default `"disclose"`) and `sxc.py report --require-doctor` let callers require a current passing `doctor` result in
   `report` without changing default report verdicts; passing `expect` cases with zero expected, gold and Cube rows set
   `empty = true` in `detail` and record a `not_proven` line.
+
+## Optional verification of independent evidence
+
+For declared view dependencies, per-fact contributions, as-of stock and executed parameter pairs, see the [v0.40.0 verification guides](releases/v0.40.0.md).

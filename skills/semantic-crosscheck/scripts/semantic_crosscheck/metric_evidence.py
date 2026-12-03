@@ -29,6 +29,8 @@ REASONS = {
     "filter_only": "Gold only uses this facet in the query",
     "no_gold_reads": "No Gold reads this facet",
     "generated_text": "Gold contains generated text",
+    "generated_dependency": "Gold depends on a generated relation",
+    "lineage_unresolved": "Gold relation lineage could not be established",
     "accepted": "Gap accepted in configuration",
     "generated_zero_rows": "Generated comparison exercised no groups or keys",
     "generated_no_values": "Generated Gold exercised no matched value",

@@ -19,6 +19,16 @@ CREATE VIEW audit.loop2 AS SELECT * FROM audit.loop1;
 SPEC = {"ddl": "reviewed.sql", "base_tables": ["source.orders"]}
 
 
+def view_chain(sink):
+    views = []
+    source = sink
+    for index in range(1, 19):
+        name = f"audit.v{index}"
+        views.append(f"CREATE VIEW {name} AS SELECT * FROM {source};")
+        source = name
+    return "\n".join(views).encode()
+
+
 class LineageTest(verify_suite.VerifyRun):
     def setUp(self):
         super().setUp()
@@ -44,6 +54,65 @@ class LineageTest(verify_suite.VerifyRun):
         ]:
             with self.subTest(text=text):
                 self.assertEqual(engine.classify(text), status)
+
+    @unittest.skipUnless(sql_structure._parser(), "optional PG17 parser")
+    def test_view_depth_is_independent_of_prior_gold_queries(self):
+        for sink, known in [("source.orders", "no_observed_dependency"),
+                            ("sxc_out.generated", "generated_dependency")]:
+            snapshot = (view_chain(sink),)
+            queries = [(f"SELECT * FROM audit.v{n}", known if n <= 13 else "unresolved")
+                       for n in (10, 12, 13, 14, 18)]
+            # At v13 the maximum visited AST depth is 61. Each enclosing WITH adds one.
+            wrapped = "SELECT * FROM audit.v13"
+            for i in range(1, 5):
+                wrapped = f"WITH q AS ({wrapped}) SELECT * FROM q"
+                queries.append((wrapped, known if i <= 3 else "unresolved"))
+            for sql, expected in queries:
+                self.assertEqual(gold_lineage.Lineage(self.cfg, snapshot).classify(sql), expected)
+            for order in (queries, list(reversed(queries))):
+                engine = gold_lineage.Lineage(self.cfg, snapshot)
+                for sql, expected in order + order:
+                    with self.subTest(sink=sink, sql=sql):
+                        self.assertEqual(engine.classify(sql), expected)
+
+    @unittest.skipUnless(sql_structure._parser(), "optional PG17 parser")
+    def test_repeated_view_references_share_one_query_work_limit(self):
+        sources = ", ".join(f"audit.v10 AS t{i}" for i in range(62))
+        for sink, known in [("source.orders", "no_observed_dependency"),
+                            ("sxc_out.generated", "generated_dependency")]:
+            engine = gold_lineage.Lineage(self.cfg, (view_chain(sink),))
+            # The PG17 trees for these similar queries take 9,999, 10,000 and 10,001 visits.
+            inside = "SELECT DISTINCT * FROM " + sources
+            boundary = "SELECT t1.* FROM " + sources
+            outside = boundary + ", source.orders AS extra"
+            for sql, expected in ((inside, known), (boundary, known), (outside, "unresolved"), (boundary, known)):
+                with self.subTest(sink=sink, expected=expected):
+                    self.assertEqual(engine.classify(sql), expected)
+
+    @unittest.skipUnless(sql_structure._parser(), "optional PG17 parser")
+    def test_a_generated_sibling_does_not_hide_depth_exhaustion(self):
+        snapshot = (view_chain("source.orders") + b"\nCREATE VIEW audit.served AS SELECT * FROM sxc_out.generated;",)
+        engine = gold_lineage.Lineage(self.cfg, snapshot)
+        for other, expected in (("audit.absent", "generated_dependency"), ("audit.v18", "unresolved")):
+            for sources in (f"audit.served, {other}", f"{other}, audit.served"):
+                self.assertEqual(engine.classify("SELECT * FROM " + sources), expected)
+
+    @unittest.skipUnless(sql_structure._parser(), "optional PG17 parser")
+    def test_report_does_not_credit_a_deep_gold_query_after_a_shallow_one(self):
+        for sink in ("source.orders", "sxc_out.generated"):
+            self.ddl.write_bytes(view_chain(sink))
+            self.gold_file("q01_explosion", "SELECT * FROM audit.v10")
+            self.gold_file("q03_stock", "SELECT * FROM audit.v18")
+            res = self.verify(only=["v1", "v2"], gold=["q01_explosion", "q03_stock"])
+            checks = res.to_dict()["checks"]
+            summary = evidence.summarise({"verify": checks}, [], checks, res.evidence)
+            with self.subTest(sink=sink):
+                row = self.gold(res, "q03_stock")
+                self.assertEqual((row["lineage"], row["kind"]), ("unresolved", "unclassified"))
+                self.assertIn("q03_stock", summary["gold_lineage"]["unresolved"])
+                ids = summary["kinds"]["unclassified"]["ids"]["verify"]
+                self.assertIn("v1:q03_stock", ids)
+                self.assertIn("v2:q03_stock:values", ids)
 
     def test_missing_parser_or_file_invalidates_authored_credit(self):
         for raw in [None, b"bad input", DDL]:

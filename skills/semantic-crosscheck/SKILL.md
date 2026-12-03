@@ -294,3 +294,5 @@ Operation PASS leaves execution, correctness, authenticity and application
 ## Independent verification options in v0.40.0
 
 Use the [gold lineage guide](../../docs/gold-lineage.md) when a reference query depends on views. See [measure verification](../../docs/measure-verification.md) for additive contribution counts and per-entity as-of snapshots. Use [parameter pair coverage](../../docs/parameter-pair-coverage.md) to audit comparisons against a declared finite domain. Report the limits with the corresponding result, including unresolved dependencies and missing comparisons.
+
+When gold SQL and Cube might share an incorrect date filter, run the [authored date-window fixture](../../docs/parameter-pair-coverage.md) with `expect`. Read V2 pair counts as comparison coverage. For [gold lineage](../../docs/gold-lineage.md), report an exhausted traversal as unresolved even if an earlier query reached an intermediate view.

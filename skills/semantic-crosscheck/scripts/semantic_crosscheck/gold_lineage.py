@@ -40,14 +40,13 @@ def _statements(parse, text):
 
 
 class Lineage:
-    """Resolve local view edges once per run. Only the three fixed states leave the checker."""
+    """Parse view definitions once; resolve each gold query with its own traversal budget."""
 
     def __init__(self, cfg, snapshot):
         self.schema = cfg.source.output_schema
         self.tables = set(cfg.verify.gold_lineage["base_tables"])
         self.parse = sql_structure._parser()
         self.views = {}
-        self.cache = {}
         self.ready = False
         try:
             raw, = snapshot
@@ -92,15 +91,9 @@ class Lineage:
         key = (schema, table)
         if key in path:
             return UNKNOWN
-        if key in self.cache:
-            return self.cache[key]
         if key in self.views:
-            # Each definition has its own CTE scope. Do not cache incomplete
-            # traversals; a depth or work limit applies to this traversal.
-            result = self._query(self.views[key], {}, path + (key,), budget, depth + 1)
-            if result != UNKNOWN:
-                self.cache[key] = result
-            return result
+            # Charge every use of a view at its actual depth in this gold query.
+            return self._query(self.views[key], {}, path + (key,), budget, depth + 1)
         return CLEAR if ".".join(key) in self.tables and "." not in schema and "." not in table else UNKNOWN
 
     def _query(self, obj, ctes, path, budget, depth):
@@ -140,8 +133,8 @@ class Lineage:
         result = CLEAR
         for child in children:
             state = self._query(child, ctes, path, budget, depth + 1)
-            if state == GENERATED:
-                return GENERATED
-            if state == UNKNOWN:
-                result = UNKNOWN
+            # Visit sibling branches even after a generated dependency is found.
+            # Any later depth or work exhaustion makes the whole query unresolved.
+            if state == GENERATED or (state == UNKNOWN and result == CLEAR):
+                result = state
         return result

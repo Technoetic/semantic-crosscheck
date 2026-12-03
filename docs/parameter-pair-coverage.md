@@ -40,7 +40,7 @@ Open `verify/result.json` in the output directory and read `evidence.parameter_p
 | `pairs.never_scheduled` | The pair is feasible but absent from every configured entry. |
 | `by_axes` | The same counts for each axis pair. Axis positions start at zero in the declaration order of `values`. No parameter names, values or rows are included in these counts. |
 
-A missing or aborted verify result supplies no coverage evidence. A high count of nonempty matches describes the exercised pairs. Three-way interactions and the correctness of the business rules require additional evidence.
+A missing or aborted verify result supplies no coverage evidence. A nonempty match records agreement for the binding V2 supplied. SQL or Cube can ignore a parameter or return the same answer for several values. Check sensitivity to each parameter separately when that matters. Three-way interactions and the correctness of the business rules require additional evidence.
 
 ## Limits
 

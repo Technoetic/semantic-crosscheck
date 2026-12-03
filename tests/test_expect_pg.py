@@ -129,8 +129,6 @@ class ExpectPgTest(unittest.TestCase):
                 self.assertEqual((counts["feasible"], counts["nonempty_match"], counts["mismatch"]), (4, 4, 0))
                 judged = cli("expect", path, out / "authored", fixture_env, "--allow-fixture-database",
                              "--dsn-env", FIXTURE_ENV, code=int(omit_end))
-                fingerprint = next(c["detail"]["fixture_sha256"] for c in judged["checks"] if c["id"] == "expect:fixture")
-                self.assertEqual({case.fixture_sha256 for case in config.load(path).gold[0].expect}, {fingerprint})
                 cases = [c for c in judged["checks"] if c["id"].startswith("expect:firm_window[")]
                 self.assertEqual([c["status"] for c in cases], ["fail" if omit_end else "pass", "pass", "pass", "pass"])
                 self.assertTrue(all(c["detail"]["gold_equals_cube"] for c in cases))

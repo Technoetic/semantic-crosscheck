@@ -188,10 +188,25 @@ class LineageTest(verify_suite.VerifyRun):
         self.cfg.verify.gold_lineage["check_deployed"] = True
         engine = gold_lineage.Lineage(self.cfg, (b"",))
         self.assertEqual(engine.classify("SELECT * FROM source.orders"), gold_lineage.UNKNOWN)
-        for value in [PermissionError("private catalog name"), []]:
-            with patch.object(verify_suite.FakeConn, "run", create=True,
-                              side_effect=value if isinstance(value, Exception) else None, return_value=[]), \
-                    patch.object(gold_catalog.db, "server_version_num", return_value=180000):
+        matching = ("source", "orders", "r", True, False, None, None)
+        for scenario, version, response in [
+            ("unreadable catalog", 170000, PermissionError("private catalog name")),
+            ("missing object", 170000, []),
+            ("over budget", 170000, [matching] * (gold_catalog.MAX_ROWS + 1)),
+            ("unsupported server", 180000, [matching]),
+        ]:
+            def run(sql, **params):
+                if sql != gold_catalog._EDGES:
+                    return []
+                if isinstance(response, Exception):
+                    raise response
+                return response
+
+            with self.subTest(scenario=scenario), \
+                    patch.object(verify_suite.FakeConn, "run", create=True, side_effect=run), \
+                    patch.object(gold_catalog.db, "server_version_num", return_value=version):
+                # A later failed observation must revoke an earlier match in the same engine.
+                engine.deployed = {("source", "orders"): "matched"}
                 self.assertEqual(gold_catalog.check(engine, verify_suite.FakeConn(), 1000),
                                  ("not_run", {"matched": 0, "mismatched": 0, "unknown": 1}))
-            self.assertEqual(engine.classify("SELECT * FROM source.orders"), gold_lineage.UNKNOWN)
+                self.assertEqual(engine.classify("SELECT * FROM source.orders"), gold_lineage.UNKNOWN)

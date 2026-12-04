@@ -1,8 +1,9 @@
-"""Count the feasible two-way parameter interactions exercised by real V2 comparisons."""
+"""Count feasible parameter pairs and selected triples exercised by real V2 comparisons."""
 
 from collections import Counter
 from itertools import combinations, product
-from math import prod
+from math import comb, prod
+from operator import itemgetter
 
 from .result import EXIT_CONFIG, StageError
 
@@ -29,12 +30,24 @@ def _scalar(v):
 
 class PairDomain:
     def __init__(self, spec, bindings):
-        if not isinstance(spec, dict) or set(spec) - {"values", "exclude"}:
-            _reject("expected a table with values and optional exclude")
+        if not isinstance(spec, dict) or set(spec) - {"values", "exclude", "triples"}:
+            _reject("expected a table with values and optional exclude or triples")
         values = spec.get("values")
         if not isinstance(values, dict) or not 2 <= len(values) <= MAX_AXES:
             _reject("declare 2 to 8 parameter domains")
         self.axes = tuple(values)
+        triples = spec.get("triples", [])
+        if not isinstance(triples, list) or len(triples) > comb(len(self.axes), 3):
+            _reject("triples must be an array of distinct three-axis selections")
+        self.triples = []
+        for names in triples:
+            if (not isinstance(names, list) or len(names) != 3
+                    or any(not isinstance(name, str) or name not in values for name in names)):
+                _reject("each triple must name three declared axes")
+            axes = tuple(sorted(self.axes.index(name) for name in names))
+            if len(set(axes)) != 3 or axes in self.triples:
+                _reject("each triple must have distinct axes and occur once")
+            self.triples.append(axes)
         self.indexes = []
         for vals in values.values():
             if not isinstance(vals, list) or not 1 <= len(vals) <= MAX_VALUES:
@@ -101,25 +114,35 @@ class PairAudit:
             status = "error"
         self.outcomes[index] = status
 
-    def summary(self):
-        domain = self.domain
-        feasible = list(domain.feasible())
+    def _coverage(self, feasible, selections, *, include_attempted):
         by_axes = []
-        for a, b in combinations(range(len(domain.axes)), 2):
-            possible = {(row[a], row[b]) for row in feasible}
+        for axes in selections:
+            project = itemgetter(*axes)
+            possible = {project(row) for row in feasible}
             seen = {outcome: set() for outcome in (*OUTCOMES, "not_run")}
-            for row, status in zip(domain.schedule, self.outcomes):
-                seen[status].add((row[a], row[b]))
+            for row, status in zip(self.domain.schedule, self.outcomes):
+                seen[status].add(project(row))
             attempted = set.union(*(seen[status] for status in OUTCOMES))
             scheduled = attempted | seen["not_run"]
-            by_axes.append({"axes": [a, b], "feasible": len(possible),
+            by_axes.append({"axes": list(axes), "feasible": len(possible),
                             **{status: len(seen[status]) for status in OUTCOMES},
                             "empty_only": len(seen["empty_match"] - seen["nonempty_match"] -
                                               seen["mismatch"] - seen["error"]),
                             "scheduled_unattempted": len(scheduled - attempted),
                             "never_scheduled": len(possible - scheduled)})
+            if include_attempted:
+                by_axes[-1]["attempted"] = len(attempted)
+        totals = {k: sum(row[k] for row in by_axes) for k in by_axes[0] if k != "axes"}
+        return totals, by_axes
+
+    def summary(self):
+        domain = self.domain
+        feasible = list(domain.feasible())
+        pairs, by_axes = self._coverage(feasible, combinations(range(len(domain.axes)), 2), include_attempted=False)
         counts = Counter(self.outcomes)
-        return {"schema_version": 1, "feasible_bindings": len(feasible),
-                "bindings": {s: counts[s] for s in (*OUTCOMES, "not_run")},
-                "pairs": {k: sum(row[k] for row in by_axes) for k in by_axes[0] if k != "axes"},
-                "by_axes": by_axes}
+        result = {"schema_version": 1, "feasible_bindings": len(feasible),
+                  "bindings": {s: counts[s] for s in (*OUTCOMES, "not_run")},
+                  "pairs": pairs, "by_axes": by_axes}
+        if domain.triples:
+            result["triples"], result["by_triple_axes"] = self._coverage(feasible, domain.triples, include_attempted=True)
+        return result

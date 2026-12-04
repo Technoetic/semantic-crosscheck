@@ -53,6 +53,43 @@ class PairDomainTests(unittest.TestCase):
         self.assertEqual((pairs["feasible"], pairs["empty_match"], pairs["nonempty_match"],
                           pairs["empty_only"], pairs["never_scheduled"]), (2, 1, 1, 0, 1))
 
+    def test_selected_triples_project_only_feasible_full_bindings(self):
+        axes = ["hidden_a", "hidden_b", "hidden_c", "hidden_d"]
+        names = dict.fromkeys(axes, [False, True])
+        # No triple starting (True, True) extends to an allowed full binding.
+        # The first triple has two extensions, one observed empty, one mismatched.
+        spec = {"values": names,
+                "exclude": [{axes[0]: True, axes[1]: True, axes[3]: flag} for flag in (False, True)]
+                           + [{axes[0]: False, axes[1]: False, axes[2]: True, axes[3]: False}],
+                "triples": [axes[2::-1], [axes[0], axes[1], axes[3]]]}
+        rows = [dict(zip(axes, bits)) for bits in [(False, False, False, False), (False, False, False, True),
+                                                   (False, False, True, True), (True, False, True, False)]]
+        tracker = audit(spec, rows)
+        for index, result in enumerate([{"pass": True, "empty": True, "gold_rows": 0, "cube_rows": 0},
+                                        {"pass": False}, {"error": "fixture"}]):
+            tracker.observe(index, rows[index], result)
+        receipt = tracker.summary()
+        first, second = receipt["by_triple_axes"]
+        self.assertEqual(first, {"axes": [0, 1, 2], "feasible": 6, "attempted": 2,
+                                 "nonempty_match": 0, "empty_match": 1, "mismatch": 1, "error": 1,
+                                 "empty_only": 0, "scheduled_unattempted": 1, "never_scheduled": 3})
+        self.assertEqual(second["axes"], [0, 1, 3])
+        self.assertEqual(second["empty_only"], 1)
+        self.assertEqual(receipt["triples"], {k: first[k] + second[k] for k in first if k != "axes"})
+        self.assertNotIn("hidden", json.dumps(receipt))
+
+    def test_triple_declarations_reject_unknown_repeated_and_malformed_axes(self):
+        values = dict.fromkeys("abc", [0, 1])
+        for selection in [None, "abc", [["a", "b"]], [["a", "a", "b"]], [["a", "b", {}]],
+                          [["a", "b", "private-name"]], [["a", "b", "c"], ["c", "b", "a"]]]:
+            with self.subTest(selection=selection), self.assertRaises(StageError) as err:
+                audit({"values": values, "triples": selection}, [dict.fromkeys("abc", 0)])
+            self.assertNotIn("private-name", str(err.exception))
+        legacy = audit({"values": values}, [dict.fromkeys("abc", 0)]).summary()
+        self.assertNotIn("triples", legacy)
+        self.assertNotIn("by_triple_axes", legacy)
+        self.assertEqual(legacy, audit({"values": values, "triples": []}, [dict.fromkeys("abc", 0)]).summary())
+
     def test_rejects_unbound_impossible_or_unbounded_domains_without_disclosing_values(self):
         vals = {"a": ["secret"], "b": [1, 2]}
         row = {"a": "secret", "b": 1}
@@ -96,3 +133,29 @@ class PairVerifyTests(verify_fixture.VerifyRun):
 
     def test_no_opt_in_preserves_evidence_shape(self):
         self.assertNotIn("parameter_pair_coverage", self.verify(only=["v2"]).evidence)
+
+    def test_verify_distinguishes_complete_pairs_from_half_the_triples(self):
+        path = self.tmp / "crosscheck.toml"
+        guide = Path(__file__).resolve().parents[1] / "docs" / "parameter-pair-coverage.md"
+        declaration = guide.read_text(encoding="utf-8").split("## Selected triples", 1)[1]
+        declaration = declaration.split("```toml\n", 1)[1].split("\n```", 1)[0]
+        text = path.read_text(encoding="utf-8")
+        start = text.index("param_sets = ", text.index('id = "q05_firm_window"'))
+        end = text.index("[gold.cube_query]", start)
+        path.write_text(text[:start] + declaration + "\n" + text[end:], encoding="utf-8")
+        self.cfg = config.load(path)
+        gid = "q05_firm_window"
+        observed_calls = []
+        def reply(params):
+            observed_calls.append(dict(params))
+            return [{"part_id": 1, "firm_open": 5}]
+        self.rows[gid] = reply
+        receipt = self.verify(only=["v2"], gold=[gid]).evidence["parameter_pair_coverage"][gid]
+        self.assertEqual(observed_calls, self.cfg.gold[-1].param_sets)
+        self.assertEqual((receipt["pairs"]["feasible"], receipt["pairs"]["nonempty_match"]), (12, 12))
+        self.assertEqual((receipt["triples"]["feasible"], receipt["triples"]["attempted"],
+                          receipt["triples"]["nonempty_match"], receipt["triples"]["never_scheduled"]),
+                         (8, 4, 4, 4))
+        skipped = self.verify(only=["v1"], gold=[gid]).evidence["parameter_pair_coverage"][gid]["triples"]
+        self.assertEqual((skipped["attempted"], skipped["scheduled_unattempted"], skipped["never_scheduled"]),
+                         (0, 4, 4))

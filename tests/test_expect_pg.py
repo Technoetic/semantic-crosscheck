@@ -80,6 +80,15 @@ class ExpectPgTest(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(expect, "the expect stage (semantic_crosscheck.expect) is missing")
 
+    def cli(self, stage, path, out, env, *extra, code=0):
+        command = [sys.executable, str(pgfixture.SCRIPTS / "sxc.py"), stage, "--config", str(path),
+                   "--out", str(out), "--quiet", *extra]
+        proc = subprocess.run(command, env=env, capture_output=True, timeout=180)
+        self.assertTrue((out / stage / "result.json").is_file(), (proc.stdout, proc.stderr))
+        receipt = json.loads((out / stage / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(proc.returncode, code, receipt["checks"])
+        return receipt
+
     def test_date_window_shared_omission_and_unchanged_total(self):
         example = pgfixture.ROOT / "examples" / "parameter-window"
         conn = db.connect(FIXTURE_ENV)
@@ -89,15 +98,6 @@ class ExpectPgTest(unittest.TestCase):
                     conn.run(statement)
         finally:
             conn.close()
-
-        def cli(stage, path, out, env, *extra, code=0):
-            command = [sys.executable, str(pgfixture.SCRIPTS / "sxc.py"), stage, "--config", str(path),
-                       "--out", str(out), "--quiet", *extra]
-            proc = subprocess.run(command, env=env, capture_output=True, timeout=180)
-            self.assertTrue((out / stage / "result.json").is_file(), (proc.stdout, proc.stderr))
-            receipt = json.loads((out / stage / "result.json").read_text(encoding="utf-8"))
-            self.assertEqual(proc.returncode, code, receipt["checks"])
-            return receipt
 
         with tempfile.TemporaryDirectory() as tmp:
             copied = Path(tmp) / "inputs"
@@ -120,20 +120,89 @@ class ExpectPgTest(unittest.TestCase):
                 test_db = fixture_env[FIXTURE_ENV]
                 comparison_env = dict(fixture_env, SXC_PG_DSN=test_db, SXC_PG_OWNER_DSN=test_db)
                 operational = out / "comparison"
-                cli("cube", path, operational, comparison_env)
+                self.cli("cube", path, operational, comparison_env)
                 # The scoped command leaves V1/V3/V4 not_run, even when V2 passes.
-                checked = cli("verify", path, operational, comparison_env, "--only", "v2", "--gold", "firm_window", code=1)
+                checked = self.cli("verify", path, operational, comparison_env, "--only", "v2", "--gold", "firm_window", code=1)
                 by_id = {c["id"]: c["status"] for c in checked["checks"]}
                 self.assertEqual(by_id["v2:firm_window:param_sets"], "pass")
                 counts = checked["evidence"]["parameter_pair_coverage"]["firm_window"]["pairs"]
                 self.assertEqual((counts["feasible"], counts["nonempty_match"], counts["mismatch"]), (4, 4, 0))
-                judged = cli("expect", path, out / "authored", fixture_env, "--allow-fixture-database",
+                judged = self.cli("expect", path, out / "authored", fixture_env, "--allow-fixture-database",
                              "--dsn-env", FIXTURE_ENV, code=int(omit_end))
                 cases = [c for c in judged["checks"] if c["id"].startswith("expect:firm_window[")]
                 self.assertEqual([c["status"] for c in cases], ["fail" if omit_end else "pass", "pass", "pass", "pass"])
                 self.assertTrue(all(c["detail"]["gold_equals_cube"] for c in cases))
                 if omit_end:
                     self.assertEqual(cases[0]["detail"]["reason"], "common_mode")
+
+    def test_temporal_bom_boundaries_multiplicity_and_empty(self):
+        example = pgfixture.ROOT / "examples" / "temporal-bom"
+        conn = db.connect(FIXTURE_ENV)
+        try:
+            with db.write_tx(conn):
+                for statement in statements(example / "fixture.sql"):
+                    conn.run(statement)
+                # The set of days covered by a component loses the number of lines covering each day.
+                conn.run("""
+                    CREATE TABLE sxc_temporal.part_coverage AS
+                    SELECT row_number() OVER (ORDER BY component, lower(spell)) AS line_id,
+                           component, lower(spell) AS valid_from, upper(spell) AS valid_until
+                    FROM (SELECT component, unnest(range_agg(daterange(valid_from, valid_until, '[)'))) AS spell
+                          FROM sxc_temporal.bom_line GROUP BY component) AS unioned
+                """)
+        finally:
+            conn.close()
+        fixture_env = os.environ.copy()
+        comparison_env = dict(fixture_env, SXC_PG_DSN=fixture_env[FIXTURE_ENV],
+                              SXC_PG_OWNER_DSN=fixture_env[FIXTURE_ENV])
+        cases = {
+            "correct": ([], []),
+            "inclusive-end": ([2, 3], [1]),
+            "collapsed": ([1], [0]),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for variant, (scalar_failures, grouped_failures) in cases.items():
+                with self.subTest(variant=variant):
+                    work = Path(tmp) / variant
+                    copied = work / "input"
+                    shutil.copytree(example, copied)
+                    path = copied / "crosscheck.toml"
+                    if variant != "correct":
+                        if variant == "inclusive-end":
+                            old_sql, new_sql = "valid_until >", "valid_until >="
+                            old_cube, new_cube = '"afterDate"', '"afterOrOnDate"'
+                        else:
+                            old_sql, new_sql = "count(*)", "count(DISTINCT component)"
+                            old_cube, new_cube = '"sxc_temporal.bom_line"', '"sxc_temporal.part_coverage"'
+                        for sql in copied.glob("*.sql"):
+                            if sql.name != "fixture.sql":
+                                text = sql.read_text(encoding="utf-8")
+                                self.assertEqual(text.count(old_sql), 1)
+                                sql.write_text(text.replace(old_sql, new_sql), encoding="utf-8")
+                        text = path.read_text(encoding="utf-8")
+                        self.assertIn(old_cube, text)
+                        path.write_text(text.replace(old_cube, new_cube), encoding="utf-8")
+                    operational = work / "comparison"
+                    self.cli("cube", path, operational, comparison_env)
+                    v2 = self.cli("verify", path, operational, comparison_env, "--only", "v2",
+                                  "--gold", "active_lines", code=1)
+                    self.assertIn(("v2:active_lines:param_sets", "pass"), [(c["id"], c["status"]) for c in v2["checks"]])
+                    result = self.cli("expect", path, work / "authored", fixture_env, "--allow-fixture-database",
+                                      "--dsn-env", FIXTURE_ENV, code=int(variant != "correct"))
+                    by_id = {c["id"]: c for c in result["checks"]}
+                    for query, num_cases, failures in [("active_lines", 4, scalar_failures),
+                                                       ("active_components", 2, grouped_failures)]:
+                        for index in range(num_cases):
+                            c = by_id[f"expect:{query}[{index}]"]
+                            self.assertTrue(c["detail"]["gold_equals_cube"], c)
+                            self.assertEqual(c["status"], "fail" if index in failures else "pass", c)
+                            if index in failures:
+                                self.assertEqual(c["detail"]["reason"], "common_mode", c)
+                    if variant == "correct":
+                        for query, index, expected_size in [("active_lines", 3, 1), ("active_components", 1, 0)]:
+                            detail = by_id[f"expect:{query}[{index}]"]["detail"]
+                            self.assertEqual([detail[k] for k in ("gold_rows", "cube_rows", "expected_rows")],
+                                             [expected_size] * 3)
 
     def run_expect(self, cfg, out: Path):
         res = expect.run(cfg, SimpleNamespace(dsn_env=FIXTURE_ENV, allow_fixture_database=True), out)

@@ -47,6 +47,8 @@ class Lineage:
         self.tables = set(cfg.verify.gold_lineage["base_tables"])
         self.parse = sql_structure._parser()
         self.views = {}
+        # An opt-in check starts unverified. A failed or skipped catalog read cannot grant credit.
+        self.deployed = {} if cfg.verify.gold_lineage.get("check_deployed") else None
         self.ready = False
         try:
             raw, = snapshot
@@ -80,15 +82,29 @@ class Lineage:
         except Exception:
             return UNKNOWN
 
-    def _relation(self, ref, ctes, path, budget, depth):
+    def direct_relations(self, view):
+        """Qualified relation references in one definition, without expanding other views."""
+        refs = set()
+        try:
+            state = self._query(self.views[view], {}, (), [0], 0, refs)
+            return refs if state == CLEAR else None
+        except (ValueError, TypeError, KeyError):
+            return None
+
+    def _relation(self, ref, ctes, path, budget, depth, direct):
         schema, table = ref.get("schemaname"), ref["relname"]
         if ref.get("catalogname"):
             return UNKNOWN
         if schema is None:
             return ctes.get(table, UNKNOWN)
+        key = (schema, table)
+        if direct is not None:
+            direct.add(key)
+            return CLEAR
         if schema == self.schema:
             return GENERATED
-        key = (schema, table)
+        if self.deployed is not None and self.deployed.get(key) != "matched":
+            raise _Incomplete()
         if key in path:
             return UNKNOWN
         if key in self.views:
@@ -96,7 +112,7 @@ class Lineage:
             return self._query(self.views[key], {}, path + (key,), budget, depth + 1)
         return CLEAR if ".".join(key) in self.tables and "." not in schema and "." not in table else UNKNOWN
 
-    def _query(self, obj, ctes, path, budget, depth):
+    def _query(self, obj, ctes, path, budget, depth, direct=None):
         budget[0] += 1
         if depth > MAX_DEPTH or budget[0] > MAX_NODES:
             raise _Incomplete()
@@ -105,7 +121,7 @@ class Lineage:
         if isinstance(obj, list):
             children = obj
         elif "RangeVar" in obj:
-            return self._relation(obj["RangeVar"], ctes, path, budget, depth)
+            return self._relation(obj["RangeVar"], ctes, path, budget, depth, direct)
         elif "SelectStmt" in obj:
             select = obj["SelectStmt"]
             if select.get("intoClause") or select.get("lockingClause"):
@@ -118,9 +134,9 @@ class Lineage:
                 cte = wrapped["CommonTableExpr"]
                 if "SelectStmt" not in cte["ctequery"]:
                     return UNKNOWN
-                scope[cte["ctename"]] = self._query(cte["ctequery"], scope, path, budget, depth + 1)
+                scope[cte["ctename"]] = self._query(cte["ctequery"], scope, path, budget, depth + 1, direct)
             return self._query([value for key, value in select.items() if key != "withClause"],
-                               scope, path, budget, depth + 1)
+                               scope, path, budget, depth + 1, direct)
         else:
             if any(tag in obj for tag in ("RangeFunction", "RangeTableFunc", "JsonTable", "RangeTableSample",
                                           "InsertStmt", "UpdateStmt", "DeleteStmt", "MergeStmt")):
@@ -132,7 +148,7 @@ class Lineage:
             children = obj.values()
         result = CLEAR
         for child in children:
-            state = self._query(child, ctes, path, budget, depth + 1)
+            state = self._query(child, ctes, path, budget, depth + 1, direct)
             # Visit sibling branches even after a generated dependency is found.
             # Any later depth or work exhaustion makes the whole query unresolved.
             if state == GENERATED or (state == UNKNOWN and result == CLEAR):

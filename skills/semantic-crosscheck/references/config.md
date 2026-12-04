@@ -243,7 +243,7 @@ Defined classes compared with their SQL definition (`v5:defined:<name>`).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `gold_lineage` | table | none | Opt-in PostgreSQL relation tracing. Set `ddl` to a config-relative SQL file of reviewed view definitions and `base_tables` to verified schema-qualified physical tables. Unresolved paths lose authored credit. See [Gold view lineage](../../../docs/gold-lineage.md). |
+| `gold_lineage` | table | none | Set `ddl` to a config-relative SQL file of reviewed views and `base_tables` to verified schema-qualified physical tables. Optional `check_deployed = true` also compares direct relation dependencies with the PG17 catalog during verify. Unresolved paths lose authored credit. See [Gold view lineage](../../../docs/gold-lineage.md). |
 | `sweep_k` | integer | `40` | Parameter values per gold query in V2, spread over its strata (k = ceil(sweep_k / strata) per stratum). At least 1. |
 | `seed` | integer | `7` | Seed of the deterministic sampling order `md5(id \|\| seed), id` (strata and the 2,000-key sample of large V3 pair tests). Any integer. |
 | `mutation_operators` | string or list | `"default"` | `"default"` or a list of V4 operator names: `closure_depth_shift`, `closure_path_count_one`, `closure_qty_single_path`, `measure_filter_drop`, `measure_normalization_drop`, `measure_agg_to_max`, `dated_shift_one_day`, `closure_join_swap`, `closure_end_swap`. An unknown name is exit 2 as soon as the verify stage starts, before any check runs. |
@@ -275,7 +275,7 @@ otherwise a shared mistake goes unnoticed.
 | `zero_if_null` | list of strings | `[]` | Gold columns the gold SQL coalesces to 0; a Cube NULL counts as 0 there. The only declared equivalence. |
 | `params` | table | `{}` | At most one swept parameter, as `[gold.params.<name>]` with exactly one of `strata` (list of `top`, `mid`, `leaf`, `leaf_parent`, `deep`, `shared`, `empty`; optional `hierarchy`), `values_of` (`"entity.column"`: every distinct non-null value) or `values` (explicit list). |
 | `param_sets` | list of tables | `[]` | Explicit bindings for multi-parameter queries, for example `[{ date_from = "2026-01-01", date_to = "2026-03-31" }]`. Not together with `params`. |
-| `pair_domain` | table | none | Independent finite `values` per parameter and optional partial `exclude` assignments. With explicit `param_sets`, V2 reports feasible pairs, observed matches, empty results, mismatches, errors and gaps. [Configuration and limits](../../../docs/parameter-pair-coverage.md) |
+| `pair_domain` | table | none | Independent finite `values` per parameter, optional partial `exclude` assignments and optional `triples` of three named axes. V2 reports coverage and observed outcomes for the supplied `param_sets`. [Configuration and limits](../../../docs/parameter-pair-coverage.md) |
 | `expect` | list of tables | `[]` | Literal expected-row cases, as `[[gold.expect]]` (below). Only the `expect` stage runs them; every stage validates them, and editing one changes `crosscheck.toml`, so `report` treats earlier operational results as stale until they are rerun. |
 
 Without `params` and `param_sets` a gold query has one binding, `all`. An empty stratum is reported as

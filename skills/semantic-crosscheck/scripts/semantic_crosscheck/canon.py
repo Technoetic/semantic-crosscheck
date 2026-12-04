@@ -101,7 +101,10 @@ def _offset(text: str) -> _dt.timezone:
         return _dt.timezone.utc
     sign = -1 if text[0] == "-" else 1
     digits = text[1:].replace(":", "")
-    return _dt.timezone(sign * _dt.timedelta(hours=int(digits[:2]), minutes=int(digits[2:] or 0)))
+    hours, minutes = int(digits[:2]), int(digits[2:] or 0)
+    if hours > 23 or minutes > 59:
+        raise ValueError("invalid time zone offset")
+    return _dt.timezone(sign * _dt.timedelta(hours=hours, minutes=minutes))
 
 
 def _parse_time(text: str) -> _dt.datetime | None:

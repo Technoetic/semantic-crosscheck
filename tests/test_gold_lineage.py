@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pgfixture  # makes the plugin package importable
 import test_verify_evidence as verify_suite
-from semantic_crosscheck import config, evidence, gold_lineage, sql_structure
+from semantic_crosscheck import config, evidence, gold_catalog, gold_lineage, sql_structure
 from semantic_crosscheck.result import StageError, inputs_fingerprint
 
 
@@ -161,3 +161,52 @@ class LineageTest(verify_suite.VerifyRun):
         good = b'\n[verify.gold_lineage]\nddl = "gold/views.sql"\nbase_tables = ["source.orders"]\n'
         self.assertEqual(config.loads(demo + good, pgfixture.DEMO_CONFIG).verify.gold_lineage["base_tables"],
                          ["source.orders"])
+        with self.assertRaises(StageError):
+            config.loads(demo + good + b'check_deployed = "yes"\n', pgfixture.DEMO_CONFIG)
+
+    @unittest.skipUnless(sql_structure._parser(), "optional PG17 parser")
+    def test_deployed_mismatch_removes_authored_credit_through_an_outer_view(self):
+        self.cfg.verify.gold_lineage["check_deployed"] = True
+        self.ddl.write_bytes(b"CREATE VIEW audit.one AS SELECT * FROM source.orders;"
+                             b"CREATE VIEW audit.two AS SELECT * FROM audit.one;")
+        self.gold_file("q03_stock", "SELECT * FROM audit.two")
+        rows = [("audit", "one", "v", True, True, "sxc_out", "orders"),
+                ("audit", "two", "v", True, True, "audit", "one"),
+                ("source", "orders", "r", True, False, None, None)]
+        with patch.object(verify_suite.FakeConn, "run", create=True,
+                          side_effect=lambda sql, **kw: rows if sql == gold_catalog._EDGES else []), \
+                patch.object(gold_catalog.db, "server_version_num", return_value=170000):
+            res = self.verify(only=["v1"], gold=["q03_stock"])
+        row = self.gold(res, "q03_stock")
+        self.assertEqual((row["kind"], row["lineage"]), ("unclassified", "unresolved"))
+        check = next(c for c in res.checks if c.id == "gold_lineage:deployed_relations")
+        self.assertEqual((check.status, check.detail), ("fail", {"matched": 2, "mismatched": 1, "unknown": 0}))
+        self.assertNotIn("sxc_out", json.dumps(check.detail))
+
+    @unittest.skipUnless(sql_structure._parser(), "optional PG17 parser")
+    def test_deployed_unavailable_never_confirms_a_base(self):
+        self.cfg.verify.gold_lineage["check_deployed"] = True
+        engine = gold_lineage.Lineage(self.cfg, (b"",))
+        self.assertEqual(engine.classify("SELECT * FROM source.orders"), gold_lineage.UNKNOWN)
+        matching = ("source", "orders", "r", True, False, None, None)
+        for scenario, version, response in [
+            ("unreadable catalog", 170000, PermissionError("private catalog name")),
+            ("missing object", 170000, []),
+            ("over budget", 170000, [matching] * (gold_catalog.MAX_ROWS + 1)),
+            ("unsupported server", 180000, [matching]),
+        ]:
+            def run(sql, **params):
+                if sql != gold_catalog._EDGES:
+                    return []
+                if isinstance(response, Exception):
+                    raise response
+                return response
+
+            with self.subTest(scenario=scenario), \
+                    patch.object(verify_suite.FakeConn, "run", create=True, side_effect=run), \
+                    patch.object(gold_catalog.db, "server_version_num", return_value=version):
+                # A later failed observation must revoke an earlier match in the same engine.
+                engine.deployed = {("source", "orders"): "matched"}
+                self.assertEqual(gold_catalog.check(engine, verify_suite.FakeConn(), 1000),
+                                 ("not_run", {"matched": 0, "mismatched": 0, "unknown": 1}))
+                self.assertEqual(engine.classify("SELECT * FROM source.orders"), gold_lineage.UNKNOWN)

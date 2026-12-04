@@ -90,7 +90,7 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from . import (closure_oracle, compare, cube_gen, cube_run, data_rules, db, evidence, gold_lineage, mutate, mutation_coverage, naming,
+from . import (closure_oracle, compare, cube_gen, cube_run, data_rules, db, evidence, gold_catalog, gold_lineage, mutate, mutation_coverage, naming,
                shape_q, sweep)
 from .result import EXIT_CONFIG, Check, Result, StageError, check_status, require_stage, reset_append_log
 from .parameter_pairs import PairAudit
@@ -476,6 +476,9 @@ class _Verify:
 
     # ---- checks ----------------------------------------------------------------------------------
     def run(self, conn):
+        if self.lineage is not None and self.lineage.deployed is not None:
+            status, counts = gold_catalog.check(self.lineage, conn, self.cfg.source.statement_timeout_ms)
+            self.res.add("gold_lineage:deployed_relations", status, "verify.gold_lineage", **counts)
         if "v3" in self.only:
             self.closure_oracles(conn)
         plans = [self.plan_gold(conn, i, g) for i, g in self.golds]

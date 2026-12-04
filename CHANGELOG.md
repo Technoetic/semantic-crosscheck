@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.41.0] - 2026-12-04
+
+- Apply the full view-lineage traversal budget to every gold SQL query. Classifying an intermediate view first can no longer change the evidence class of a later query.
+- Add an executable date-window example with independently authored expected rows for a changing total and a flat total. It exercises the existing `expect` common-mode result when gold SQL and Cube omit the same bound.
+- See the [reproduction, scope and research references](docs/releases/v0.41.0.md).
+
 ## [0.40.0] - 2026-12-03
 
 - Add opt-in gold SQL view-dependency tracing and report incomplete lineage.
@@ -1301,5 +1307,6 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.41.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.41.0
 [0.40.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.40.0
 [0.39.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.39.0

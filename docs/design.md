@@ -1686,3 +1686,5 @@ the verdict the same under either reading.
 ## Optional verification of independent evidence
 
 For declared view dependencies, per-fact contributions, as-of stock and executed parameter pairs, see the [v0.40.0 verification guides](releases/v0.40.0.md).
+
+Gold lineage uses a fresh traversal budget for each reference query. The [date-window example](parameter-pair-coverage.md) combines V2 comparison coverage with independently authored expected rows to detect a shared filter omission. See the [v0.41.0 checks](releases/v0.41.0.md).

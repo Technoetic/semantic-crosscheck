@@ -42,6 +42,26 @@ Open `verify/result.json` in the output directory and read `evidence.parameter_p
 
 A missing or aborted verify result supplies no coverage evidence. A nonempty match records agreement for the binding V2 supplied. SQL or Cube can ignore a parameter or return the same answer for several values. Check sensitivity to each parameter separately when that matters. Three-way interactions and the correctness of the business rules require additional evidence.
 
+## Does moving the end date include the right orders?
+
+The [parameter-window example](../examples/parameter-window/crosscheck.toml) pairs V2 with the existing `expect` stage. Its independently authored rule counts only FIRM units due from January 1 through the selected end date, including both endpoints. Widening the window adds seven units for one part. For the other part the newly included order is a draft, so the total stays at five.
+
+| Part | Expected on Jan 1 → Jan 2 | Both queries ignore the end date | V2 nonempty matches with the mistake | Authored cases with the mistake |
+|---|---:|---:|---:|---|
+| MOVING | 5 → 12 | 12 → 12 | 2/2 | Jan 1 `fail/common_mode`, Jan 2 `pass` |
+| STEADY | 5 → 5 | 5 → 5 | 2/2 | Both pass |
+
+With the correct filters, V2 and all four authored cases pass. With the shared mistake, the V2 receipt still shows all four feasible pairs as `nonempty_match`. The independently authored January 1 row detects the wrong answer for MOVING. The unchanged answer for STEADY is a separate positive check of the business rule.
+
+Load the [five synthetic orders](../examples/parameter-window/fixture.sql) into an empty disposable database. Set `SXC_EXPECT_DSN` to that fixture and keep the operational DSN variables unset or pointed at a separate database. From the repository root run:
+
+```sh
+psql "$SXC_EXPECT_DSN" -v ON_ERROR_STOP=1 -f examples/parameter-window/fixture.sql
+python skills/semantic-crosscheck/scripts/sxc.py expect --config examples/parameter-window/crosscheck.toml --out .sxc-window --allow-fixture-database
+```
+
+Read `expect:firm_window[0]` through `[3]` in `.sxc-window/expect/result.json`. The [integration test](../tests/test_expect_pg.py) runs V2 and `expect` through the CLI on the same synthetic data, then repeats both after changing the two filters in a temporary copy. These counts describe the four specified bindings. When the relevant source facts change, review the authored expected rows before reusing them.
+
 ## Limits
 
 The opt-in accepts up to eight gold domains per configuration, two to eight axes per domain, 1–32 distinct strings (up to 256 characters), integers or booleans per axis, at most 32 exclusions and 1–4096 scheduled entries. The unfiltered product must fit within 4096 full assignments. Each configured entry must bind every axis to an allowed value. Quoted date strings work as ordinary strings. The coverage diagnostic uses exact scalar type and value equality; boolean `true` is distinct from integer `1`.

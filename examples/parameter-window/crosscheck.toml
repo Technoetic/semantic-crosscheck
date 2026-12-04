@@ -1,0 +1,70 @@
+# PW-1: count FIRM units for one part, from January 1 through the selected day.
+# MOVING adds seven units on January 2. STEADY's January 2 order is only a draft.
+version = 1
+
+[source]
+dsn_env = "SXC_PG_DSN"
+owner_dsn_env = "SXC_PG_OWNER_DSN"
+schemas = ["sxc_window"]
+output_schema = "sxc_window_out"
+
+[entities.orders]
+table = "sxc_window.orders"
+key = ["order_id"]
+
+[measures.firm_qty_dated]
+entity = "orders"
+column = "qty"
+agg = "sum"
+by = "part_id"
+date_column = "due_on"
+filter = { status = ["FIRM"] }
+
+[[gold]]
+id = "firm_window"
+sql = "firm_by_part.sql"
+key = "part_id"
+param_sets = [
+    { part = "MOVING", date_to = "2026-01-01" },
+    { part = "MOVING", date_to = "2026-01-02" },
+    { part = "STEADY", date_to = "2026-01-01" },
+    { part = "STEADY", date_to = "2026-01-02" },
+]
+[gold.pair_domain.values]
+part = ["MOVING", "STEADY"]
+date_to = ["2026-01-01", "2026-01-02"]
+[gold.cube_query]
+dimensions = ["m_firm_qty_dated.key"]
+measures = ["m_firm_qty_dated.value"]
+filters = [
+    { member = "m_firm_qty_dated.key", operator = "equals", values = [":part"] },
+    { member = "m_firm_qty_dated.ts", operator = "afterOrOnDate", values = ["2026-01-01"] },
+    { member = "m_firm_qty_dated.ts", operator = "beforeOrOnDate", values = [":date_to"] },
+]
+[gold.map]
+part_id = "m_firm_qty_dated.key"
+firm_qty = "m_firm_qty_dated.value"
+
+[[gold.expect]]
+source = "authored"
+spec = "PW-1: first day, five firm units"
+params = { part = "MOVING", date_to = "2026-01-01" }
+rows = [{ part_id = "MOVING", firm_qty = 5 }]
+
+[[gold.expect]]
+source = "authored"
+spec = "PW-1: the inclusive end date adds seven firm units"
+params = { part = "MOVING", date_to = "2026-01-02" }
+rows = [{ part_id = "MOVING", firm_qty = 12 }]
+
+[[gold.expect]]
+source = "authored"
+spec = "PW-1: five firm units before the draft"
+params = { part = "STEADY", date_to = "2026-01-01" }
+rows = [{ part_id = "STEADY", firm_qty = 5 }]
+
+[[gold.expect]]
+source = "authored"
+spec = "PW-1: extending the window across a draft leaves five firm units"
+params = { part = "STEADY", date_to = "2026-01-02" }
+rows = [{ part_id = "STEADY", firm_qty = 5 }]

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.42.0] - 2026-12-04
+
+- Reject invalid UTC offset minutes before normalizing time columns for SQL/Cube comparisons.
+- Report executed three-way coverage for explicitly selected parameter axes within a gold query's existing schedule and exclusions.
+- Optionally compare declared view dependencies with the deployed PostgreSQL catalog before assigning gold evidence.
+- Add an executable temporal BOM fixture with literal expectations for overlap, exclusive ends, a zero total and an absent group.
+- See the [verification cases, references and release evidence](docs/releases/v0.42.0.md).
+
 ## [0.41.0] - 2026-12-04
 
 - Apply the full view-lineage traversal budget to every gold SQL query. Classifying an intermediate view first can no longer change the evidence class of a later query.
@@ -1307,6 +1315,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.42.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.42.0
 [0.41.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.41.0
 [0.40.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.40.0
 [0.39.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.39.0

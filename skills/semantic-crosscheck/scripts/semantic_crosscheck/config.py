@@ -561,7 +561,9 @@ def _parse(text: str, p: Path) -> Config:
         _err("verify.doctor_observation", 'use "disclose" or "require"')
     if verify.gold_lineage is not None:
         ref = "verify.gold_lineage"
-        _known_keys(verify.gold_lineage, ("ddl", "base_tables"), ref)
+        _known_keys(verify.gold_lineage, ("ddl", "base_tables", "check_deployed"), ref)
+        if type(verify.gold_lineage.get("check_deployed", False)) is not bool:
+            _err(ref + ".check_deployed", "must be true or false")
         ddl = verify.gold_lineage.get("ddl")
         _relative_file(ref + ".ddl", ddl)
         if not ddl.lower().endswith(".sql"):

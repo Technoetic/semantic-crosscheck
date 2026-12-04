@@ -1,0 +1,81 @@
+# Two occurrences of one component, each valid on [valid_from, valid_until).
+version = 1
+
+[source]
+dsn_env = "SXC_PG_DSN"
+owner_dsn_env = "SXC_PG_OWNER_DSN"
+schemas = ["sxc_temporal"]
+output_schema = "sxc_temporal_out"
+
+[entities.line]
+table = "sxc_temporal.bom_line"
+key = ["line_id"]
+
+[[gold]]
+id = "active_lines"
+sql = "active_count.sql"
+key = "active_count"
+param_sets = [
+    { day = "2026-01-01" }, { day = "2026-01-02" },
+    { day = "2026-01-03" }, { day = "2026-01-04" },
+]
+[gold.cube_query]
+measures = ["line.count"]
+filters = [
+    { member = "line.valid_from", operator = "beforeOrOnDate", values = [":day"] },
+    { member = "line.valid_until", operator = "afterDate", values = [":day"] },
+]
+[gold.map]
+active_count = "line.count"
+
+[[gold.expect]]
+source = "authored"
+spec = "On day one only line 1 has begun."
+params = { day = "2026-01-01" }
+rows = [{ active_count = 1 }]
+
+[[gold.expect]]
+source = "authored"
+spec = "On day two both line occurrences count, even though they name the same component."
+params = { day = "2026-01-02" }
+rows = [{ active_count = 2 }]
+
+[[gold.expect]]
+source = "authored"
+spec = "On day three line 1 has expired and line 2 is still active."
+params = { day = "2026-01-03" }
+rows = [{ active_count = 1 }]
+
+[[gold.expect]]
+source = "authored"
+spec = "On day four line 2 has expired. A scalar count still returns a row."
+params = { day = "2026-01-04" }
+rows = [{ active_count = 0 }]
+
+[[gold]]
+id = "active_components"
+sql = "by_component.sql"
+key = "component"
+param_sets = [{ day = "2026-01-02" }, { day = "2026-01-04" }]
+[gold.cube_query]
+dimensions = ["line.component"]
+measures = ["line.count"]
+filters = [
+    { member = "line.valid_from", operator = "beforeOrOnDate", values = [":day"] },
+    { member = "line.valid_until", operator = "afterDate", values = [":day"] },
+]
+[gold.map]
+component = "line.component"
+active_count = "line.count"
+
+[[gold.expect]]
+source = "authored"
+spec = "The overlap yields a single component group containing both occurrences."
+params = { day = "2026-01-02" }
+rows = [{ component = "BOLT", active_count = 2 }]
+
+[[gold.expect]]
+source = "authored"
+spec = "On day four there are no active component groups."
+params = { day = "2026-01-04" }
+rows = []

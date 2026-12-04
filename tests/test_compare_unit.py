@@ -154,6 +154,19 @@ class SubstTest(unittest.TestCase):
 
 
 class CompareRowsTest(unittest.TestCase):
+    def test_time_offset_minutes_do_not_roll_into_hours(self):
+        gold = plain_gold()
+        for offset, utc, matches in [
+            ("+02:00", "10:00", True), ("+01:59", "10:01", True), ("-01:59", "13:59", True),
+            ("+01:60", "10:00", False), ("-0160", "14:00", False), ("+0061", "10:59", False),
+            ("+24:00", "12:00", False),
+        ]:
+            with self.subTest(offset=offset):
+                pg = [{"k": "a", "v": f"2026-04-01T{utc}:00Z"}]
+                cube = [{"k": "a", "v": f"2026-04-01T12:00:00{offset}"}]
+                result = compare.compare_rows(gold, pg, cube, {"v": "time"})
+                self.assertEqual(result["pass"], matches)
+
     def test_identical_rows_pass(self):
         r = compare.compare_rows(plain_gold(), [{"k": "a", "v": 1}, {"k": "b", "v": 2}], [{"k": "b", "v": "2"}, {"k": "a", "v": "1"}])
         self.assertTrue(r["pass"])

@@ -40,7 +40,32 @@ Open `verify/result.json` in the output directory and read `evidence.parameter_p
 | `pairs.never_scheduled` | The pair is feasible but absent from every configured entry. |
 | `by_axes` | The same counts for each axis pair. Axis positions start at zero in the declaration order of `values`. No parameter names, values or rows are included in these counts. |
 
-A missing or aborted verify result supplies no coverage evidence. A nonempty match records agreement for the binding V2 supplied. SQL or Cube can ignore a parameter or return the same answer for several values. Check sensitivity to each parameter separately when that matters. Three-way interactions and the correctness of the business rules require additional evidence.
+A missing or aborted verify result supplies no coverage evidence. A nonempty match records agreement for the binding V2 supplied. SQL or Cube can ignore a parameter or return the same answer for several values. Check sensitivity to each parameter separately when that matters.
+
+## Selected triples
+
+When a rule depends on three parameters together, name those axes under `gold.pair_domain.triples`. In this example the query accepts two starting dates, two ending dates and two parts. Place the following fragment in that gold query's declaration.
+
+```toml
+param_sets = [
+  { date_from = "2026-01-01", date_to = "2026-03-31", part = "P1" },
+  { date_from = "2026-01-01", date_to = "2026-06-30", part = "P2" },
+  { date_from = "2026-02-01", date_to = "2026-03-31", part = "P2" },
+  { date_from = "2026-02-01", date_to = "2026-06-30", part = "P1" },
+]
+[gold.pair_domain]
+triples = [["date_from", "date_to", "part"]]
+[gold.pair_domain.values]
+date_from = ["2026-01-01", "2026-02-01"]
+date_to = ["2026-03-31", "2026-06-30"]
+part = ["P1", "P2"]
+```
+
+Four successful nonempty comparisons cover all 12 feasible pairs and four of the eight feasible triples. The resulting `triples` counts include `feasible: 8`, `attempted: 4`, `nonempty_match: 4` and `never_scheduled: 4`. A triple is feasible if any full binding survives all exclusions, including exclusions involving other axes. No additional bindings are executed.
+
+Select each group of three distinct declared names once. Reordering the same names in a second entry is an error. `by_triple_axes` lists counts for each selected group using zero-based axis positions in declaration order. `triples` sums those counts across groups. `attempted` counts distinct triples with any V2 outcome, including an error. One triple can have several outcomes across bindings or repeated runs, and still counts once in `attempted`. Other outcome and gap fields follow the pair definitions above. Omitting `triples` or setting it to `[]` preserves the pair-only receipt.
+
+Coverage of an existing test suite can be measured independently for different interaction strengths. The counts above apply that idea to actual V2 observations. [Measuring and specifying combinatorial coverage of test input configurations](https://doi.org/10.1007/s11334-015-0266-2) · [Combinatorial Coverage Measurement, NISTIR 7878](https://doi.org/10.6028/NIST.IR.7878)
 
 ## Does moving the end date include the right orders?
 

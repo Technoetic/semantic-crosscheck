@@ -53,6 +53,7 @@ ASSUMPTION_CODES = (
     "catalog_hygiene_warnings",
     "collation_version_mismatch",
     "data_rules_not_counted",
+    "deployed_view_relations_unverified",
     "doctor_not_run",
     "facet_gaps_present",
     "generated_only_mutant_kills",
@@ -498,6 +499,31 @@ def _evidence_assumptions(results: dict, summary: dict) -> set[str]:
     return found
 
 
+def _verify_has_recorded_lineage(verify_res: dict) -> bool:
+    raw_ev = verify_res.get("evidence")
+    if not isinstance(raw_ev, dict):
+        return False
+    raw_gold = raw_ev.get("gold")
+    return isinstance(raw_gold, list) and any(isinstance(row, dict) and "lineage" in row for row in raw_gold)
+
+
+def _deployed_lineage_unverified(results: dict, summary: dict, cfg) -> bool:
+    """True when deployed view-relation lineage is configured/observed without a current passing catalog check."""
+    cfg_lineage = cfg is not None and getattr(getattr(cfg, "verify", None), "gold_lineage", None) is not None
+    verify_res = results.get("verify")
+    if not isinstance(verify_res, dict):
+        return cfg_lineage
+    stages = summary.get("stages")
+    verify_meta = stages.get("verify") if isinstance(stages, dict) else None
+    verify_stale = isinstance(verify_meta, dict) and bool(verify_meta.get("stale"))
+    deployed = next((c for c in _checks(verify_res) if c.get("id") == "gold_lineage:deployed_relations"), None)
+    if deployed is not None:
+        return verify_stale or deployed.get("status") != "pass"
+    ev = summary.get("evidence")
+    ev_lineage = isinstance(ev, dict) and bool(ev.get("gold_lineage"))
+    return cfg_lineage or ev_lineage or _verify_has_recorded_lineage(verify_res)
+
+
 def active_assumptions(summary: dict, results: dict, cfg) -> list[str]:
     """Derive sorted closed-enum active trust assumptions from structured report receipts only."""
     found: set[str] = set()
@@ -514,6 +540,8 @@ def active_assumptions(summary: dict, results: dict, cfg) -> list[str]:
             found.add("collation_version_mismatch")
     found.update(_doctor_assumptions(results, summary))
     found.update(_evidence_assumptions(results, summary))
+    if _deployed_lineage_unverified(results, summary, cfg):
+        found.add("deployed_view_relations_unverified")
     trusted = summary.get("trusted_sql") if isinstance(summary.get("trusted_sql"), dict) else {}
     if trusted.get("shapes") or trusted.get("gold"):
         found.add("trusted_sql_present")

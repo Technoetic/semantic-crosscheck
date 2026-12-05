@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "semantic-crosscheck",
+  "displayName": "Semantic Crosscheck",
+  "version": "0.43.0",
+  "description": "Cross-layer verification for an ontology plus semantic layer on PostgreSQL 17: a hierarchy closure, SQL and SHACL data rules, OWL reasoning with HermiT and a Cube data model, generated from one crosscheck.toml and checked against each other and against hand-written gold SQL.",
+  "suggestedPrompts": [
+    "Use semantic-crosscheck to run the synthetic demo end to end.",
+    "Use semantic-crosscheck to verify my crosscheck.toml against PostgreSQL and explain what is not proven.",
+    "Use semantic-crosscheck to check my environment and role privileges with doctor."
+  ],
+  "author": {
+    "name": "전문준"
+  },
+  "homepage": "https://github.com/Technoetic/semantic-crosscheck",
+  "repository": "https://github.com/Technoetic/semantic-crosscheck",
+  "license": "MIT",
+  "keywords": [
+    "postgresql",
+    "ontology",
+    "owl",
+    "shacl",
+    "semantic-layer",
+    "cube",
+    "verification",
+    "mutation-testing",
+    "antigravity"
+  ]
+}

@@ -47,7 +47,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" report 
   active closed-enum trust assumptions derived from structured stage receipts (for example
   `unbound_data_revision`, `unbound_runtime_evidence`, `doctor_not_run`, `collation_version_mismatch`,
   `view_security_definer`, `generated_only_mutant_kills`, `accepted_gaps_present`, `facet_gaps_present`,
-  `trusted_sql_present`) against an explicit allowlist. When omitted, default report outputs are unchanged.
+  `trusted_sql_present`, `deployed_view_relations_unverified`) against an explicit allowlist. When omitted, default report outputs are unchanged.
   When provided, `assumptions:permitted` fails (exit 1) if any active assumption lies outside the allowlist,
   and unknown codes fail with exit 2.
 - The exit code is the overall verdict: 0 only when every required stage ran, is current and passed.

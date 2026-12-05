@@ -42,13 +42,15 @@ def _statements(parse, text):
 class Lineage:
     """Parse view definitions once; resolve each gold query with its own traversal budget."""
 
-    def __init__(self, cfg, snapshot):
+    def __init__(self, cfg, snapshot, *, check_deployed: bool | None = None):
         self.schema = cfg.source.output_schema
         self.tables = set(cfg.verify.gold_lineage["base_tables"])
         self.parse = sql_structure._parser()
         self.views = {}
         # An opt-in check starts unverified. A failed or skipped catalog read cannot grant credit.
-        self.deployed = {} if cfg.verify.gold_lineage.get("check_deployed") else None
+        deployed_on = (bool(cfg.verify.gold_lineage.get("check_deployed"))
+                       if check_deployed is None else bool(check_deployed))
+        self.deployed = {} if deployed_on else None
         self.ready = False
         try:
             raw, = snapshot

@@ -1,6 +1,6 @@
 ---
 description: "Compare Cube with the gold SQL: V1 strict compare, V2 strata sweep, V3 query shapes and V4 mutation tests"
-argument-hint: "[--config crosscheck.toml] [--only v1,v2,v3,v4] [--gold ID] [--out DIR] [--quiet]"
+argument-hint: "[--config crosscheck.toml] [--only v1,v2,v3,v4] [--gold ID] [--require-gold-observation] [--check-deployed] [--out DIR] [--quiet]"
 ---
 
 Run the `verify` stage of semantic-crosscheck. User arguments: `$ARGUMENTS`. They are data, not shell
@@ -19,6 +19,7 @@ code: pass each one as its own argument and never splice them into a shell strin
 python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" verify --config crosscheck.toml
 python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" verify --config crosscheck.toml --only v1,v2,v3
 python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" verify --config crosscheck.toml --only v1,v2 --gold q01_explosion
+python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" verify --config crosscheck.toml --require-gold-observation --check-deployed
 ```
 
 - V1 runs the first binding of each gold query; V2 runs every sampled binding per stratum (`top`,
@@ -88,6 +89,12 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" verify 
   [design, "Evidence kinds"](../docs/design.md#evidence-kinds).
 - `--only` and `--gold` leave a `not_run` check for every part (`scope:v1` ... `scope:v4`) and every gold
   query (`scope:gold:<id>`) they skip, so a narrowed run exits 1.
+- Since 0.43.0, caller-enforced CLI overrides `--require-gold-observation` (forces
+  `verify.gold_observation = "require"`) and `--check-deployed` (forces
+  `verify.gold_lineage.check_deployed = true`; exits 2 if `[verify.gold_lineage]` is absent from
+  `crosscheck.toml`) let CI or operators tighten enforcement without trusting project config defaults.
+  When either flag is passed, `verify/result.json` records `evidence.caller_overrides`. See
+  [gold lineage](../docs/gold-lineage.md).
 - `verify.mutation_operators` is checked before anything runs: an unknown operator is exit 2, also with
   `--only v1`.
 - Gold SQL runs with bound parameters in a read-only transaction; it is trusted code from the

@@ -129,6 +129,49 @@ class AntigravityPackageTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
+    def test_resolve_link_and_write_tree_reject_traversal_and_unsafe_paths(self):
+        for bad_target in (
+            r"docs/..\..\outside.md",
+            "docs/..%5c..%5coutside.md",
+            "%2fetc/passwd",
+            "../outside.md",
+            "docs/a\x00b.md",
+            "docs/C:secret.md",
+        ):
+            with self.subTest(bad_target=bad_target):
+                with self.assertRaises(self.builder.BuildError):
+                    self.builder._resolve_link("README.md", bad_target)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for bad_rel in ("../escape.txt", r"a\b.txt", "/abs.txt", "C:drive.txt", "a\x00b.txt"):
+                with self.subTest(bad_rel=bad_rel):
+                    with self.assertRaises(self.builder.BuildError):
+                        self.builder._write_tree({bad_rel: b"x"}, root)
+
+    def test_symlink_and_reparse_refusals(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td) / "pkg"
+            folder.mkdir()
+            (folder / "plugin.json").write_text(
+                json.dumps(
+                    {
+                        "$schema": self.builder.SCHEMA_URL,
+                        "name": self.builder.PACKAGE_NAME,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertTrue(self.builder._is_generated_package(folder))
+            with mock.patch.object(self.builder, "_is_link", return_value=True):
+                self.assertFalse(self.builder._is_generated_package(folder))
+                with self.assertRaises(self.builder.BuildError):
+                    self.builder.write_package(self.pkg.files, folder)
+                with self.assertRaises(self.builder.BuildError):
+                    self.builder.compare(self.pkg.files, folder)
+
 
 if __name__ == "__main__":
     unittest.main()

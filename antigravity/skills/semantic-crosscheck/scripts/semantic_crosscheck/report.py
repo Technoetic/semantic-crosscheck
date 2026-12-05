@@ -499,18 +499,29 @@ def _evidence_assumptions(results: dict, summary: dict) -> set[str]:
     return found
 
 
+def _verify_has_recorded_lineage(verify_res: dict) -> bool:
+    raw_ev = verify_res.get("evidence")
+    if not isinstance(raw_ev, dict):
+        return False
+    raw_gold = raw_ev.get("gold")
+    return isinstance(raw_gold, list) and any(isinstance(row, dict) and "lineage" in row for row in raw_gold)
+
+
 def _deployed_lineage_unverified(results: dict, summary: dict, cfg) -> bool:
-    """True when deployed view-relation lineage is configured/observed in verify without a passing catalog check."""
+    """True when deployed view-relation lineage is configured/observed without a current passing catalog check."""
+    cfg_lineage = cfg is not None and getattr(getattr(cfg, "verify", None), "gold_lineage", None) is not None
     verify_res = results.get("verify")
     if not isinstance(verify_res, dict):
-        return False
+        return cfg_lineage
+    stages = summary.get("stages")
+    verify_meta = stages.get("verify") if isinstance(stages, dict) else None
+    verify_stale = isinstance(verify_meta, dict) and bool(verify_meta.get("stale"))
     deployed = next((c for c in _checks(verify_res) if c.get("id") == "gold_lineage:deployed_relations"), None)
     if deployed is not None:
-        return deployed.get("status") != "pass"
+        return verify_stale or deployed.get("status") != "pass"
     ev = summary.get("evidence")
     ev_lineage = isinstance(ev, dict) and bool(ev.get("gold_lineage"))
-    cfg_lineage = cfg is not None and getattr(getattr(cfg, "verify", None), "gold_lineage", None) is not None
-    return ev_lineage or cfg_lineage
+    return cfg_lineage or ev_lineage or _verify_has_recorded_lineage(verify_res)
 
 
 def active_assumptions(summary: dict, results: dict, cfg) -> list[str]:

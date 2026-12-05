@@ -27,6 +27,7 @@ import os
 import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -55,7 +56,7 @@ SKIPPED_DIRS = frozenset({"__pycache__", ".git", ".venv", "venv", "node_modules"
 SKIPPED_FILES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 SKIPPED_SUFFIXES = (".pyc", ".pyo", ".tmp", "~")
 BINARY_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".pdf", ".zip")
-DOC_PATH_RE = re.compile(r"docs/(?:reference/)?[^/]+\.md")
+DOC_PATH_RE = re.compile(r"docs/(?:reference/)?[^/\\:]+\.md")
 EXCLUDED_DOC_FOLDERS = frozenset({"releases", "images"})
 VERSION_RE = re.compile(r'^VERSION\s*=\s*"([^"]+)"', re.M)
 FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
@@ -126,18 +127,40 @@ def _decode(data: bytes, relative: str) -> str:
         raise BuildError(f"{relative}: invalid UTF-8 ({exc.reason} at byte {exc.start})") from None
 
 
+def _is_link(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    attrs = getattr(st, "st_file_attributes", 0)
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    return bool(reparse and (attrs & reparse))
+
+
+def _read_bytes_no_link(path: Path, label: str) -> bytes:
+    if _is_link(path):
+        raise BuildError(f"{label}: symbolic link or reparse point is not allowed")
+    return path.read_bytes()
+
+
 def _read_text(repo: Path, relative: str) -> str:
-    return _decode((repo / relative).read_bytes(), relative)
+    return _decode(_read_bytes_no_link(repo / relative, relative), relative)
 
 
 def _walk(base: Path, label: str) -> list[str]:
+    if _is_link(base):
+        raise BuildError(f"{label}: symbolic link or reparse point is not allowed")
     if not base.is_dir():
         raise BuildError(f"{label} is missing")
     found: list[str] = []
     for directory, dirnames, filenames in os.walk(base):
         current = Path(directory)
         for name in dirnames:
-            if (current / name).is_symlink():
+            if _is_link(current / name):
                 rel = (current / name).relative_to(base).as_posix()
                 raise BuildError(f"{label}: symbolic link {rel} is not allowed")
         dirnames[:] = sorted(name for name in dirnames if name not in SKIPPED_DIRS)
@@ -145,7 +168,7 @@ def _walk(base: Path, label: str) -> list[str]:
             if name in SKIPPED_FILES or name.endswith(SKIPPED_SUFFIXES):
                 continue
             path = current / name
-            if path.is_symlink():
+            if _is_link(path):
                 raise BuildError(f"{label}: symbolic link {path.relative_to(base).as_posix()} is not allowed")
             found.append(path.relative_to(base).as_posix())
     return sorted(found)
@@ -378,8 +401,11 @@ def _resolve_link(source: str, target: str) -> tuple[str, str, bool] | None:
     if not target or target.startswith(("#", "/", "\\")) or SCHEME_RE.match(target):
         return None
     path_text, mark, anchor = target.partition("#")
-    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), unquote(path_text)))
-    if resolved == ".." or resolved.startswith("../"):
+    decoded = unquote(path_text)
+    if "\0" in decoded or "\\" in decoded or ":" in decoded or decoded.startswith("/"):
+        raise BuildError(f"{source}: unsafe link target: {target}")
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), decoded))
+    if resolved == ".." or resolved.startswith(("../", "/")):
         raise BuildError(f"{source}: link target leaves repository: {target}")
     return resolved, mark + anchor, path_text.endswith("/")
 
@@ -550,8 +576,10 @@ def _build_readme(version: str, command_count: int) -> str:
 
 
 def _load_version_and_manifest(repo: Path) -> tuple[str, dict[str, Any]]:
+    manifest_path = repo / ".claude-plugin" / "plugin.json"
     try:
-        claude = json.loads((repo / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8-sig"))
+        raw = _read_bytes_no_link(manifest_path, ".claude-plugin/plugin.json")
+        claude = json.loads(raw.decode("utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise BuildError(f".claude-plugin/plugin.json cannot be read: {exc}") from None
     version = claude.get("version") if isinstance(claude, dict) else None
@@ -584,7 +612,7 @@ def _collect_verbatim_copies(repo: Path) -> tuple[dict[str, bytes], dict[str, st
     setup_sql = "docs/setup-roles.sql"
     if not (repo / setup_sql).is_file():
         raise BuildError(f"{setup_sql} is missing")
-    copies[setup_sql] = _normalise((repo / setup_sql).read_bytes(), setup_sql)
+    copies[setup_sql] = _normalise(_read_bytes_no_link(repo / setup_sql, setup_sql), setup_sql)
     return copies, example_md
 
 
@@ -695,8 +723,16 @@ def build_package(repo: Path) -> Package:
     return Package(version=version, files=dict(sorted(files.items())), docs=docs, copied=sorted(copies))
 
 
+def _validate_rel_output(rel: str) -> None:
+    if not rel or "\0" in rel or "\\" in rel or ":" in rel or rel.startswith("/"):
+        raise BuildError(f"unsafe output path: {rel!r}")
+    if ".." in rel.split("/"):
+        raise BuildError(f"unsafe output path: {rel!r}")
+
+
 def _write_tree(files: dict[str, bytes], root: Path) -> None:
     for rel in sorted(files):
+        _validate_rel_output(rel)
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(files[rel])
@@ -708,7 +744,7 @@ def _read_tree(root: Path) -> dict[str, bytes]:
 
 def _is_generated_package(folder: Path) -> bool:
     manifest = folder / "plugin.json"
-    if not manifest.is_file():
+    if _is_link(manifest) or not manifest.is_file():
         return False
     try:
         data = json.loads(manifest.read_text(encoding="utf-8-sig"))
@@ -719,16 +755,17 @@ def _is_generated_package(folder: Path) -> bool:
 
 def write_package(files: dict[str, bytes], out: Path) -> None:
     out = Path(os.path.abspath(out))
-    if out.exists() or out.is_symlink():
-        if out.is_symlink() or not out.is_dir():
-            raise BuildError(f"refusing to replace {out}: not a directory")
+    existed = out.exists() or _is_link(out)
+    if existed:
+        if _is_link(out) or not out.is_dir():
+            raise BuildError(f"refusing to replace {out}: not a regular directory")
         if not _is_generated_package(out):
             raise BuildError(f"refusing to replace {out}: not a generated {PACKAGE_NAME} Antigravity package")
     out.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{out.name}-build-", dir=out.parent))
     try:
         _write_tree(files, staging)
-        if out.exists():
+        if existed:
             previous = Path(tempfile.mkdtemp(prefix=f".{out.name}-prev-", dir=out.parent))
             previous.rmdir()
             os.replace(out, previous)
@@ -746,6 +783,8 @@ def write_package(files: dict[str, bytes], out: Path) -> None:
 
 
 def compare(files: dict[str, bytes], against: Path) -> list[str]:
+    if _is_link(against):
+        raise BuildError(f"refusing to read symlink/reparse package folder: {against}")
     if not against.is_dir():
         raise BuildError(f"package folder not found: {against}")
     with tempfile.TemporaryDirectory(prefix="sxc-antigravity-check-") as tmp:

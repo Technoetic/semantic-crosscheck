@@ -368,6 +368,51 @@ class ReportAssumptionsTest(unittest.TestCase):
             summary_pass = json.loads((out / "report.json").read_text(encoding="utf-8"))
             self.assertNotIn("deployed_view_relations_unverified", summary_pass["assumption_policy"]["active"])
 
+            # 4. Stale verify (build finished after verify started) with passing deployed_relations -> must NOT clear!
+            b_path = out / "build" / "result.json"
+            b_doc = json.loads(b_path.read_text(encoding="utf-8"))
+            b_doc["finished_at"] = "2026-11-27T02:00:00+0000"
+            b_path.write_text(json.dumps(b_doc), encoding="utf-8")
+            res_stale_pass = report.run(None, SimpleNamespace(require_doctor=False, permitted_assumptions=allow), out)
+            self.assertEqual(res_stale_pass.status, "fail")
+            summary_stale_pass = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertIn("deployed_view_relations_unverified", summary_stale_pass["assumption_policy"]["active"])
+            self.assertFalse(summary_stale_pass["assumption_policy"]["passed"])
+
+            # 5. Stale offline-only verify with cfg=None (no gold_lineage:deployed_relations check) -> active!
+            v_doc["checks"] = [c for c in v_doc["checks"] if c["id"] != "gold_lineage:deployed_relations"]
+            v_path.write_text(json.dumps(v_doc), encoding="utf-8")
+            res_stale_offline = report.run(None, SimpleNamespace(require_doctor=False, permitted_assumptions=allow), out)
+            self.assertEqual(res_stale_offline.status, "fail")
+            summary_stale_offline = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertIn("deployed_view_relations_unverified", summary_stale_offline["assumption_policy"]["active"])
+
+            # 6. Missing verify/result.json while cfg.verify.gold_lineage is configured -> active!
+            v_path.unlink()
+            demo_cfg = config.load(pgfixture.DEMO_CONFIG)
+            cfg_with_lineage = SimpleNamespace(
+                path=demo_cfg.path,
+                base_dir=demo_cfg.base_dir,
+                source=demo_cfg.source,
+                cube=demo_cfg.cube,
+                ontology=demo_cfg.ontology,
+                shapes=demo_cfg.shapes,
+                gold=demo_cfg.gold,
+                measures={},
+                verify=SimpleNamespace(
+                    doctor_observation="disclose",
+                    gold_lineage={"ddl": "gold/views.sql", "base_tables": [], "check_deployed": False},
+                ),
+                semantic_preflight=None,
+                data_rules=None,
+            )
+            res_missing = report.run(
+                cfg_with_lineage, SimpleNamespace(require_doctor=False, permitted_assumptions=allow), out
+            )
+            self.assertEqual(res_missing.status, "fail")
+            summary_missing = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertIn("deployed_view_relations_unverified", summary_missing["assumption_policy"]["active"])
+
 
 if __name__ == "__main__":
     unittest.main()

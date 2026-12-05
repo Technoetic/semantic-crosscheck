@@ -201,10 +201,16 @@ def run(cfg, args, out: Path) -> Result:
     mutation_coverage.discard_matrix(out, cfg.path)
     only = _only(args)
     golds = _golds(cfg, args)
+    force_require = bool(getattr(args, "require_gold_observation", False))
+    force_deployed = bool(getattr(args, "check_deployed", False))
+    if force_deployed and cfg.verify.gold_lineage is None:
+        raise StageError("verify --check-deployed requires [verify.gold_lineage] (ddl and base_tables) in crosscheck.toml",
+                         EXIT_CONFIG)
     mutate.selected(cfg)
     require_stage(out, "cube")
     model = _model(out)
-    v = _Verify(cfg, out, model, only, golds, lineage_snapshot=getattr(args, "_lineage_snapshot", None))
+    v = _Verify(cfg, out, model, only, golds, lineage_snapshot=getattr(args, "_lineage_snapshot", None),
+                force_require=force_require, force_deployed=force_deployed)
     conn = db.connect(cfg.source.dsn_env)
     try:
         v.run(conn)
@@ -338,7 +344,8 @@ class _Sweep:
 
 
 class _Verify:
-    def __init__(self, cfg, out: Path, model: dict, only: list[str], golds: list | None = None, *, lineage_snapshot=None):
+    def __init__(self, cfg, out: Path, model: dict, only: list[str], golds: list | None = None, *,
+                 lineage_snapshot=None, force_require: bool = False, force_deployed: bool = False):
         self.cfg, self.out, self.model, self.only = cfg, out, model, only
         self.golds = list(enumerate(cfg.gold)) if golds is None else golds
         self.res = Result("verify")
@@ -354,7 +361,9 @@ class _Verify:
         # why suite items are missing (a survivor of an incomplete suite is not judged)
         self.excluded: set[str] = {"excluded_by_gold"} if len(self.golds) < len(cfg.gold) else set()
         # evidence: facets are judged only when every part ran over every gold query
-        self.mode = cfg.verify.gold_observation   # disclose (default) or require
+        self.force_require = bool(force_require)
+        self.force_deployed = bool(force_deployed)
+        self.mode = "require" if self.force_require else cfg.verify.gold_observation   # disclose (default) or require
         self.full = set(only) == set(PARTS) and len(self.golds) == len(cfg.gold)
         self.gold_kinds: dict[str, str] = {}             # gold id -> authored | generated (stored at plan time)
         self.gold_found: dict[str, list[str]] = {}       # gold id -> generated_text matches
@@ -362,7 +371,10 @@ class _Verify:
         self.lineage = None
         if cfg.verify.gold_lineage is not None:
             snapshot = gold_lineage.capture(cfg) if lineage_snapshot is None else lineage_snapshot
-            self.lineage = gold_lineage.Lineage(cfg, snapshot)
+            self.lineage = gold_lineage.Lineage(
+                cfg, snapshot,
+                check_deployed=self.force_deployed or bool(cfg.verify.gold_lineage.get("check_deployed")),
+            )
         self.counts: dict[str, dict] = {}                # gold id -> comparisons per part and value_rows per member
         self.pair_audits = {g.id: PairAudit(g) for g in cfg.gold if g.pair_domain is not None}
         self.facet_rows: list[dict] | None = None
@@ -1043,12 +1055,17 @@ class _Verify:
             if g.id in self.lineage_states:
                 gold[-1]["lineage"] = self.lineage_states[g.id]
         zero, empty = self._zero_row_checks()
+        overrides = sorted(
+            name for name, active in (("check_deployed", self.force_deployed),
+                                      ("require_gold_observation", self.force_require)) if active
+        )
         return {"schema_version": EVIDENCE_SCHEMA, "rule_version": evidence.RULE_VERSION, "mode": self.mode,
                 "scope": "full" if self.full else "narrowed", "gold": gold,
                 "facets": self.facet_rows if self.full else None, "facets_reason": "" if self.full else "narrowed",
                 "zero_row_checks": zero, "empty_stratum_zero_row_checks": empty,
                 "gold_no_rows": [x["id"] for x in gold if x["comparisons"] and not x["nonempty_comparisons"]],
                 "mutation": self.mutation_split(),
+                **({"caller_overrides": overrides} if overrides else {}),
                 **({"parameter_pair_coverage": {gid: audit.summary() for gid, audit in self.pair_audits.items()}}
                    if self.pair_audits else {})}
 
@@ -1130,6 +1147,9 @@ def _not_run_action(c: Check) -> str:
                 f"the {d.get('compared_keys')} keys its chunks asked for, so the others were never compared; rerun "
                 f"verify while the source data is not changing, and if keys stay missing, check that Cube's equals "
                 f"filter on the key member of {c.config_ref} matches the key's type")
+    if c.id == "gold_lineage:deployed_relations":
+        return (f"{c.id} did not pass (catalog observation incomplete or unavailable): verify PostgreSQL 17, valid "
+                "declared DDL, and USAGE/SELECT privileges on declared verify.gold_lineage relations, then rerun verify")
     return (f"{c.id} did not run ({why}): make its prerequisite pass (for a closure: build until closure:<h> passes, "
             "then cube), then rerun verify")
 

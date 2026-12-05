@@ -290,6 +290,84 @@ class ReportAssumptionsTest(unittest.TestCase):
         self.assertEqual(parsed.stage, "report")
         self.assertEqual(parsed.permitted_assumptions, "none")
 
+    def test_deployed_view_relations_unverified_assumption_lifecycle(self):
+        self.assertIn("deployed_view_relations_unverified", report.ASSUMPTION_CODES)
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            # 1. Offline-only gold_lineage recorded without gold_lineage:deployed_relations check -> active
+            _clean_pipeline(
+                out,
+                with_doctor=True,
+                verify_extra={
+                    "evidence": {
+                        "schema_version": 1,
+                        "rule_version": 1,
+                        "mode": "disclose",
+                        "scope": "full",
+                        "gold": [
+                            {
+                                "id": "q01",
+                                "kind": "authored",
+                                "generated_text": [],
+                                "lineage": "no_observed_dependency",
+                            }
+                        ],
+                        "facets": [
+                            {"element": "measures.m", "facet": "m_m.value", "status": "compared", "reason": ""}
+                        ],
+                        "facets_reason": "",
+                        "zero_row_checks": [],
+                        "empty_stratum_zero_row_checks": [],
+                        "gold_no_rows": [],
+                        "mutation": {
+                            "operators_selected": 9,
+                            "operators_not_selected": [],
+                            "killed_authored": 1,
+                            "killed_generated_only": 0,
+                            "unattributed": 0,
+                            "accepted": 0,
+                            "survived": 0,
+                            "not_judged": 0,
+                            "equivalent": 0,
+                            "not_applicable": 0,
+                            "generated_only": [],
+                        },
+                    }
+                },
+            )
+            res_offline = report.run(None, SimpleNamespace(require_doctor=False, permitted_assumptions="none"), out)
+            self.assertEqual(res_offline.status, "fail")
+            summary_offline = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertIn("deployed_view_relations_unverified", summary_offline["assumption_policy"]["active"])
+
+            # 2. non-passing gold_lineage:deployed_relations check -> still active
+            v_path = out / "verify" / "result.json"
+            v_doc = json.loads(v_path.read_text(encoding="utf-8"))
+            v_doc["checks"].append(
+                {
+                    "id": "gold_lineage:deployed_relations",
+                    "status": "not_run",
+                    "detail": {"matched": 0, "mismatched": 0, "unknown": 1},
+                }
+            )
+            v_doc["status"] = "not_run"
+            v_path.write_text(json.dumps(v_doc), encoding="utf-8")
+            res_not_run = report.run(None, SimpleNamespace(require_doctor=False, permitted_assumptions="none"), out)
+            self.assertEqual(res_not_run.status, "fail")
+            summary_not_run = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertIn("deployed_view_relations_unverified", summary_not_run["assumption_policy"]["active"])
+
+            # 3. Passing gold_lineage:deployed_relations check -> clears assumption
+            v_doc["checks"][-1]["status"] = "pass"
+            v_doc["checks"][-1]["detail"] = {"matched": 1, "mismatched": 0, "unknown": 0}
+            v_doc["status"] = "pass"
+            v_path.write_text(json.dumps(v_doc), encoding="utf-8")
+            allow = "unbound_data_revision,unbound_runtime_evidence"
+            res_pass = report.run(None, SimpleNamespace(require_doctor=False, permitted_assumptions=allow), out)
+            self.assertEqual(res_pass.status, "pass")
+            summary_pass = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertNotIn("deployed_view_relations_unverified", summary_pass["assumption_policy"]["active"])
+
 
 if __name__ == "__main__":
     unittest.main()

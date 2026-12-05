@@ -137,6 +137,10 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s = sub.add_parser("verify", parents=[common], help="V1 strict compare, V2 strata sweep, V3 query shapes, V4 mutation tests")
     s.add_argument("--only", type=_csv, default=["v1", "v2", "v3", "v4"], help="subset of v1,v2,v3,v4 (default: all)")
     s.add_argument("--gold", action="append", default=[], help="limit to this gold query id (repeatable)")
+    s.add_argument("--require-gold-observation", action="store_true",
+                   help="caller-enforced override: force verify.gold_observation = 'require' regardless of crosscheck.toml")
+    s.add_argument("--check-deployed", action="store_true",
+                   help="caller-enforced override: force verify.gold_lineage.check_deployed = true regardless of crosscheck.toml; fails with config error if [verify.gold_lineage] is absent")
 
     s = sub.add_parser("report", parents=[common], help="summarise every stage result into report.md and report.json")
     s.add_argument("--require-doctor", action="store_true",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0] - 2026-12-05
+
+- Add opt-in caller-enforced CLI override flags to `sxc.py verify` (`--require-gold-observation` and `--check-deployed`), failing closed with exit 2 when `--check-deployed` is requested without `[verify.gold_lineage]`, recording active overrides under `evidence.caller_overrides`, and adding dedicated operator guidance when `gold_lineage:deployed_relations` is `not_run`.
+- Add `deployed_view_relations_unverified` to `report.ASSUMPTION_CODES` so `sxc.py report --permitted-assumptions` surfaces offline-only or unpassing deployed-view lineage checks without altering default report outputs.
+- Add official Antigravity CLI (`agy`) third-host plugin support: deterministic stdlib generator `tools/build_antigravity_package.py` (`build`/`check`), generated `antigravity/` package (native `plugin.json`, shared `semantic-crosscheck` skill with optional sections split into `references/optional-stages.md`, all 23 `xc-*` command skills, engine scripts, Cube adapter, requirements, demo/examples, and linked docs), `docs/antigravity.md`, CI drift check in `hygiene`, and `ty` coverage in `static`.
+- See the [release notes, references and verification evidence](docs/releases/v0.43.0.md).
+
 ## [0.42.0] - 2026-12-04
 
 - Reject invalid UTC offset minutes before normalizing time columns for SQL/Cube comparisons.
@@ -1315,6 +1322,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.43.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.43.0
 [0.42.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.42.0
 [0.41.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.41.0
 [0.40.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.40.0

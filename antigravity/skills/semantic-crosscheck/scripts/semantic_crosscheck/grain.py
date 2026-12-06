@@ -8,7 +8,7 @@ No manifest SQL is accepted, and no source values or identifiers reach results.
 import hashlib
 from pathlib import Path
 
-from . import constraints, db, ident
+from . import constraints, db, ident, population_scope
 from .result import EXIT_CONFIG, Result, StageError
 
 SPEC_LIMIT = 65536
@@ -521,6 +521,7 @@ def run(cfg, args, out: Path) -> Result:
         matches.append(not changed)
         result.add(f'grain:c{index:04d}:contract', 'fail' if changed else 'pass',
                    matches=not changed, mismatched_fields=changed,
+                   source_disagreement=population_scope.contract_disagreement(changed, fields_checked=len(actual)),
                    operation='undated_preaggregate_to_node', max_rows=max_rows,
                    statement_timeout_ms=timeout, statement_budget=5)
     if not all(matches):
@@ -594,6 +595,7 @@ def run(cfg, args, out: Path) -> Result:
                         status = 'pass'
                 result.add(f'grain:c{index:04d}:evidence', status, '',
                            null_exclusion_allowed=contract['null_policy']['allow_excluded_rows'],
+                           population_scope=population_scope.grain_population_scope(actual, evidence),
                            **evidence)
             if rls_seen:
                 result.not_proven.append(_RLS_NOT_PROVEN)

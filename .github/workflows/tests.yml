@@ -357,6 +357,7 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/data_rules_sql.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/db.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/doctor.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/epistemic_audit.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/expect.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/grain.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/ident.py \
@@ -366,6 +367,7 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/mutate.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/mutation_fixtures.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/naming.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/population_scope.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/procutil.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/provenance.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/provenance_fixtures.py \

@@ -1,0 +1,555 @@
+"""Opt-in epistemic audit for the report stage (B1-B3).
+
+Three pure-stdlib analyses attached to `report.json` and `report.md` only when
+`--epistemic-audit` is passed (leaving default report outputs byte-identical):
+
+  B1  wiring_completeness  Four-set self-audit comparing required stages,
+                           registered pipeline stages, on-disk stage result
+                           directories under `--out`, and stages included in
+                           the verdict, plus unregistered check IDs.
+  B2  verdict_basis        Closed-enum composite basis separating strong
+                           independent evidence (`PASS:authored+recomputed`)
+                           from vacuous, generated-only, structural-only,
+                           failed, stale, missing, or errored outcomes.
+  B3  discrepancy_triage   Three-way epistemic partition (`unexplained_mismatch`,
+                           `needs_confirmation`, `explained_or_accepted`) with a
+                           tri-state `all_checked_agree` (`True`, `False`, or
+                           `None` when partial failure, missing/stale stages,
+                           wiring gaps, or unconfirmed passes remain).
+
+Only counts, booleans, closed-enum labels, check IDs and validated stage names
+are emitted: never row values, SQL text, credentials, or filesystem paths.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+from pathlib import Path
+from typing import Any
+
+from . import evidence as kinds
+from .result_contract import ResultContractError, invalid_result, validate_result
+
+SCHEMA_VERSION = 1
+
+PIPELINE_STAGES: tuple[str, ...] = ("doctor", "demo", "build", "reason", "cube", "verify")
+
+# Standalone / optional stages that legitimately write `<dir>/result.json`
+# under an output directory outside the default operational report pipeline.
+KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
+    "boundary_schema",
+    "counterexample",
+    "cube_install",
+    "cube_replay",
+    "data_rules",
+    "demo",
+    "doctor",
+    "expect",
+    "grain",
+    "knowledge_evolution",
+    "measure_oracle",
+    "okf",
+    "plan_compare",
+    "semantic_preflight",
+    "shacl_corpus",
+    "shacl_repair",
+    "sql_structure",
+    "tlp",
+})
+
+VERDICT_BASES: tuple[str, ...] = (
+    "PASS:authored+recomputed",
+    "PASS:authored_only",
+    "PASS:recomputed_only",
+    "PASS:vacuous_authored",
+    "PASS:generated_only",
+    "PASS:structural_only",
+    "FAIL:authored",
+    "FAIL:recomputed",
+    "FAIL:mutation",
+    "FAIL:generated",
+    "FAIL:wiring",
+    "FAIL:structural",
+    "NOT_RUN:missing_required",
+    "NOT_RUN:stale",
+    "NOT_RUN:incomplete",
+    "ERROR:runtime",
+)
+
+_SAFE_STAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_INVALID_DIR_TOKEN = "<unrecognized_stage_dir>"
+_REPORT_PROBE_IDS = frozenset({"data_revision:current", "runtime_evidence:current"})
+_REPARSE_FLAG = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _is_reparse_or_symlink(path: Path) -> tuple[bool, os.stat_result | None]:
+    try:
+        if path.is_symlink():
+            return True, None
+        st = os.lstat(path)
+    except OSError:
+        return True, None
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0):
+        return True, None
+    if getattr(st, "st_file_attributes", 0) & _REPARSE_FLAG:
+        return True, None
+    return False, st
+
+
+def _is_plain_dir(path: Path) -> bool:
+    """True only for a real, non-symlink, non-reparse directory."""
+    blocked, st = _is_reparse_or_symlink(path)
+    return not blocked and st is not None and stat.S_ISDIR(st.st_mode)
+
+
+def _is_plain_file(path: Path) -> bool:
+    """True only for a real, non-symlink, non-reparse regular file."""
+    blocked, st = _is_reparse_or_symlink(path)
+    return not blocked and st is not None and stat.S_ISREG(st.st_mode)
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _safe_checks(result_doc: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        return list(validate_result(result_doc)["checks"])
+    except ResultContractError:
+        return list(invalid_result()["checks"])
+
+
+def _scan_disk_stages(out: Path) -> list[str]:
+    """Return sorted relative stage dir names holding a plain result.json (excluding report)."""
+    if not _is_plain_dir(out):
+        return []
+    found: set[str] = set()
+    try:
+        entries = list(out.iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        name = entry.name
+        if name == "report":
+            continue
+        if not _is_plain_dir(entry):
+            continue
+        if not _is_plain_file(entry / "result.json"):
+            continue
+        found.add(name if _SAFE_STAGE_NAME.fullmatch(name) else _INVALID_DIR_TOKEN)
+    return sorted(found)
+
+
+def _unregistered_checks(results: dict[str, dict[str, Any]], counted: dict[str, str | None]) -> list[str]:
+    """Return sorted `stage/check_id` entries that no rule in evidence.RULES recognizes."""
+    missing: set[str] = set()
+    for stage, doc in results.items():
+        if counted.get(stage) is None:
+            continue
+        for check in _safe_checks(doc):
+            cid = check.get("id")
+            if not isinstance(cid, str) or cid == "result_file":
+                continue
+            if kinds.rule_of(stage, cid) is None:
+                missing.add(f"{stage}/{cid}")
+    return sorted(missing)
+
+
+def wiring_completeness(
+    out: Path,
+    results: dict[str, dict[str, Any]],
+    required: list[str],
+    counted: dict[str, str | None],
+    stale: dict[str, Any],
+) -> dict[str, Any]:
+    """B1: four-set self-audit of expected, registered, on-disk, and verdict-included stages."""
+    expected_stages = list(required)
+    registered_stages = sorted(set(PIPELINE_STAGES) | set(expected_stages))
+    observed_on_disk = _scan_disk_stages(Path(out))
+    included_in_verdict = [stage for stage in results if counted.get(stage) is not None]
+    registered_missing_stages = [stage for stage in expected_stages if stage not in results]
+    stale_required_stages = [stage for stage in expected_stages if stage in stale]
+
+    known_active = set(results) | set(expected_stages)
+    unwired_known_optional = sorted(
+        stage for stage in observed_on_disk
+        if stage not in known_active and stage in KNOWN_OPTIONAL_DISK_STAGES
+    )
+    unwired_unknown = sorted(
+        stage for stage in observed_on_disk
+        if stage not in known_active and stage not in KNOWN_OPTIONAL_DISK_STAGES
+    )
+    unclassified_check_ids = _unregistered_checks(results, counted)
+    wiring_ok = not unwired_unknown and not unclassified_check_ids
+    complete = wiring_ok and not registered_missing_stages and not stale_required_stages
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "expected_stages": expected_stages,
+        "registered_stages": registered_stages,
+        "observed_on_disk": observed_on_disk,
+        "included_in_verdict": included_in_verdict,
+        "registered_missing_stages": registered_missing_stages,
+        "stale_required_stages": stale_required_stages,
+        "unwired_known_optional": unwired_known_optional,
+        "unwired_unknown": unwired_unknown,
+        "unclassified_check_ids": unclassified_check_ids,
+        "wiring_ok": wiring_ok,
+        "complete": complete,
+    }
+
+
+def _gold_kinds_map(
+    results: dict[str, dict[str, Any]],
+    counted: dict[str, str | None],
+    summary: dict[str, Any],
+    stale: dict[str, Any],
+) -> dict[str, str]:
+    """Extract verified gold evidence kinds only from a fresh, consistent verify result."""
+    if "verify" in stale or counted.get("verify") is None or "verify" not in results:
+        return {}
+    ev_summary = summary.get("evidence")
+    if isinstance(ev_summary, dict) and ev_summary.get("observation_recorded") is not True:
+        return {}
+    verify_doc = results["verify"]
+    try:
+        validated = validate_result(verify_doc)
+    except ResultContractError:
+        return {}
+    obs = kinds.verified_observation(validated["checks"], verify_doc.get("evidence"))
+    if obs is None:
+        return {}
+    golds, _ = kinds.gold_kinds(obs["gold"])
+    return golds
+
+
+def _zero_row_id_set(summary: dict[str, Any]) -> set[str]:
+    ev = summary.get("evidence")
+    if not isinstance(ev, dict):
+        return set()
+    ids: set[str] = set()
+    for key in ("zero_row_checks", "empty_stratum_zero_row_checks"):
+        raw = ev.get(key)
+        if isinstance(raw, list):
+            ids.update(item for item in raw if isinstance(item, str))
+    return ids
+
+
+def _is_zero_row_check(cid: str, detail: dict[str, Any], zero_ids: set[str]) -> bool:
+    if cid in zero_ids:
+        return True
+    if detail.get("empty") is True or detail.get("empty_stratum") is True:
+        return True
+    bindings = detail.get("bindings")
+    empty_bindings = detail.get("empty_bindings")
+    return type(bindings) is int and type(empty_bindings) is int and bindings > 0 and empty_bindings == bindings
+
+
+def _select_pass_basis(
+    authored_non_empty: int,
+    authored_zero_row: int,
+    recomputed: int,
+    generated: int,
+) -> str:
+    if authored_non_empty > 0 and recomputed > 0:
+        return "PASS:authored+recomputed"
+    if authored_non_empty > 0:
+        return "PASS:authored_only"
+    if recomputed > 0:
+        return "PASS:recomputed_only"
+    if authored_zero_row > 0:
+        return "PASS:vacuous_authored"
+    if generated > 0:
+        return "PASS:generated_only"
+    return "PASS:structural_only"
+
+
+def _select_fail_basis(failed_kinds: set[str], wiring_ok: bool) -> str:
+    for kind, label in (
+        ("authored", "FAIL:authored"),
+        ("recomputed", "FAIL:recomputed"),
+        ("mutation", "FAIL:mutation"),
+        ("generated", "FAIL:generated"),
+    ):
+        if kind in failed_kinds:
+            return label
+    if not wiring_ok:
+        return "FAIL:wiring"
+    return "FAIL:structural"
+
+
+def verdict_basis(
+    status: str,
+    summary: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    counted: dict[str, str | None],
+    wiring: dict[str, Any],
+    stale: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """B2: closed-enum composite basis explaining what evidence produced `status`."""
+    stale_map = stale if stale is not None else {}
+    golds = _gold_kinds_map(results, counted, summary, stale_map)
+    zero_ids = _zero_row_id_set(summary)
+    authored_non_empty = 0
+    authored_zero_row = 0
+    recomputed = 0
+    generated = 0
+    structural = 0
+    mutation = 0
+    failed_kinds: set[str] = set()
+
+    for stage, doc in results.items():
+        if counted.get(stage) is None:
+            continue
+        stage_stale = stage in stale_map
+        for check in _safe_checks(doc):
+            cid = check.get("id")
+            st = check.get("status")
+            detail = _as_dict(check.get("detail"))
+            if not isinstance(cid, str):
+                continue
+            kind = kinds.check_kind(stage, cid, golds)
+            if st == "fail":
+                failed_kinds.add(kind)
+            elif st == "pass" and not stage_stale:
+                if kind == "authored":
+                    if _is_zero_row_check(cid, detail, zero_ids):
+                        authored_zero_row += 1
+                    else:
+                        authored_non_empty += 1
+                elif kind == "recomputed":
+                    recomputed += 1
+                elif kind == "generated":
+                    generated += 1
+                elif kind == "structural":
+                    structural += 1
+                elif kind == "mutation":
+                    mutation += 1
+
+    if status == "error":
+        basis = "ERROR:runtime"
+    elif status == "fail":
+        basis = _select_fail_basis(failed_kinds, bool(wiring.get("wiring_ok", True)))
+    elif status == "not_run":
+        if summary.get("missing_required"):
+            basis = "NOT_RUN:missing_required"
+        elif wiring.get("stale_required_stages"):
+            basis = "NOT_RUN:stale"
+        else:
+            basis = "NOT_RUN:incomplete"
+    else:
+        basis = _select_pass_basis(authored_non_empty, authored_zero_row, recomputed, generated)
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "basis": basis,
+        "has_independent_evidence": (authored_non_empty > 0) or (recomputed > 0),
+        "authored_non_empty_pass": authored_non_empty,
+        "authored_zero_row_pass": authored_zero_row,
+        "recomputed_pass": recomputed,
+        "generated_pass": generated,
+        "structural_pass": structural,
+        "mutation_pass": mutation,
+    }
+
+
+def _classify_passing_check(
+    stage: str,
+    cid: str,
+    kind: str,
+    detail: dict[str, Any],
+    golds: dict[str, str],
+    zero_ids: set[str],
+    needs_confirmation: list[dict[str, str]],
+    explained: list[dict[str, str]],
+) -> None:
+    if kind == "unclassified":
+        needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "unclassified_evidence_kind"})
+    if kind == "authored" and _is_zero_row_check(cid, detail, zero_ids):
+        needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "zero_row_pass"})
+    elif kind != "authored" and detail.get("empty") is True:
+        needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "empty_comparison_pass"})
+
+    if kind == "mutation":
+        effective_det = kinds.detection(detail.get("killed_by"), golds)
+        recorded_det = detail.get("detection")
+        if recorded_det != effective_det:
+            needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "v4_detection_mismatch"})
+        elif effective_det in ("generated_only", "unattributed", "none"):
+            needs_confirmation.append({"stage": stage, "check_id": cid, "reason": f"v4_{effective_det}"})
+
+    if detail.get("severity") == "warning" and type(detail.get("violations")) is int and detail["violations"] > 0:
+        explained.append({"stage": stage, "check_id": cid, "reason": "warning_shape_violations"})
+    if type(detail.get("declared_null_as_zero")) is int and detail["declared_null_as_zero"] > 0:
+        explained.append({"stage": stage, "check_id": cid, "reason": "declared_zero_if_null"})
+    if type(detail.get("dropped_cycle_edges")) is int and detail["dropped_cycle_edges"] > 0:
+        explained.append({"stage": stage, "check_id": cid, "reason": "cycle_edges_dropped_report_mode"})
+    if cid.startswith("gold_evidence:") and type(detail.get("accepted")) is int and detail["accepted"] > 0:
+        explained.append({"stage": stage, "check_id": cid, "reason": "accepted_facet_gaps"})
+
+
+def discrepancy_triage(
+    summary: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    counted: dict[str, str | None],
+    wiring: dict[str, Any],
+    report_checks: list[dict[str, Any]] | None = None,
+    stale: dict[str, Any] | None = None,
+    effective_status: str | None = None,
+) -> dict[str, Any]:
+    """B3: three-way epistemic triage and tri-state `all_checked_agree` (`True|False|None`)."""
+    stale_map = stale if stale is not None else {}
+    stale_required = set(wiring.get("stale_required_stages", ()))
+    golds = _gold_kinds_map(results, counted, summary, stale_map)
+    zero_ids = _zero_row_id_set(summary)
+    mismatches: list[dict[str, str]] = []
+    needs_confirmation: list[dict[str, str]] = []
+    explained: list[dict[str, str]] = []
+
+    for stage in wiring.get("registered_missing_stages", ()):
+        needs_confirmation.append({"stage": stage, "check_id": f"stage:{stage}", "reason": "missing_required_stage"})
+    for stage in wiring.get("stale_required_stages", ()):
+        needs_confirmation.append({"stage": stage, "check_id": f"stage:{stage}", "reason": "stale_required_stage"})
+
+    for stage, doc in results.items():
+        stage_counted = counted.get(stage)
+        if stage_counted is None:
+            continue
+        stage_stale = stage in stale_map
+        has_fail = False
+        has_error = False
+        has_not_run = False
+        for check in _safe_checks(doc):
+            cid = check.get("id")
+            st = check.get("status")
+            detail = _as_dict(check.get("detail"))
+            if not isinstance(cid, str):
+                continue
+            kind = kinds.check_kind(stage, cid, golds)
+            if st == "fail":
+                has_fail = True
+                mismatches.append({"stage": stage, "check_id": cid, "kind": kind, "status": "fail"})
+            elif st == "error":
+                has_error = True
+                needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "stage_error"})
+            elif st == "not_run":
+                has_not_run = True
+                needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "check_not_run"})
+            elif st == "pass" and not stage_stale:
+                _classify_passing_check(stage, cid, kind, detail, golds, zero_ids, needs_confirmation, explained)
+
+        if stage_counted == "fail" and not has_fail:
+            mismatches.append({"stage": stage, "check_id": f"stage:{stage}", "kind": "structural", "status": "fail"})
+        elif stage_counted == "error" and not has_error:
+            needs_confirmation.append({"stage": stage, "check_id": f"stage:{stage}", "reason": "stage_status_error"})
+        elif stage_counted == "not_run" and stage not in stale_required and not has_not_run:
+            needs_confirmation.append({"stage": stage, "check_id": f"stage:{stage}", "reason": "stage_not_run"})
+
+    for check in report_checks or ():
+        cid = check.get("id")
+        st = check.get("status")
+        if not isinstance(cid, str):
+            continue
+        if cid in ("epistemic:wiring", "assumptions:permitted") and st == "fail":
+            mismatches.append({"stage": "report", "check_id": cid, "kind": "structural", "status": "fail"})
+        elif cid in _REPORT_PROBE_IDS and st == "error":
+            needs_confirmation.append({"stage": "report", "check_id": cid, "reason": "report_probe_error"})
+
+    status_to_check = effective_status if effective_status is not None else summary.get("status")
+    if mismatches:
+        agree: bool | None = False
+    elif needs_confirmation or not wiring.get("complete") or status_to_check != "pass":
+        agree = None
+    else:
+        agree = True
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "all_checked_agree": agree,
+        "counts": {
+            "unexplained_mismatch": len(mismatches),
+            "needs_confirmation": len(needs_confirmation),
+            "explained_or_accepted": len(explained),
+        },
+        "unexplained_mismatch": mismatches,
+        "needs_confirmation": needs_confirmation,
+        "explained_or_accepted": explained,
+    }
+
+
+def audit(
+    out: Path,
+    status: str,
+    summary: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    required: list[str],
+    counted: dict[str, str | None],
+    stale: dict[str, Any],
+    report_checks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Compute the complete opt-in epistemic audit block for `report.json`."""
+    wiring = wiring_completeness(out, results, required, counted, stale)
+    effective_status = status
+    if not wiring["wiring_ok"] and status in ("pass", "not_run"):
+        effective_status = "fail"
+    checks_with_wiring = list(report_checks or ())
+    if not any(c.get("id") == "epistemic:wiring" for c in checks_with_wiring):
+        checks_with_wiring.append({
+            "id": "epistemic:wiring",
+            "status": "pass" if wiring["wiring_ok"] else "fail",
+        })
+    basis = verdict_basis(effective_status, summary, results, counted, wiring, stale)
+    triage = discrepancy_triage(
+        summary,
+        results,
+        counted,
+        wiring,
+        checks_with_wiring,
+        stale=stale,
+        effective_status=effective_status,
+    )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "wiring_completeness": wiring,
+        "verdict_basis": basis,
+        "discrepancy_triage": triage,
+    }
+
+
+def _md_safe(text: str) -> str:
+    return text.replace("\r", " ").replace("\n", " ").replace("`", "'").replace("|", "/")
+
+
+def render_md(epistemic: dict[str, Any]) -> list[str]:
+    """Render the Markdown lines for the `## Epistemic audit` report section."""
+    wiring = epistemic["wiring_completeness"]
+    basis = epistemic["verdict_basis"]
+    triage = epistemic["discrepancy_triage"]
+    counts = triage["counts"]
+    agree_val = triage["all_checked_agree"]
+    agree_text = "true" if agree_val is True else "false" if agree_val is False else "null (undetermined)"
+    lines = [
+        "## Epistemic audit",
+        "",
+        f"- Verdict basis: `{_md_safe(str(basis['basis']))}` (independent evidence: `{basis['has_independent_evidence']}`)",
+        f"- All checked agree: `{agree_text}` "
+        f"(unexplained_mismatch={counts['unexplained_mismatch']}, "
+        f"needs_confirmation={counts['needs_confirmation']}, "
+        f"explained_or_accepted={counts['explained_or_accepted']})",
+        f"- Wiring completeness: `complete={wiring['complete']}`, `wiring_ok={wiring['wiring_ok']}` "
+        f"(expected={len(wiring['expected_stages'])}, included={len(wiring['included_in_verdict'])}, "
+        f"on_disk={len(wiring['observed_on_disk'])})",
+    ]
+    if wiring["unwired_known_optional"]:
+        items = ", ".join(_md_safe(str(x)) for x in wiring["unwired_known_optional"])
+        lines.append(f"- Unwired known optional stages on disk: {items}")
+    if wiring["unwired_unknown"]:
+        items = ", ".join(_md_safe(str(x)) for x in wiring["unwired_unknown"])
+        lines.append(f"- Unwired unknown stages on disk: {items}")
+    if wiring["unclassified_check_ids"]:
+        items = ", ".join(_md_safe(str(x)) for x in wiring["unclassified_check_ids"])
+        lines.append(f"- Unclassified check IDs: {items}")
+    return lines

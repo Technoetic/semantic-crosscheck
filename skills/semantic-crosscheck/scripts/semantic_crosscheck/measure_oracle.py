@@ -15,7 +15,7 @@ import re
 import stat
 import sys
 
-from . import config, cube_run, db, ident
+from . import config, cube_run, db, ident, population_scope
 from .cube_client import CubeRowLimitError
 from .exact_numeric import NumericLimit, exact_sum
 from .result import EXIT_CONFIG, Result, StageError, discard_own_verdict, inputs_fingerprint
@@ -732,8 +732,12 @@ def run(cfg, args, out: Path) -> Result:
         # Runtime-only: Result.to_dict/asdict serializes dataclass fields, not
         # this callback. CLI rechecks before and after atomic publication.
         res._diagnostic_validate = validate_for_publication
+        pop_scope = population_scope.measure_oracle_population_scope(spec, answer)
         detail.update(max_rows=spec['max_rows'], cube_rows=len(cube_rows),
-                      reason='match' if equal else 'value_mismatch')
+                      reason='match' if equal else 'value_mismatch',
+                      population_scope=pop_scope)
+        if 'time_window_asymmetry' in pop_scope['population_caveats']:
+            res.not_proven.append('Raw time_window and Cube timeDimensions are asymmetric; populations may not match.')
         if not answer['source_rows']:
             res.not_proven.append('The visible source was empty; this comparison exercised no source values.')
         elif not answer['qualifying_rows']:

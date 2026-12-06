@@ -556,6 +556,14 @@ def _split_follows(obs: dict, verify_checks: list, recorded) -> bool:
                     for x in generated))
 
 
+def verified_observation(verify_checks: list, recorded) -> dict | None:
+    """Validated verify observation consistent with its own V4 mutant checks, or None."""
+    obs = observation(recorded)
+    if obs is None or not _split_follows(obs, verify_checks, recorded):
+        return None
+    return obs
+
+
 def summarise(included: dict, excluded: list, verify_checks: list, recorded) -> dict:
     """The `evidence` key of report.json.
 
@@ -565,9 +573,7 @@ def summarise(included: dict, excluded: list, verify_checks: list, recorded) -> 
     evidence object of an included verify, so they can only lower v1/v2). What verify recorded about mutants, facets,
     zero rows and gold text is repeated only when verify is included and its evidence is readable; otherwise the
     mutation split holds only not_judged (every V4 mutant check) and facets is None, with the reason why."""
-    obs = observation(recorded)
-    if obs is not None and not _split_follows(obs, verify_checks, recorded):
-        obs = None
+    obs = verified_observation(verify_checks, recorded)
     seen = obs if "verify" in included else None
     golds, overridden = gold_kinds(seen["gold"]) if seen else ({}, 0)
     tally = {k: {"counts": dict.fromkeys(_STATUSES, 0), "ids": {}} for k in KINDS}

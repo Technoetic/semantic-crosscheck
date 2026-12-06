@@ -40,7 +40,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import config, contract_evidence, cube_run, evidence as kinds, metric_evidence, provenance, runtime_provenance
+from . import config, contract_evidence, cube_run, epistemic_audit, evidence as kinds, metric_evidence, provenance, runtime_provenance
 from .result import EXIT_CONFIG, STATUSES, Result, StageError, inputs_fingerprint, load_result
 from .result_contract import ResultContractError, invalid_result, validate_result
 
@@ -614,6 +614,9 @@ def render_md(summary: dict) -> str:
             f"- Disallowed assumptions: {', '.join(policy['disallowed']) or 'none'}",
         ]
 
+    if "epistemic_audit" in summary:
+        lines += [""] + epistemic_audit.render_md(summary["epistemic_audit"])
+
     lines += ["", "## Not proven", ""]
     gaps = [f"{stage}: {n}" for stage, s in summary["stages"].items() for n in s["not_proven"]]
     gaps += [f"report: {n}" for n in summary["not_proven"]]
@@ -643,6 +646,7 @@ def render_md(summary: dict) -> str:
 def run(cfg, args, out: Path) -> Result:
     out = Path(out)
     permitted_assumptions = parse_permitted_assumptions(getattr(args, "permitted_assumptions", None))
+    run_epistemic_audit = bool(getattr(args, "epistemic_audit", False))
     if cfg is not None and cfg.semantic_preflight is not None:
         contract_evidence.preflight(cfg, out)
     res = Result("report")
@@ -734,6 +738,41 @@ def run(cfg, args, out: Path) -> Result:
             ):
                 action = (f"resolve disallowed assumptions ({', '.join(disallowed)}) or explicitly allow them with "
                           "--permitted-assumptions, then rerun report")
+                res.next_safe_action = action
+                summary["next_safe_action"] = action
+        if run_epistemic_audit:
+            report_check_views = [{"id": c.id, "status": c.status} for c in res.checks]
+            ep = epistemic_audit.audit(
+                out,
+                res.status,
+                summary,
+                results,
+                required,
+                counted,
+                stale,
+                report_check_views,
+            )
+            wiring = ep["wiring_completeness"]
+            res.add(
+                "epistemic:wiring",
+                "pass" if wiring["wiring_ok"] else "fail",
+                "",
+                complete=wiring["complete"],
+                expected=len(wiring["expected_stages"]),
+                included=len(wiring["included_in_verdict"]),
+                on_disk=len(wiring["observed_on_disk"]),
+                unwired_unknown=wiring["unwired_unknown"],
+                unclassified_check_ids=wiring["unclassified_check_ids"],
+            )
+            summary["epistemic_audit"] = ep
+            summary["status"] = res.status
+            if not wiring["wiring_ok"] and not any(
+                c.status != "pass" for c in res.checks if c.id != "epistemic:wiring"
+            ):
+                action = (
+                    "inspect unwired unknown stage artifacts or unclassified check IDs reported under "
+                    "epistemic_audit.wiring_completeness, then rerun report"
+                )
                 res.next_safe_action = action
                 summary["next_safe_action"] = action
         return summary

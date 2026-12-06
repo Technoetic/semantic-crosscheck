@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.44.0] - 2026-12-06
+
+- Add opt-in `sxc.py report --epistemic-audit` (`epistemic_audit.py`) emitting `epistemic_audit` in `report.json`, `## Epistemic audit` in `report.md`, and `epistemic:wiring` in `report/result.json` while keeping default `report` outputs byte-identical to `compat_v0_21_1`:
+  - Four-set wiring completeness (`expected_stages`, `registered_stages`, non-symlink/non-reparse `observed_on_disk`, `included_in_verdict`), disclosing known standalone diagnostics (`unwired_known_optional`) and failing closed (`epistemic:wiring` `fail`, exit 1) on unknown unwired stage directories (`unwired_unknown`, sanitized) or unregistered check IDs (`unclassified_check_ids`).
+  - Closed-enum composite verdict basis (`VERDICT_BASES`: `PASS:authored+recomputed`, `PASS:vacuous_authored`, `PASS:generated_only`, `PASS:structural_only`, `FAIL:*`, `NOT_RUN:*`, `ERROR:runtime`) with explicit `has_independent_evidence`.
+  - Three-way discrepancy triage (`unexplained_mismatch`, `needs_confirmation`, `explained_or_accepted`) with tri-state `all_checked_agree` (`true` / `false` / `null`) so partial failures, missing/stale stages, or unconfirmed passes become `null` (undetermined) rather than false agreement.
+- Add pure-stdlib, generator-free `population_scope.py` attaching count-and-enum `source_disagreement` to `grain:c<case>:contract` and `population_scope` to `grain:c<case>:evidence` (preserving `statement_budget = 5`) and `measure_oracle` (preserving generator independence).
+- Rebuild the deterministic Antigravity CLI plugin package (`antigravity/`) for `v0.44.0` and add `epistemic_audit.py` and `population_scope.py` to CI `ty` static type checks.
+- See the [epistemic audit guide](docs/epistemic-audit.md) and [release notes, references and verification evidence](docs/releases/v0.44.0.md).
+
 ## [0.43.0] - 2026-12-05
 
 - Add opt-in caller-enforced CLI override flags to `sxc.py verify` (`--require-gold-observation` and `--check-deployed`), failing closed with exit 2 when `--check-deployed` is requested without `[verify.gold_lineage]`, recording active overrides under `evidence.caller_overrides`, and adding dedicated operator guidance when `gold_lineage:deployed_relations` is `not_run`.
@@ -1322,6 +1332,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.44.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.44.0
 [0.43.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.43.0
 [0.42.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.42.0
 [0.41.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.41.0

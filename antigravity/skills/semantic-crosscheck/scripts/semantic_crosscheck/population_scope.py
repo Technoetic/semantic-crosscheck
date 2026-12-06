@@ -15,6 +15,10 @@ from typing import Any
 SCHEMA_VERSION = 1
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _nonneg_int(value: Any) -> int:
     return value if type(value) is int and value >= 0 else 0
 
@@ -36,9 +40,9 @@ def contract_disagreement(mismatched: list[str], *, fields_checked: int) -> dict
 
 def grain_population_scope(actual: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     """Population comparability metadata for `grain:c<case>:evidence` without extra SQL."""
-    filters = actual.get("filters") if isinstance(actual.get("filters"), dict) else {}
-    exact = filters.get("exact") if isinstance(filters.get("exact"), dict) else {}
-    normalized = filters.get("normalized") if isinstance(filters.get("normalized"), dict) else {}
+    filters = _as_dict(actual.get("filters"))
+    exact = _as_dict(filters.get("exact"))
+    normalized = _as_dict(filters.get("normalized"))
     source_filter_count = len(exact) + len(normalized)
     source_filtered = source_filter_count > 0
 
@@ -127,7 +131,7 @@ def measure_oracle_population_scope(spec: dict[str, Any], answer: dict[str, Any]
     raw_has_related_exists = "related_exists" in spec
     raw_has_latest_by = "latest_by" in spec
 
-    cube_query = spec.get("cube_query") if isinstance(spec.get("cube_query"), dict) else {}
+    cube_query = _as_dict(spec.get("cube_query"))
     cube_filters = cube_query.get("filters")
     cube_filter_count = len(cube_filters) if isinstance(cube_filters, list) else 0
     cube_has_time_dimension = bool(cube_query.get("timeDimensions"))

@@ -110,6 +110,10 @@ def _is_plain_file(path: Path) -> bool:
     return not blocked and st is not None and stat.S_ISREG(st.st_mode)
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _safe_checks(result_doc: dict[str, Any]) -> list[dict[str, Any]]:
     try:
         return list(validate_result(result_doc)["checks"])
@@ -303,7 +307,7 @@ def verdict_basis(
         for check in _safe_checks(doc):
             cid = check.get("id")
             st = check.get("status")
-            detail = check.get("detail") if isinstance(check.get("detail"), dict) else {}
+            detail = _as_dict(check.get("detail"))
             if not isinstance(cid, str):
                 continue
             kind = kinds.check_kind(stage, cid, golds)
@@ -421,7 +425,7 @@ def discrepancy_triage(
         for check in _safe_checks(doc):
             cid = check.get("id")
             st = check.get("status")
-            detail = check.get("detail") if isinstance(check.get("detail"), dict) else {}
+            detail = _as_dict(check.get("detail"))
             if not isinstance(cid, str):
                 continue
             kind = kinds.check_kind(stage, cid, golds)

@@ -368,6 +368,7 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/mutation_fixtures.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/naming.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/population_scope.py \
+          skills/semantic-crosscheck/scripts/semantic_crosscheck/disagreement.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/procutil.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/provenance.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/provenance_fixtures.py \

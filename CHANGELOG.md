@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.45.0] - 2026-12-07
+
+- Add pure-stdlib, generator-free `disagreement.py` for a diagnostic to say *why* two layers disagree:
+  - Six layer statuses (`LAYER_STATUSES`) including `not_applicable` for a layer that cannot address the check; `layer_employment()`, `absence_is_proven()` (true only when every applicable layer answered `miss` and none failed to look, `None` when undecidable) and `not_applicable_caveats()` with closed labels.
+  - `three_cornered_hat()` isolates a source by its residual against the mean of the others, and only when the others agree among themselves (`unambiguous` / `mutual` / `unresolved`); `error_separation()` labels a two-source disagreement `mutual` alone and `unambiguous` when a third source agrees with exactly one side. Values are consumed; only counts and closed labels are returned.
+- Copy the module into the Antigravity CLI package and add it to the CI `ty` static type check, alongside `population_scope.py`.
+- No stage reads the new records: verdicts, stage outputs and default report bytes are unchanged. See the [disagreement triage guide](docs/disagreement-triage.md) and [release notes](docs/releases/v0.45.0.md).
+
 ## [0.44.0] - 2026-12-06
 
 - Add opt-in `sxc.py report --epistemic-audit` (`epistemic_audit.py`) emitting `epistemic_audit` in `report.json`, `## Epistemic audit` in `report.md`, and `epistemic:wiring` in `report/result.json` while keeping default `report` outputs byte-identical to `compat_v0_21_1`:
@@ -1332,6 +1340,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.45.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.45.0
 [0.44.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.44.0
 [0.43.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.43.0
 [0.42.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.42.0

@@ -166,7 +166,7 @@ def three_cornered_hat(
             "error_kind": "unresolved",
             "reason": "too_few_sources",
         }
-    numbers = {name: _value(values[name]) for name in names}
+    numbers: dict[str, float] = {name: value for name in names if (value := _value(values[name])) is not None}
     # A source is isolated only if every OTHER source is consistent with the
     # reading taken without it; one biased source then cannot make its
     # neighbours look wrong.

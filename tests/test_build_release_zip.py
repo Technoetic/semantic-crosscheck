@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -22,10 +23,21 @@ ROOT = pgfixture.ROOT
 SCRIPT = ROOT / "tools" / "build_release_zip.py"
 
 
+def git_show(repo: Path, ref: str, path: str) -> str:
+    """Bytes of `path` as committed at `ref` (the live suite may run on a dirty tree)."""
+    return subprocess.run(
+        ["git", "show", f"{ref}:{path}"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout
+
+
+
 def _ensure_repo(tmp_dir: Path) -> tuple[Path, str, bool]:
     """Use the live repository when .git exists; otherwise build a tiny synthetic repo."""
     if (ROOT / ".git").exists():
-        return ROOT, f"semantic-crosscheck-{VERSION}/", True
+        version = git_show(ROOT, "HEAD", "skills/semantic-crosscheck/scripts/semantic_crosscheck/__init__.py")
+        match = re.search(r'^VERSION = "([^"]+)"', version, re.M)
+        assert match is not None
+        return ROOT, f"semantic-crosscheck-{match.group(1)}/", True
     repo = tmp_dir / "synthetic_repo"
     repo.mkdir()
     pkg = repo / "skills" / "semantic-crosscheck" / "scripts" / "semantic_crosscheck"

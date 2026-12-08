@@ -116,7 +116,66 @@ class ThreeCorneredHatTest(unittest.TestCase):
         self.assertEqual(disagreement.error_separation(None, 2.0, 3.0)["reason"], "missing_value")
 
 
-class LayerAccountingIntegrationTest(unittest.TestCase):
+class WeightedThreeCorneredHatTest(unittest.TestCase):
+    def test_a_source_with_a_large_error_is_not_condemned(self):
+        reading = disagreement.three_cornered_hat_weighted(
+            {"a": 10.0, "b": 10.0, "c": 13.0},
+            {"a": 0.1, "b": 0.1, "c": 1.2},
+        )
+        self.assertEqual(reading["error_kind"], "unresolved")
+        self.assertEqual(reading["isolated_sources"], 0)
+        self.assertEqual(reading["reason"], "ok")
+
+    def test_the_same_gap_with_a_small_error_is_separated(self):
+        reading = disagreement.three_cornered_hat_weighted(
+            {"a": 10.0, "b": 10.0, "c": 13.0},
+            {"a": 0.1, "b": 0.1, "c": 0.1},
+        )
+        self.assertEqual(reading["error_kind"], "unambiguous")
+        self.assertEqual(reading["isolated_sources"], 1)
+        self.assertGreater(reading["max_z_excluded"], 3.0)
+
+    def test_weighted_reading_does_not_change_the_unweighted_conclusion(self):
+        values = {"a": 20.0, "b": 10.03, "c": 9.97}
+        plain = disagreement.three_cornered_hat(values)
+        weighted = disagreement.three_cornered_hat_weighted(values, {"a": 0.1, "b": 0.1, "c": 0.1})
+        self.assertEqual(plain["error_kind"], weighted["error_kind"])
+
+    def test_relative_scale_is_a_fraction_of_each_value(self):
+        values = {"a": 30.0, "b": 10.0, "c": 10.0}
+        uncertainties = {"a": 0.01, "b": 1.0, "c": 1.0}
+        relative = disagreement.three_cornered_hat_weighted(values, uncertainties, scale="relative")
+        self.assertEqual(relative["uncertainty_scale"], "relative")
+        self.assertEqual(relative["error_kind"], "unresolved")
+        absolute = disagreement.three_cornered_hat_weighted(values, uncertainties)
+        self.assertEqual(absolute["error_kind"], "unambiguous")
+
+    def test_a_missing_or_nonpositive_error_makes_the_reading_undetermined(self):
+        for uncertainties in ({"a": 0.1, "b": 0.1}, {"a": 0.1, "b": 0.0, "c": 0.1},
+                              {"a": 0.1, "b": -0.1, "c": 0.1}, {"a": 0.1, "b": "x", "c": 0.1}):
+            reading = disagreement.three_cornered_hat_weighted({"a": 1.0, "b": 1.0, "c": 1.0},
+                                                               uncertainties)
+            self.assertEqual(reading["error_kind"], "undetermined")
+            self.assertEqual(reading["reason"], "uncertainty_missing_or_invalid")
+        self.assertEqual(
+            disagreement.three_cornered_hat_weighted({"a": 1.0, "b": 1.0, "c": 1.0},
+                                                     {"a": 1, "b": 1, "c": 1}, scale="bogus")["reason"],
+            "uncertainty_missing_or_invalid",
+        )
+
+    def test_too_few_sources_and_values_are_never_echoed(self):
+        reading = disagreement.three_cornered_hat_weighted({"a": 1.0, "b": 2.0},
+                                                           {"a": 0.1, "b": 0.1})
+        self.assertEqual(reading["reason"], "too_few_sources")
+        reading = disagreement.three_cornered_hat_weighted(
+            {"secret_firm": 123.456, "b": 1.0, "c": 1.0}, {"secret_firm": 0.01, "b": 0.01, "c": 0.01}
+        )
+        payload = json.dumps(reading)
+        self.assertNotIn("secret_firm", payload)
+        self.assertNotIn("123.456", payload)
+
+
+
     def test_employment_record_reports_counts_only(self):
         spec = {"layers": {"layer_one": "hit", "layer_two": "not_applicable", "layer_three": "error"}}
         employment = disagreement.layer_employment(spec)

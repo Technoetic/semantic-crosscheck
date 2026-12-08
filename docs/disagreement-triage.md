@@ -68,13 +68,42 @@ Values are consumed, never returned. A record carries `sources`,
 `residuals_compared`, `isolated_sources`, `error_kind` and `reason` — never a
 label, amount, key or SQL text.
 
-## 3. What this does not prove
+## 3. Uncertainty-weighted reading: is the gap larger than the errors
+
+`three_cornered_hat` compares sources with one relative tolerance for all of
+them, so a source with a large error is condemned for a gap its own error
+already explains. `three_cornered_hat_weighted` reads each source's declared
+uncertainty and judges the gap in sigma:
+
+```python
+disagreement.three_cornered_hat_weighted(
+    {"a": 10.0, "b": 10.0, "c": 13.0}, {"a": 0.1, "b": 0.1, "c": 1.2}
+)["error_kind"]                                                                   # 'unresolved'
+disagreement.three_cornered_hat_weighted(
+    {"a": 10.0, "b": 10.0, "c": 13.0}, {"a": 0.1, "b": 0.1, "c": 0.1}
+)["error_kind"]                                                                   # 'unambiguous'
+```
+
+The reference for each source is the inverse-variance mean of the others, and
+the residual is divided by `sqrt(sigma_i^2 + sigma_ref^2)`, so `rel_tol` is
+**in sigma** (default `3.0`), not a fraction. The caller declares the scale
+(`scale="absolute"` in the value's unit, or `"relative"` as a fraction of the
+source's own value); it is never guessed from the numbers. A missing,
+non-positive, non-finite or non-numeric uncertainty makes the whole reading
+`undetermined` (`reason: "uncertainty_missing_or_invalid"`) rather than
+silently dropping that source.
+
+## 4. What this does not prove
 
 - `unambiguous` says which source stands apart from the others; it does not
   say that source is wrong. Three sources can agree and all be wrong the same
   way (a shared upstream).
 - The relative tolerance is a caller choice (`rel_tol`, default 1 %). It is not
   calibrated against a reference instrument.
+- The weighted reading's sigma is the caller's claim about each source, not a
+  measured error. Two sources that agree but both carry an underestimated
+  sigma still read as disagreeing (`unambiguous`), which is why an isolated
+  source is a question to investigate, not a verdict.
 - A `not_applicable` layer is a claim the caller makes about the layer, not
   something this module can verify.
 - No stage reads these records to change a verdict; they are metadata for a

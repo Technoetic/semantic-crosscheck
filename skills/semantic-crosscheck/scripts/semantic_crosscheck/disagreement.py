@@ -201,6 +201,138 @@ def three_cornered_hat(
     }
 
 
+UNCERTAINTY_SCALES = ("absolute", "relative")
+
+_DEFAULT_RELATIVE_SCALE = 0.01
+
+
+def _uncertainties(
+    values: dict[str, Any], uncertainties: dict[str, Any] | None, scale: str
+) -> dict[str, float] | None:
+    """Per-source sigma, or `None` when the declared uncertainties cannot be used.
+
+    `scale="absolute"` takes each uncertainty as a standard deviation in the
+    same unit as the value; `scale="relative"` takes it as a fraction of the
+    source's own value. Callers declare the scale; it is never guessed from
+    the numbers, and a missing, non-positive or non-finite entry makes the
+    whole reading undecidable rather than silently dropping a source.
+    """
+    if scale not in UNCERTAINTY_SCALES:
+        return None
+    declared = uncertainties if isinstance(uncertainties, dict) else {}
+    sigmas: dict[str, float] = {}
+    for name in values:
+        sigma = _value(declared.get(name))
+        if sigma is None or sigma <= 0.0:
+            return None
+        if scale == "relative":
+            sigma = sigma * abs(_value(values[name]) or 0.0)
+            if sigma <= 0.0:
+                return None
+        sigmas[name] = sigma
+    return sigmas
+
+
+def _weighted_z(
+    numbers: dict[str, float], sigmas: dict[str, float], name: str, peers: list[str]
+) -> float:
+    """z-score of `name` against the inverse-variance mean of `peers`."""
+
+    weights = {other: 1.0 / (sigmas[other] ** 2) for other in peers}
+    total = sum(weights.values())
+    reference = sum(numbers[other] * weights[other] for other in peers) / total
+    spread = (sigmas[name] ** 2 + 1.0 / total) ** 0.5
+    return abs(numbers[name] - reference) / spread if spread > 0.0 else 0.0
+
+
+def three_cornered_hat_weighted(
+    values: dict[str, Any],
+    uncertainties: dict[str, Any],
+    *,
+    scale: str = "absolute",
+    rel_tol: float = 3.0,
+    min_sources: int = 3,
+) -> dict[str, Any]:
+    """Three-cornered hat that reads each source's own uncertainty.
+
+    The 2021 Survey of Surveys (arXiv 2110.09316, already cited) normalises
+    the measurements by the three-cornered-hat method *before* comparing them;
+    `three_cornered_hat()` keeps only the comparison step. Survey of Surveys
+    Data Release 3 (arXiv 2611.07936) does the other half: a reference scale
+    is built from the sources that overlap most and each source's correction
+    is modelled with its uncertainty, so a source with a large error is not
+    condemned for a residual that its own error already explains.
+
+    Here the reference for each source is the inverse-variance mean of the
+    others, and the residual is divided by sqrt(sigma_i^2 + sigma_ref^2), a
+    z-score. `rel_tol` is therefore in sigma (default 3.0), not a fraction.
+    A source is separated only when its own z-score exceeds `rel_tol` while
+    every other source stays within it.
+
+    Returns counts, the closed label and the normalized residuals, never the
+    values or the sigmas themselves.
+    """
+
+    usable = {name: value for name, value in values.items() if _value(value) is not None}
+    sigmas = _uncertainties(usable, uncertainties, scale)
+    if sigmas is None:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "sources": len(usable),
+            "residuals_compared": 0,
+            "isolated_sources": 0,
+            "error_kind": "undetermined",
+            "reason": "uncertainty_missing_or_invalid",
+            "uncertainty_scale": scale if scale in UNCERTAINTY_SCALES else "unknown",
+            "max_z_excluded": None,
+        }
+    names = list(usable)
+    if len(names) < max(2, min_sources):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "sources": len(names),
+            "residuals_compared": 0,
+            "isolated_sources": 0,
+            "error_kind": "unresolved",
+            "reason": "too_few_sources",
+            "uncertainty_scale": scale,
+            "max_z_excluded": None,
+        }
+    numbers = {name: _value(usable[name]) or 0.0 for name in names}
+    isolated = 0
+    excluded: float | None = None
+    compared = 0
+    for name in names:
+        peers = [other for other in names if other != name]
+        rest_consistent = True
+        for other in peers:
+            peers_of_other = [key for key in peers if key != other]
+            if _weighted_z(numbers, sigmas, other, peers_of_other) > rel_tol:
+                rest_consistent = False
+                break
+        own = _weighted_z(numbers, sigmas, name, peers)
+        compared += 1
+        if own > rel_tol and rest_consistent:
+            isolated += 1
+            excluded = own if excluded is None else max(excluded, own)
+    if isolated == 1 and len(names) == 3:
+        kind = "unambiguous"
+    elif isolated > 0:
+        kind = "mutual"
+    else:
+        kind = "unresolved"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "sources": len(names),
+        "residuals_compared": compared,
+        "isolated_sources": isolated,
+        "error_kind": kind,
+        "reason": "ok",
+        "uncertainty_scale": scale,
+        "max_z_excluded": None if excluded is None else round(excluded, 6),
+    }
+
+
 def error_separation(a: Any, b: Any, third: Any = None, *, rel_tol: float = 0.01) -> dict[str, Any]:
     """Label a two-source disagreement, using a third source only when given.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.46.0] - 2026-12-08
+
+- Add `three_cornered_hat_weighted()` to `disagreement.py`: the same one-against-the-rest reading, but each source's declared uncertainty is read instead of one shared relative tolerance.
+  - The reference for each source is the inverse-variance mean of the others; the residual is divided by `sqrt(sigma_i^2 + sigma_ref^2)`, so `rel_tol` is in sigma (default `3.0`). The caller declares the scale (`absolute` in the value's unit, or `relative` as a fraction of the source's own value); it is never guessed.
+  - A source with a large error is no longer condemned for a gap its own error explains, and the same gap with a small error is: `{"a": 10, "b": 10, "c": 13}` is `unresolved` with `c` at sigma 1.2 and `unambiguous` with `c` at sigma 0.1.
+  - A missing, non-positive, non-finite or non-numeric uncertainty makes the reading `undetermined` (`reason: uncertainty_missing_or_invalid`) instead of dropping that source. The record adds `uncertainty_scale` and `max_z_excluded` (the largest z-score excluded, rounded) and still carries no values or sigmas.
+- Differentiation from the already-cited paper: v0.45.0 borrowed the comparison step of the three-cornered hat (Survey of Surveys, arXiv 2110.09316). This release takes the other half from Survey of Surveys Data Release 3 (arXiv 2611.07936), which builds a reference scale from the best-overlapping sources and models each source-to-reference correction *with its uncertainty*. Only the method is reused; no code, data or results are copied.
+- No stage reads the new record: verdicts, stage outputs and default report bytes are unchanged. See the [disagreement triage guide](docs/disagreement-triage.md) and [release notes](docs/releases/v0.46.0.md).
+
+
 ## [0.45.0] - 2026-12-07
 
 - Add pure-stdlib, generator-free `disagreement.py` for a diagnostic to say *why* two layers disagree:
@@ -1340,6 +1350,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.46.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.46.0
 [0.45.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.45.0
 [0.44.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.44.0
 [0.43.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.43.0

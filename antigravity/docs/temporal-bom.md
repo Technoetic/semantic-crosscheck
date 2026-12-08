@@ -24,7 +24,7 @@ In `expect/result.json`, the four `expect:active_lines` cases cover the scalar c
 
 ## Regression controls
 
-The PostgreSQL/Cube [integration test](https://github.com/Technoetic/semantic-crosscheck/blob/v0.45.0/tests/test_expect_pg.py) also runs scoped V2 on all four days. It exercises two independent mistakes with the authored expectations held fixed.
+The PostgreSQL/Cube [integration test](https://github.com/Technoetic/semantic-crosscheck/blob/v0.46.0/tests/test_expect_pg.py) also runs scoped V2 on all four days. It exercises two independent mistakes with the authored expectations held fixed.
 
 - Including the final day of each interval gives scalar counts **1, 2, 2, 1**. SQL and Cube agree, but the authored cases for January 3 and 4 fail with `common_mode`.
 - Counting distinct components in SQL and merging overlapping periods for each component in Cube gives **1, 1, 1, 0**. SQL and Cube again agree. The authored overlap case detects the loss of one occurrence.

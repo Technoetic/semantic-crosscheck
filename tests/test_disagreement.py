@@ -176,6 +176,76 @@ class WeightedThreeCorneredHatTest(unittest.TestCase):
 
 
 
+    def test_triage_keeps_explained_items_beside_the_rest(self):
+        triage = disagreement.disagreement_triage(
+            {
+                "items": ["unexplained", "unexplained", "needs_confirmation"],
+                "checks": [{"status": "explains"}],
+            }
+        )
+        self.assertEqual(triage["items"], 3)
+        self.assertEqual(triage["unexplained"], 1)
+        self.assertEqual(triage["explained_or_accepted"], 1)
+        self.assertEqual(triage["needs_confirmation"], 1)
+        self.assertEqual(triage["item_counts"]["unexplained"], 2)
+        self.assertEqual(triage["explanations"], "complete")
+        self.assertIn("items_need_confirmation", triage["caveats"])
+
+    def test_a_check_that_did_not_run_is_not_agreement(self):
+        triage = disagreement.disagreement_triage(
+            {"items": ["unexplained"], "checks": [{"status": "skipped"}, {"status": "failed"}]}
+        )
+        self.assertEqual(triage["explanations"], "partial")
+        self.assertIsNone(triage["all_checks_agree"])
+        self.assertEqual(triage["unexplained"], 1)
+        self.assertEqual(triage["checks"]["answered"], 0)
+        self.assertIn("unexplained_while_a_check_did_not_run", triage["caveats"])
+
+    def test_readings_are_classified_without_new_numbers(self):
+        values = {"a": 20.0, "b": 10.03, "c": 9.97}
+        triage = disagreement.disagreement_triage(
+            {
+                "items": [
+                    {"answer": disagreement.three_cornered_hat(values)},
+                    {"answer": disagreement.three_cornered_hat({"a": 1.0, "b": 2.0}, min_sources=3)},
+                    {"answer": disagreement.three_cornered_hat_weighted({"a": 1.0, "b": 1.0, "c": 1.0},
+                                                                       {"a": 1.0, "b": 1.0})},
+                ],
+                "checks": [],
+            }
+        )
+        self.assertEqual(triage["item_counts"]["unexplained"], 1)
+        self.assertEqual(triage["item_counts"]["needs_confirmation"], 2)
+        self.assertEqual(triage["explanations"], "no_check")
+        self.assertIsNone(triage["all_checks_agree"])
+        self.assertIn("no_explanation_check", triage["caveats"])
+
+    def test_explanation_without_an_item_and_unreadable_items_are_disclosed(self):
+        triage = disagreement.disagreement_triage(
+            {"items": [42, {"answer": {"error_kind": "bogus"}}], "checks": [{"status": "explains"}]}
+        )
+        self.assertEqual(triage["unexplained"], 0)
+        self.assertEqual(triage["explained_or_accepted"], 1)
+        self.assertIn("item_class_unreadable", triage["caveats"])
+        self.assertIn("check_explained_without_item", triage["caveats"])
+
+    def test_a_check_that_found_nothing_is_complete_agreement(self):
+        triage = disagreement.disagreement_triage(
+            {"items": ["unexplained"], "checks": [{"status": "explains"}, {"status": "no_item"}]}
+        )
+        self.assertEqual(triage["explanations"], "complete")
+        self.assertTrue(triage["all_checks_agree"])
+        self.assertEqual(triage["checks"]["answered"], 2)
+
+    def test_triage_counts_checks_and_never_echoes_them(self):
+        triage = disagreement.disagreement_triage(
+            {"items": ["unexplained"], "checks": [{"name": "secret_rule", "status": "explains"}]}
+        )
+        payload = json.dumps(triage)
+        self.assertNotIn("secret_rule", payload)
+        self.assertEqual(disagreement.ITEM_CLASSES,
+                         ("unexplained", "needs_confirmation", "explained_or_accepted"))
+
     def test_employment_record_reports_counts_only(self):
         spec = {"layers": {"layer_one": "hit", "layer_two": "not_applicable", "layer_three": "error"}}
         employment = disagreement.layer_employment(spec)

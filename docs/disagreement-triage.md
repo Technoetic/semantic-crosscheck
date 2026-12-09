@@ -1,4 +1,4 @@
-# Not-applicable layers and three-way disagreement separation (v0.45.0)
+# Not-applicable layers and three-way disagreement separation (v0.45.0, v0.47.0)
 
 Two rules that say *why* two layers disagree, not just *that* they do. Both
 live in `semantic_crosscheck/disagreement.py`, a pure-stdlib module that
@@ -93,7 +93,47 @@ non-positive, non-finite or non-numeric uncertainty makes the whole reading
 `undetermined` (`reason: "uncertainty_missing_or_invalid"`) rather than
 silently dropping that source.
 
-## 4. What this does not prove
+## 4. A list of disagreements: what survived an explanation (v0.47.0)
+
+`disagreement_triage` classifies a list of disagreements the caller already
+found and reports the explanation checks beside them. It takes the split from
+AstroQ's `/object/anomalies`, which answers with `items`,
+`needs_confirmation` and a `checked` trace of what each explanation looked at,
+and the `explanations` reading from `/known`, where a failed upstream makes
+the answer `null` (undetermined), never `false` (agreement).
+
+| Item class | Means |
+|---|---|
+| `unexplained` | An `unambiguous` reading survived every explanation check. |
+| `needs_confirmation` | The method could not settle it (`mutual`, `unresolved`, `undetermined`, or a class this module cannot read). |
+| `explained_or_accepted` | A check ran (`explains`) and accounted for it. The item stays listed. |
+
+Each check declares, by `status`, whether it ran: `explains` (alias
+`accepts`), `no_item`, `skipped` or `failed`. Only `explains` moves an item;
+`skipped` and `failed` prove nothing.
+
+```python
+triage = disagreement.disagreement_triage(
+    {"items": ["unexplained", "unexplained"],
+     "checks": [{"status": "explains"}, {"status": "skipped"}]}
+)
+triage["unexplained"]        # 1 — one item explained, one left
+triage["explanations"]       # 'partial' — a check did not run
+triage["all_checks_agree"]   # None — undetermined, not agreement
+```
+
+With every check answered, `all_checks_agree` is a boolean:
+`complete` plus no surviving `unexplained` item reads `True`, one surviving
+item reads `False`. With no declared check the reading is `no_check` and
+`all_checks_agree` is `None`.
+
+The upstream example that motivated the split: a light-curve ambiguity is
+reported alongside the survey reach, blend and saturation checks that were
+computed for it — including the cases where the check could not be performed
+("fewer than 2 periods", "no DR4 + DR3 pair"). "Checked and suppressed" and
+"not checked" are different answers, and the caller is told which is which.
+
+## 5. What this does not prove
 
 - `unambiguous` says which source stands apart from the others; it does not
   say that source is wrong. Three sources can agree and all be wrong the same
@@ -106,6 +146,9 @@ silently dropping that source.
   source is a question to investigate, not a verdict.
 - A `not_applicable` layer is a claim the caller makes about the layer, not
   something this module can verify.
+- `disagreement_triage` classifies items the caller supplies and trusts the
+  caller's check statuses. It does not run a check, so an `explains` that the
+  caller declared without running is indistinguishable from one that ran.
 - No stage reads these records to change a verdict; they are metadata for a
   reader, like the existing `population_scope` and `source_disagreement`
   records.

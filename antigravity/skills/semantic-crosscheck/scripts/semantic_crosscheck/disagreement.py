@@ -1,4 +1,4 @@
-"""Not-applicable layer status and three-way error separation (v0.45.0).
+"""Not-applicable layer status and three-way error separation (v0.45.0; v0.47.0).
 
 Two ideas borrowed from BioQ's `/whereis` contract, kept inside one pure-stdlib
 module that imports no generator module:
@@ -18,6 +18,12 @@ source that merely disagrees with one other.
 
 Only counts and closed-enum labels are returned: never ids, keys, values,
 SQL, table names or paths.
+
+v0.47.0 adds the *items* half, borrowed from AstroQ's `/object/anomalies`
+(and its `/known` rule that `known: null` means undetermined, not novel):
+a list of disagreement items is classified in three stages, and the
+explanation checks that ran are reported beside the items they explain, so a
+suppressed disagreement or a failed check cannot read as agreement.
 """
 
 from __future__ import annotations
@@ -50,6 +56,33 @@ ERROR_KINDS = (
     "reference_isolated",    # the other source is separated on its own side
     "mutual",                # both sources are separated, neither is alone
     "unresolved",            # no third source, or not enough data
+    "undetermined",          # a declared input could not be used (v0.47.0)
+)
+
+# The three stages an item of a disagreement list can be in (v0.47.0). The
+# wording follows AstroQ's `/object/anomalies`: a check that ran and explained
+# the item is still reported, because "checked and explained" is not "agreed".
+ITEM_STATUSES = (
+    "unexplained",            # the disagreement survives every explanation check
+    "needs_confirmation",    # the method cannot settle it (too few sources, no rule)
+    "explained_or_accepted", # a check ran and accepted the disagreement as expected
+    "checked_no_item",        # a check ran and found no disagreement to explain
+)
+
+# What a check can say about the items it looked at (v0.47.0).
+CHECK_OUTCOMES = (
+    "explains",               # it accounts for the item; the item is not a finding
+    "no_item",                # it looked and there was nothing to explain
+    "skipped",                # it did not look; nothing is proven either way
+    "failed",                 # it looked and could not finish; nothing is proven
+)
+
+# How the explanation side is summarised (v0.47.0), patterned on `/known`:
+# `None`-like agreement is only claimed when every check answered.
+EXPLANATION_OUTCOMES = (
+    "complete",               # every check answered; the item split can be read
+    "partial",                # some checks skipped or failed; the split is provisional
+    "no_check",               # nothing was declared for this item
 )
 
 
@@ -372,4 +405,141 @@ def error_separation(a: Any, b: Any, third: Any = None, *, rel_tol: float = 0.01
         "error_kind": kind,
         "third_used": True,
         "reason": "ok",
+    }
+
+
+ITEM_CLASSES = (
+    "unexplained",            # the disagreement survives every explanation check
+    "needs_confirmation",     # the method cannot settle it (too few sources, no rule)
+    "explained_or_accepted",  # a check ran and accepted the disagreement as expected
+)
+
+# What a caller-declared explanation check is allowed to say.
+_EXPLANATION_CHECK_STATUSES = {
+    "explains": "explains",
+    "accepts": "explains",
+    "no_item": "no_item",
+    "skipped": "skipped",
+    "failed": "failed",
+}
+
+
+def _item_classification(answer: dict[str, Any]) -> str | None:
+    """Map one explanation result onto `ITEM_CLASSES`, or `None` when unusable."""
+    kind = answer.get("error_kind")
+    if kind in ("undetermined", "unresolved", "mutual"):
+        return "needs_confirmation"
+    if kind in ("unambiguous", "source_isolated", "reference_isolated"):
+        return "unexplained"
+    return None
+
+
+def _check_outcome(declared: Any) -> str:
+    """What one declared explanation check amounts to; unknown shapes did not run."""
+    status = declared.get("status") if isinstance(declared, dict) else declared
+    outcome = _EXPLANATION_CHECK_STATUSES.get(status) if isinstance(status, str) else None
+    return outcome if outcome is not None else "skipped"
+
+
+def disagreement_triage(spec: dict[str, Any]) -> dict[str, Any]:
+    """Classify a list of disagreements and disclose the checks beside them (v0.47.0).
+
+    The caller supplies `items`, one record per disagreement it already found,
+    and optionally `checks`, one record per explanation it attempted:
+
+    * an item is either one of `ITEM_CLASSES` (already classified by the
+      caller) or a mapping whose `answer` — or the mapping itself — is a
+      `three_cornered_hat` / `three_cornered_hat_weighted` /
+      `error_separation` record. An `unambiguous` reading is `unexplained`; a
+      `mutual`, `unresolved` or `undetermined` reading is
+      `needs_confirmation`;
+    * a check is a mapping whose `status` is `explains` (alias `accepts`),
+      `no_item`, `skipped` or `failed`. Only `explains` moves an item to
+      `explained_or_accepted`; `skipped` and `failed` prove nothing.
+
+    The split copies AstroQ's `/object/anomalies`, which reports `items`
+    beside `needs_confirmation` and a `checked` trace: a disagreement that an
+    explanation removed is still listed, and a check that did not run is never
+    read as a check that agreed. `explanations` follows `/known`: `complete`
+    only when every declared check answered (`explains` or `no_item`), so a
+    partial run cannot pass for agreement and `all_checks_agree` is `None`.
+
+    Only counts, closed labels and the caller's own item labels are returned;
+    checks are counted, never echoed by caller-chosen name.
+    """
+    declared_items = spec.get("items") if isinstance(spec, dict) else None
+    item_list = list(declared_items) if isinstance(declared_items, (list, tuple)) else []
+    declared_checks = spec.get("checks") if isinstance(spec, dict) else None
+    check_list = list(declared_checks) if isinstance(declared_checks, (list, tuple)) else []
+
+    readable = True
+    classed: list[str] = []
+    for item in item_list:
+        if isinstance(item, str) and item in ITEM_CLASSES:
+            classed.append(item)
+            continue
+        answer = item.get("answer") if isinstance(item, dict) and isinstance(item.get("answer"), dict) else item
+        label = _item_classification(answer) if isinstance(answer, dict) else None
+        if label is None:
+            readable = False
+            label = "needs_confirmation"
+        classed.append(label)
+
+    counts = dict.fromkeys(ITEM_CLASSES, 0)
+    for label in classed:
+        counts[label] += 1
+
+    outcomes = [_check_outcome(check) for check in check_list]
+    explains = outcomes.count("explains")
+    no_item = outcomes.count("no_item")
+    skipped = outcomes.count("skipped")
+    failed = outcomes.count("failed")
+    unexplained = max(0, counts["unexplained"] - explains)
+
+    if not check_list:
+        explanations = "no_check"
+        agree: bool | None = None
+    elif skipped or failed:
+        explanations = "partial"
+        agree = None
+    else:
+        explanations = "complete"
+        agree = explains == 0 or unexplained == 0
+
+    caveats: list[str] = []
+    if not item_list:
+        caveats.append("no_item")
+    if not readable:
+        caveats.append("item_class_unreadable")
+    if skipped:
+        caveats.append("checks_skipped")
+    if failed:
+        caveats.append("checks_failed")
+    if explanations == "no_check":
+        caveats.append("no_explanation_check")
+    if counts["needs_confirmation"] > 0:
+        caveats.append("items_need_confirmation")
+    if explains > counts["unexplained"]:
+        caveats.append("check_explained_without_item")
+    if explanations == "partial" and counts["unexplained"] > 0:
+        caveats.append("unexplained_while_a_check_did_not_run")
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "items": len(item_list),
+        "unexplained": unexplained,
+        "needs_confirmation": counts["needs_confirmation"],
+        "explained_or_accepted": counts["explained_or_accepted"] + explains,
+        "item_counts": dict(counts),
+        "checks": {
+            "declared": len(check_list),
+            "answered": explains + no_item,
+            "explains": explains,
+            "no_item": no_item,
+            "skipped": skipped,
+            "failed": failed,
+        },
+        "explanations": explanations,
+        "all_checks_agree": agree,
+        "caveats": caveats,
     }

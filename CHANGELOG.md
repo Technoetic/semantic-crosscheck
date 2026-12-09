@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.47.0] - 2026-12-09
+
+- Add `disagreement_triage()` to `disagreement.py`: a diagnostic that classifies a list of disagreements in three stages — `unexplained`, `needs_confirmation`, `explained_or_accepted` — and reports the declared explanation checks beside the items they explain, so a suppressed disagreement or a check that never ran cannot read as agreement.
+  - A check declares `status` `explains` (alias `accepts`), `no_item`, `skipped` or `failed`. Only `explains` moves an item; `skipped` and `failed` prove nothing and make the reading `partial`.
+  - `all_checks_agree` is `None` unless every declared check answered (the `/known` `null` rule); with no check it is `no_check`. `checks` counts declared, answered, explains, no_item, skipped and failed, and `caveats` names each open question. Checks are counted, never echoed; only caller item labels appear in `item_counts`.
+- Differentiation from the already-cited sources: v0.45.0 borrowed BioQ's layer vocabulary, v0.46.0 the weighted three-cornered hat. This release takes the *items* side from AstroQ (`/api/v1/object/anomalies`: `items` + `needs_confirmation` + a `checked` trace that names each explanation, including the ones that could not run; `/api/v1/known`: `null` when an upstream failed). Only the vocabulary and reporting shape are reused; no AstroQ code, data or answer is bundled.
+- No stage reads the new record: verdicts, stage outputs and default report bytes are unchanged. See the [disagreement triage guide](docs/disagreement-triage.md) and [release notes](docs/releases/v0.47.0.md).
+
 ## [0.46.0] - 2026-12-08
 
 - Add `three_cornered_hat_weighted()` to `disagreement.py`: the same one-against-the-rest reading, but each source's declared uncertainty is read instead of one shared relative tolerance.
@@ -1350,6 +1358,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.47.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.47.0
 [0.46.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.46.0
 [0.45.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.45.0
 [0.44.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.44.0

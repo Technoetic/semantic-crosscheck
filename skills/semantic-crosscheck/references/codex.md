@@ -56,6 +56,7 @@ default.
 | `semantic-preflight` | [xc-preflight.md](../../../commands/xc-preflight.md) | `sxc.py semantic-preflight --config crosscheck.toml --contract contract.json --plan plan.json` |
 | `sql-structure` | [xc-sql-structure.md](../../../commands/xc-sql-structure.md) | `sxc.py sql-structure --sql query.sql --expect expect.json` |
 | `knowledge-evolution` (since v0.15.0) | [xc-knowledge-evolution.md](../../../commands/xc-knowledge-evolution.md) | `sxc.py knowledge-evolution --out .sxc-evolution --quiet` |
+| `ontop` (since v0.48.0) | [xc-ontop.md](../../../commands/xc-ontop.md) | `sxc.py ontop --config crosscheck.toml --properties ontop.properties` |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

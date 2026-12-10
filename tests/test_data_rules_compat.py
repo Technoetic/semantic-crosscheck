@@ -7,7 +7,7 @@ recording stand-in for the database (every statement build sends, build.sql, res
 report.md and report.json, and the check lists). The v0.29.0 report.md / report.json snapshots include the
 metric table. Every golden must stay byte-identical to its baseline; capture.py normalises only
 run times, the engine fingerprint (new modules change it by design) and output paths. The command-line stage list
-may gain data-rules and the explicitly optional measure-oracle/plan-compare diagnostics and nothing else, here and
+may gain data-rules and the explicitly optional measure-oracle/plan-compare/ontop diagnostics and nothing else, here and
 in capture.py's check mode. With [data_rules] and views = false, build still sends exactly the v0.21.1
 statements and writes the same build.sql; report adds its one data-rules line only when [data_rules] is configured;
 expect's fixture configuration drops [data_rules]. No database is needed.
@@ -28,7 +28,7 @@ from semantic_crosscheck import config, db, expect, report
 
 GOLDEN = pgfixture.ROOT / "tests" / "fixtures" / "compat_v0_21_1"
 STAGES = "static/stages.txt"
-NEW_DIAGNOSTICS = {"measure-oracle", "plan-compare"}
+NEW_DIAGNOSTICS = {"measure-oracle", "plan-compare", "ontop"}
 NEW_STAGES = {"data-rules", *NEW_DIAGNOSTICS}
 
 

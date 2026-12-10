@@ -33,6 +33,7 @@ import tempfile
 import time
 import types
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import canon, db, ident, naming, procutil
 from .result import EXIT_CONFIG, StageError
@@ -454,6 +455,22 @@ def reason(cfg, graph: Graph, java: str) -> Reasoned:
             for name, cls in model.defined.items():
                 r.members[name], r.outside[name] = _members(model, cls)
         return r
+    finally:
+        with contextlib.suppress(Exception):
+            model.world.close()
+
+
+def save_ontology(cfg, graph: Graph, path) -> Path:
+    """Save the generated ontology to ``path`` (RDF/XML) for external
+    reasoners and scanners (ELK, OOPS!). The ontology is built exactly as
+    reason() builds it, so the file is the ontology HermiT reasons over.
+    Returns the path. Raises whatever owlready2 raises when it cannot save.
+    """
+    model = build(cfg, graph)
+    try:
+        base = cfg.ontology.iri or naming.DEFAULT_IRI
+        model.world.get_ontology(base).save(file=str(path))
+        return Path(path)
     finally:
         with contextlib.suppress(Exception):
             model.world.close()

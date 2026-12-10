@@ -30,6 +30,11 @@ which, per shape, per hierarchy and per defined class.
   v5:witness:<name>   optional --synthetic-witnesses: configured HermiT and SQL translations each match independently
                       specified members of a small synthetic graph. Source-data vacuity remains not_proven; controls
                       mean absence of entailment, not negative OWL facts
+  shacl:gold:<shape> optional --shacl-gold: the plain pySHACL run and the OWL-RL-inference gold run flag the same keys
+  owl:elk            optional --elk: on an OWL 2 EL ontology, ELK's inferred subsumptions beyond the asserted subclass
+                      axioms; a DL ontology leaves only a not_proven line
+  oops:<code>        optional --oops: pitfalls the OOPS! service finds in the generated ontology (Critical fails, the
+                      rest pass but are listed); a scan that cannot run leaves oops:scan not_run
   scope:<part>        not_run (reason excluded_by_only) for the part --only leaves out, so a narrowed run never passes
 An inconsistent ontology entails every statement, so the V5 checks are then not_run and listed in not_proven.
 
@@ -42,9 +47,11 @@ counts and ids only.
 """
 
 import importlib
+import tempfile
 from pathlib import Path
 
-from . import db, ident, naming, owl, owl_explain, owl_witness, shacl_check, shapes, stage_build
+from . import db, ident, naming, owl, owl_explain, owl_profile, owl_witness, pyshacl_gold, shacl_check, shapes, stage_build
+from . import elk, oops
 from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError, require_stage
 
 PARTS = ("shacl", "owl")
@@ -57,6 +64,8 @@ PAIR_NOTE = ("shacl:pair: a pass means pySHACL and the SQL view flag the same ke
              "keys; it does not show that the rule itself is right, and Jena does not run in reason")
 EMPTY_SHACL_NOTE = ("neither pySHACL nor the SQL view flagged a key, so a pass shows only that neither engine flagged "
                     "a row of this data, not that both would flag the same violating row")
+GOLD_NOTE = ("shacl:gold: a pass means the plain pySHACL run (inference none) and the gold run (OWL-RL inference) "
+             "flag the same keys; a fail means the answer depends on inference the pipeline does not do")
 NO_ROW_NOTE = "had no row to check at all (no row was exported for the comparison)"
 MAX_LISTED = 10                    # ids named in one not_proven line; the rest are counted
 WHY = {   # why the closure table cannot be compared with OWL ({h}: the hierarchy)
@@ -103,6 +112,8 @@ def run(cfg, args, out: Path) -> Result:
             if use_owl:
                 check_owl_sources(conn, cfg)
             exported = _shacl(conn, cfg, build, planned, ttl, res) if shacl_ready else 0
+            if getattr(args, "shacl_gold", False) and shacl_ready:
+                _shacl_gold(conn, cfg, ttl, planned, res)
             if pairs_ready:
                 _shacl_pairs(conn, cfg, build, out, pairs, pair_ttl, exported, res)
             _empty_shacl_note(res)
@@ -279,6 +290,69 @@ def _shacl(conn, cfg, build: dict, planned: list, ttl: str, res: Result) -> int:
                 severity=s.severity, kind=shapes.kind(s), rows_exported=got["rows"], value_group=got["group"],
                 group_rows=got["group_rows"], view=naming.shape_view(cfg, s.id), **_empty(flagged, viewed))
     return next(iter(compared.values()))["rows"] if compared else 0
+
+
+def _shacl_gold(conn, cfg, ttl: str, planned: list, res: Result) -> None:
+    """The opt-in pySHACL gold comparison (``sxc.py reason --shacl-gold``).
+
+    Each value group's data graph is validated twice — once plain
+    (inference none, as _shacl does) and once with OWL-RL inference
+    (pyshacl_gold) — and the two runs are compared shape by shape. A
+    ``shacl:gold:<id>`` check passes when the runs agree and fails when they
+    do not; a group pySHACL could not validate, or an oracle that is not
+    installed, leaves its shapes not_run. This re-reads the rows in a second
+    read-only snapshot, so the gold answers are from a later snapshot than
+    the _shacl answers when the data changes between them; a disagreement
+    caused by that is still reported, never silently dropped. A gold failure
+    never changes a shacl:<id> verdict.
+    """
+    if not pyshacl_gold.available():
+        for s in planned:
+            res.add(pyshacl_gold.gold_check_id(s.id), "not_run", shapes.config_ref(cfg, s),
+                    reason="gold_oracle_unavailable")
+        res.not_proven.append("shacl:gold did not run (pySHACL is not installed here)")
+        return
+    if conn is None:
+        # No database to export graphs from (direct callers and tests pass
+        # None): the gold comparison cannot run, so its shapes stay not_run
+        # instead of crashing in export_graphs' read-only transaction.
+        for s in planned:
+            res.add(pyshacl_gold.gold_check_id(s.id), "not_run", shapes.config_ref(cfg, s),
+                    reason="db_unavailable")
+        res.not_proven.append("shacl:gold did not run (no database connection)")
+        return
+    try:
+        graphs = shacl_check.export_graphs(conn, cfg)
+    except shacl_check.TooManyRows as e:
+        for s in planned:
+            res.add(pyshacl_gold.gold_check_id(s.id), "not_run", shapes.config_ref(cfg, s),
+                    reason="resource_limit", rows=e.rows, limit=e.limit)
+        return
+    except Exception as e:  # noqa: BLE001 - a database error leaves every gold check errored, like _shacl
+        code = _db_error(e)
+        for s in planned:
+            res.add(pyshacl_gold.gold_check_id(s.id), "error", shapes.config_ref(cfg, s), sqlstate=code)
+        return
+    graph_of_shapes = shacl_check.shapes_graph(ttl)
+    grouped = shacl_check.groups(planned)
+    for name, members in grouped:
+        try:
+            plain = shacl_check.validate(graphs[name], graph_of_shapes)
+            gold = pyshacl_gold.gold_validate(graphs[name], graph_of_shapes)
+        except Exception as e:  # noqa: BLE001 - one group's failure must not hide the other groups' answers
+            error = str(e) if isinstance(e, shacl_check.ValidationError) else type(e).__name__
+            for s in members:
+                res.add(pyshacl_gold.gold_check_id(s.id), "error", shapes.config_ref(cfg, s),
+                        reason="validation_failure", exception=error, value_group=name)
+            continue
+        compared = pyshacl_gold.compare_runs(cfg, members, plain, gold)
+        for s in members:
+            got = compared[s.id]
+            res.add(pyshacl_gold.gold_check_id(s.id), "pass" if got["agree"] else "fail",
+                    shapes.config_ref(cfg, s), plain_keys=len(got["plain_keys"] or ()),
+                    gold_keys=len(got["gold_keys"] or ()), plain_only=len(got["plain_only"]),
+                    gold_only=len(got["gold_only"]), value_group=name)
+    res.not_proven.append(GOLD_NOTE)
 
 
 def _no_row(c) -> bool:
@@ -467,6 +541,85 @@ def _owl(conn, cfg, build: dict, java: str, res: Result, args=None) -> None:
                 outside_node_table=r.outside[d.name], **_empty(found, defined))
         if not found and not defined:
             res.not_proven.append(f"{cid}: the class has no members in OWL or in SQL, so the comparison holds vacuously")
+    if getattr(args, "elk", False):
+        _elk_crosscheck(cfg, graph, res)
+    if getattr(args, "oops", False):
+        _oops_scan(cfg, graph, res)
+
+
+def _elk_crosscheck(cfg, graph, res: Result) -> None:
+    """The opt-in ELK cross-check (``sxc.py reason --elk``).
+
+    Only an OWL 2 EL ontology is routed to ELK (owl_profile.route); a DL
+    ontology leaves a not_proven line and no check, because ELK cannot
+    classify it. On an EL ontology the generated ontology is saved and ELK
+    classifies it: ``owl:elk`` passes when ELK runs, with the subsumptions
+    it inferred beyond the asserted subclass axioms in its detail. ELK
+    never changes a HermiT verdict: this check is a second opinion on the
+    class hierarchy, and a disagreement between ELK's inferred subsumptions
+    and the asserted ones is reported here for a human to look at.
+    """
+    route = owl_profile.route(cfg)
+    if not route["elk_applicable"]:
+        res.not_proven.append("owl:elk did not run (the ontology is OWL 2 DL, not EL, so ELK cannot classify it)")
+        return
+    if not elk.executable():
+        res.add("owl:elk", "not_run", "ontology", reason="elk_unavailable", profile="EL")
+        res.not_proven.append("owl:elk did not run (no ELK executable: set SXC_ELK_JAR or put elk on PATH)")
+        return
+    try:
+        with tempfile.TemporaryDirectory(prefix="sxc_elk_") as tmp:
+            path = owl.save_ontology(cfg, graph, Path(tmp) / "ontology.owl")
+            got = elk.classify(path)
+    except Exception as e:  # noqa: BLE001 - saving the ontology is the only part that can raise here
+        res.add("owl:elk", "error", "ontology", reason="ontology_save_error", exception=type(e).__name__)
+        return
+    if got["status"] != "pass":
+        res.add("owl:elk", "error" if got["status"] == "error" else "not_run", "ontology",
+                reason="elk_error" if got["status"] == "error" else "elk_unavailable",
+                exception=got["reason"], profile="EL")
+        return
+    base = cfg.ontology.iri or naming.DEFAULT_IRI
+    h = cfg.hierarchies[cfg.ontology.hierarchy]
+    asserted = {(base + name, base + h.node) for name in cfg.ontology.classes.values()}
+    inferred = sorted(f"{sub} -> {sup}" for sub, sup in got["subsumptions"] if (sub, sup) not in asserted)
+    res.add("owl:elk", "pass", "ontology", profile="EL", subsumptions=len(got["subsumptions"]),
+            inferred=inferred[:MAX_LISTED], inferred_total=len(inferred))
+    if inferred:
+        res.not_proven.append(f"owl:elk: ELK inferred {len(inferred)} subsumption(s) beyond the asserted subclass "
+                              "axioms; compare them with the HermiT answers before trusting either")
+
+
+def _oops_scan(cfg, graph, res: Result) -> None:
+    """The opt-in OOPS! design scan (``sxc.py reason --oops``).
+
+    The generated ontology is uploaded to the OOPS! service (or
+    SXC_OOPS_ENDPOINT), so this flag must only be used when that is
+    acceptable. Every pitfall found becomes an ``oops:<code>`` check: fail
+    for Critical, pass for Important/Minor (they are still listed). A scan
+    that cannot run leaves a single ``oops:scan`` not_run check and changes
+    nothing else.
+    """
+    try:
+        with tempfile.TemporaryDirectory(prefix="sxc_oops_") as tmp:
+            path = owl.save_ontology(cfg, graph, Path(tmp) / "ontology.owl")
+            text = path.read_text(encoding="utf-8")
+    except Exception as e:  # noqa: BLE001 - saving the ontology is the only part that can raise here
+        res.add("oops:scan", "error", "ontology", reason="ontology_save_error", exception=type(e).__name__)
+        return
+    got = oops.scan(text)
+    if got["status"] == "not_run":
+        res.add("oops:scan", "not_run", "ontology", reason="oops_unavailable", exception=got["reason"])
+        res.not_proven.append("oops:scan did not run (the OOPS! service could not be reached)")
+        return
+    if not got["pitfalls"]:
+        res.add("oops:scan", "pass", "ontology", pitfalls=0)
+        return
+    for pitfall in got["pitfalls"]:
+        res.add(f"oops:{pitfall['code']}", "fail" if pitfall["importance"].lower() == "critical" else "pass",
+                "ontology", importance=pitfall["importance"], name=pitfall["name"],
+                affected=len(pitfall["affected"]), sxc_concern=pitfall["sxc_concern"])
+    res.not_proven.append("oops: the generated ontology was uploaded to the OOPS! service for this scan")
 
 
 # ---- next action ------------------------------------------------------------------------------------------

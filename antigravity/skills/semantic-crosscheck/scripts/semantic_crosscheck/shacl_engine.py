@@ -1,0 +1,141 @@
+"""shacl-engine (rdf-ext) as a second SHACL engine (v0.48.0).
+
+Why: pySHACL is the SHACL oracle SXC already uses, but a single engine can
+share a mistake with the code under test. shacl-engine
+(https://github.com/rdf-ext/shacl-engine, MIT) is an independent JavaScript
+implementation whose authors benchmark it 15-26x faster than pySHACL, so it
+serves two purposes at once: a second opinion on the same shapes and data,
+and a speed comparison for the SHACL part of the reason stage.
+
+shacl-engine is Node.js and is NOT bundled. The adapter speaks to it through
+a documented contract, because the package's CLI surface has changed between
+releases:
+
+  - the executable is ``SXC_SHACL_ENGINE`` (a path to the engine's CLI
+    entrypoint, e.g. a local ``shacl-engine`` install) or ``shacl-engine``
+    on PATH; Node.js itself is found on PATH;
+  - it is invoked as ``<exe> validate --shapes <shapes.ttl> --data
+    <data.ttl>`` and must print a JSON validation report to stdout with
+    ``{"conforms": bool, "results": [{"focusNode": iri, "sourceShape": iri,
+    ...}]}`` and exit 0;
+  - anything else (missing executable, nonzero exit, timeout, unparsable
+    output) is ``not_run``/``error``: it never changes a verdict.
+
+``compare_with_pyshacl`` turns both engines' focus keys into the same
+per-shape agreement a reader can act on (the same shape as
+pyshacl_gold.compare_runs). The comparison needs no engine at all: given
+two {shape id: keys} maps it reports agreement, so the harness is testable
+without Node.js or either engine installed.
+"""
+
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from . import procutil
+
+ENGINE_ENV = "SXC_SHACL_ENGINE"
+TIMEOUT_S = 120
+
+
+def executable(env=None) -> str | None:
+    """The shacl-engine CLI: ``SXC_SHACL_ENGINE`` when set (an absolute
+    file, or a command name looked up on PATH), else ``shacl-engine`` on
+    PATH. Lookups never search the current directory."""
+    env = os.environ if env is None else env
+    configured = env.get(ENGINE_ENV)
+    if configured:
+        return configured if os.path.isabs(configured) and os.path.isfile(configured) else procutil.which(configured)
+    return procutil.which("shacl-engine")
+
+
+def parse_report(text: str) -> dict:
+    """The JSON validation report of shacl-engine: {"conforms": bool,
+    "results": [{"focusNode": str, "sourceShape": str}]}. A report that is
+    not a JSON object, or whose ``results`` is not a list of objects with
+    string focus nodes and source shapes, raises ValueError."""
+    try:
+        report = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError("not JSON") from e
+    if not isinstance(report, dict) or not isinstance(report.get("conforms"), bool):
+        raise ValueError("missing conforms")
+    results = report.get("results")
+    if not isinstance(results, list):
+        raise ValueError("missing results")
+    for item in results:
+        if (not isinstance(item, dict) or not isinstance(item.get("focusNode"), str)
+                or not isinstance(item.get("sourceShape"), str)):
+            raise ValueError("malformed result")
+    return report
+
+
+def focus_keys_by_shape(report: dict, shape_iris: dict) -> dict[str, set]:
+    """{shape id: {focus node IRI, ...}} from a parsed report.
+    ``shape_iris`` maps shape ids to their property-shape IRIs (the same
+    IRIs shacl_check.focus_keys reads from sh:sourceShape). Results whose
+    source shape is not one of the mapped IRIs are ignored."""
+    by_source = {iri: sid for sid, iri in shape_iris.items()}
+    keys = {sid: set() for sid in shape_iris}
+    for item in report["results"]:
+        sid = by_source.get(item["sourceShape"])
+        if sid is not None:
+            keys[sid].add(item["focusNode"])
+    return keys
+
+
+def validate(data_ttl: str, shapes_ttl: str, exe=None, *, timeout: int = TIMEOUT_S,
+             runner=subprocess.run) -> dict:
+    """Run shacl-engine on one data graph and shapes graph.
+
+    {"status": "pass" | "not_run" | "error", "report": dict | None,
+    "reason": str, "command": [str, ...] | None}. The graphs go to private
+    temporary files (removed afterwards). ``pass`` means the engine ran and
+    its report parsed; whether the data conforms is in
+    ``report["conforms"]`` and is decided by the caller, not here.
+    """
+    exe = executable() if exe is None else exe
+    if not exe:
+        return {"status": "not_run", "report": None,
+                "reason": "no shacl-engine executable: set SXC_SHACL_ENGINE or put shacl-engine on PATH",
+                "command": None}
+    with tempfile.TemporaryDirectory(prefix="sxc_shacl_engine_") as tmp:
+        data, shapes = Path(tmp) / "data.ttl", Path(tmp) / "shapes.ttl"
+        data.write_text(data_ttl, encoding="utf-8")
+        shapes.write_text(shapes_ttl, encoding="utf-8")
+        command = [exe, "validate", "--shapes", str(shapes), "--data", str(data)]
+        try:
+            completed = runner(command, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return {"status": "not_run", "report": None, "reason": f"shacl-engine timed out after {timeout}s",
+                    "command": command}
+        except OSError as e:
+            return {"status": "error", "report": None, "reason": type(e).__name__, "command": command}
+    if completed.returncode != 0:
+        return {"status": "error", "report": None,
+                "reason": f"shacl-engine exited with status {completed.returncode}", "command": command}
+    try:
+        report = parse_report(completed.stdout or "")
+    except ValueError as e:
+        return {"status": "error", "report": None, "reason": f"unparsable report: {e}", "command": command}
+    return {"status": "pass", "report": report, "reason": "", "command": command}
+
+
+def compare_with_pyshacl(engine_keys: dict, pyshacl_keys: dict) -> dict[str, dict]:
+    """Per shape, the agreement between shacl-engine's focus keys and
+    pySHACL's: {"agree": bool, "engine_keys": set, "pyshacl_keys": set,
+    "engine_only": [...], "pyshacl_only": [...]}. Shapes present on only
+    one side are reported with the missing side as None and ``agree`` False,
+    so a missing answer is never read as agreement."""
+    out = {}
+    for sid in sorted(set(engine_keys) | set(pyshacl_keys)):
+        e, p = engine_keys.get(sid), pyshacl_keys.get(sid)
+        if e is None or p is None:
+            out[sid] = {"agree": False, "engine_keys": e, "pyshacl_keys": p,
+                        "engine_only": [], "pyshacl_only": []}
+        else:
+            out[sid] = {"agree": e == p, "engine_keys": e, "pyshacl_keys": p,
+                        "engine_only": sorted(e - p), "pyshacl_only": sorted(p - e)}
+    return out

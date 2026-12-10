@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "semantic-crosscheck",
   "displayName": "Semantic Crosscheck",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "description": "Cross-layer verification for an ontology plus semantic layer on PostgreSQL 17: a hierarchy closure, SQL and SHACL data rules, OWL reasoning with HermiT and a Cube data model, generated from one crosscheck.toml and checked against each other and against hand-written gold SQL.",
   "suggestedPrompts": [
     "Use semantic-crosscheck to run the synthetic demo end to end.",

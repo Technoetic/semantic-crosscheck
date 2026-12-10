@@ -1,0 +1,48 @@
+# SHACL gold 실행과 두 번째 엔진 (v0.48.0)
+
+reason 단계는 pySHACL로 생성한 shape을 검증한다. 이 문서는 그 검증을
+두 갈래로 강화하는 v0.48.0의 추가 기능을 적는다.
+
+## pySHACL gold 실행 (`--shacl-gold`)
+
+평소 실행은 추론 없이(`inference="none"`) 검증한다. `--shacl-gold`를
+켜면 각 값 그룹을 두 번 검증한다. 한 번은 평소대로, 한 번은 OWL-RL
+추론을 켠 gold 실행(`pyshacl_gold.gold_validate`, `inference="owlrl"`)이다.
+두 실행이 shape마다 같은 키를 가리키면 `shacl:gold:<id>`가 pass, 다르면
+fail이다. 다름은 답이 추론에 의존한다는 뜻이며, 파이프라인이 실제로
+하지 않는 추론에 답이 기대고 있다는 신호다. gold 실패는 `shacl:<id>`
+판정을 바꾸지 않는다. gold 실행은 두 번째 스냅샷에서 다시 읽으므로,
+그 사이 데이터가 바뀌면 그 차이도 보고된다.
+
+## shacl-engine 대조 (`shacl_engine.py`)
+
+shacl-engine(https://github.com/rdf-ext/shacl-engine, MIT)은 pySHACL과
+독립된 JavaScript SHACL 구현이다. 저자 벤치마크에서 pySHACL보다
+15–26배 빠르다고 보고돼, 두 가지 용도로 쓴다. 같은 shape·데이터에 대한
+두 번째 의견과, SHACL 부분의 속도 비교다.
+
+어댑터는 엔진 CLI와 주고받는 계약을 정한다.
+
+- 실행 파일: `SXC_SHACL_ENGINE` 또는 PATH의 `shacl-engine` 명령.
+- 호출: `<exe> validate --shapes <shapes.ttl> --data <data.ttl>`.
+  엔진은 `{"conforms": bool, "results": [{"focusNode": iri,
+  "sourceShape": iri}]}` 형태의 JSON 보고서를 stdout에 찍고 종료 코드
+  0으로 끝나야 한다.
+- 없거나, 0이 아닌 종료 코드, 타임아웃, 파싱 실패는 `not_run`/`error`다.
+
+`shacl_engine.compare_with_pyshacl`은 두 엔진의 shape별 focus 키를
+비교한다. 엔진이 없어도 비교 함수 자체는 테스트할 수 있다.
+
+## Trav-SHACL 순서 (`shacl_order.py`)
+
+Trav-SHACL(https://github.com/SDM-TIB/Trav-SHACL, WWW 2021)은 shape
+스키마의 탐색 순서를 계획하고 질의를 재작성해, 보고 기준 최대 28.93배
+빠른 SHACL 검증을 보였다. Trav-SHACL은 GPL-3.0이라 코드를 복사하거나
+통합하지 않는다. 아이디어만 차용해 SXC 방식으로 다시 구현했다.
+
+pySHACL은 데이터 그래프 전체를 한 번에 검증하므로, shape 순서는 답을
+바꾸지 않는다. 다만 값 그룹의 검증 순서는 바뀔 수 있다. `shacl_order`
+는 행 수가 적은 값 그룹부터 검증한다. 어느 그룹이 실패해도 싼 그룹의
+답은 이미 손에 들어 있고, 행 상한에 걸려도 싼 답은 남는다. 그룹
+나눔(`shacl_check.groups`)은 그대로이며, 결과는 shape id로 key를
+잡으므로 순서는 답을 바꾸지 않는다.

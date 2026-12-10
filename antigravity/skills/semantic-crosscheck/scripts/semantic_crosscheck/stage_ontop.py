@@ -29,7 +29,7 @@ table is reported, never silently dropped.
 
 from pathlib import Path
 
-from . import config, db, ident, naming, ontop, shapes
+from . import db, ident, naming, ontop, shapes
 from .result import EXIT_CONFIG, Result, StageError
 
 

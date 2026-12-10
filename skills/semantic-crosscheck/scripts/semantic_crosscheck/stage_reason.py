@@ -312,6 +312,15 @@ def _shacl_gold(conn, cfg, ttl: str, planned: list, res: Result) -> None:
                     reason="gold_oracle_unavailable")
         res.not_proven.append("shacl:gold did not run (pySHACL is not installed here)")
         return
+    if conn is None:
+        # No database to export graphs from (direct callers and tests pass
+        # None): the gold comparison cannot run, so its shapes stay not_run
+        # instead of crashing in export_graphs' read-only transaction.
+        for s in planned:
+            res.add(pyshacl_gold.gold_check_id(s.id), "not_run", shapes.config_ref(cfg, s),
+                    reason="db_unavailable")
+        res.not_proven.append("shacl:gold did not run (no database connection)")
+        return
     try:
         graphs = shacl_check.export_graphs(conn, cfg)
     except shacl_check.TooManyRows as e:

@@ -5,7 +5,7 @@
 
 Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counterexample,
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
-sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare.
+sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -72,11 +72,12 @@ STAGES = {
     "data-rules": "stage_data_rules",
     "measure-oracle": "measure_oracle",
     "plan-compare": "plan_compare",
+    "ontop": "stage_ontop",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
-                "data-rules", "measure-oracle"}
+                "data-rules", "measure-oracle", "ontop"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
-                     "measure-oracle", "plan-compare"}
+                     "measure-oracle", "plan-compare", "ontop"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -120,6 +121,15 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
 
     s = sub.add_parser("reason", parents=[common], help="SHACL (pySHACL) and OWL (HermiT) cross-checks against SQL")
     s.add_argument("--only", type=_csv, default=["shacl", "owl"], help="shacl,owl (default: both)")
+    s.add_argument("--shacl-gold", action="store_true",
+                   help="also validate each SHACL value group a second time with OWL-RL inference and compare the "
+                        "two runs shape by shape (shacl:gold:<shape>); a disagreement never changes a shacl verdict")
+    s.add_argument("--elk", action="store_true",
+                   help="also classify an OWL 2 EL ontology with ELK and report its inferred subsumptions (owl:elk); "
+                        "a DL ontology leaves only a not_proven line, and ELK never changes a HermiT verdict")
+    s.add_argument("--oops", action="store_true",
+                   help="also scan the generated ontology with the OOPS! service (oops:<code>); the ontology is "
+                        "uploaded, and a scan that cannot run leaves oops:scan not_run")
     s.add_argument("--synthetic-witnesses", action="store_true", help="also exercise configured OWL definitions on small synthetic graphs; "
                                                                          "does not remove real-data coverage limitations")
 
@@ -233,6 +243,13 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--spec", required=True, metavar="FILE", help="strict version 1 bounded declarative synthetic fixture")
     s.add_argument("--dsn-env", default="SXC_TEST_ADMIN_DSN", help="environment variable naming a dedicated synthetic PostgreSQL connection")
     s.add_argument("--statement-timeout-ms", type=int, default=1000, help="per-statement time limit (default: 1000)")
+
+    s = sub.add_parser("ontop", parents=[common], allow_abbrev=False,
+                       help="compare Ontop SPARQL-to-SQL membership answers with direct SQL keys (optional diagnostic)")
+    s.add_argument("--entity", action="append", default=[], metavar="NAME",
+                   help="limit to this entity (repeatable; default: every single-column-key entity)")
+    s.add_argument("--properties", default="", metavar="FILE",
+                   help="Ontop JDBC properties file (required: SXC never hands Ontop the DSN password)")
 
     s = sub.add_parser("shacl-corpus", parents=[common], help="compare pySHACL and Apache Jena against independently expected nonrecursive synthetic reports")
     s.add_argument("--jena-home", default="", help="Apache Jena distribution directory (default: SXC_JENA_HOME)")

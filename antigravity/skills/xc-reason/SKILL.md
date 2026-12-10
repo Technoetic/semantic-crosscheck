@@ -1,6 +1,6 @@
 ---
 name: xc-reason
-description: "Cross-check the SHACL shapes (pySHACL) against the SQL violation views and the OWL ontology (HermiT) against the SQL closure and class definitions Arguments: [--config crosscheck.toml] [--only shacl,owl] [--synthetic-witnesses] [--explain-inconsistency] [--explain-max-axioms 128] [--explain-max-checks 64] [--explain-timeout-ms 10000] [--explain-max-explanations 1] [--explain-max-search-nodes 256] [--out DIR] [--quiet]"
+description: "Cross-check the SHACL shapes (pySHACL) against the SQL violation views and the OWL ontology (HermiT) against the SQL closure and class definitions Arguments: [--config crosscheck.toml] [--only shacl,owl] [--synthetic-witnesses] [--explain-inconsistency] [--explain-max-axioms 128] [--explain-max-checks 64] [--explain-timeout-ms 10000] [--explain-max-explanations 1] [--explain-max-search-nodes 256] [--shacl-gold] [--elk] [--oops] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -94,6 +94,12 @@ It executes HermiT and the SQL definition on those fixtures; source tables are n
 inferred membership is not an explicit OWL negation. Impossible positive examples under the configured
 axioms are reported explicitly, never made valid by dropping an axiom. Synthetic success does not
 remove the real-data vacuity disclosure. The flag cannot be combined with `--only shacl`.
+
+Since v0.48.0, three opt-in oracle flags add checks without changing any existing verdict:
+
+- `--shacl-gold`: each SHACL value group is validated a second time with pySHACL under OWL-RL inference in a second read-only snapshot, and `shacl:gold:<id>` reports whether the two runs agree on the shape's focus-node keys. A disagreement means the answer depends on inference the pipeline does not run. Without pySHACL every gold check is `not_run`. See [SHACL engines](../../docs/shacl-engines.md).
+- `--elk`: on an OWL 2 EL ontology (no complement, no inverse property), the generated ontology is also classified with ELK and `owl:elk` reports the run; on a DL ontology only a `not_proven` line is added. HermiT is not replaced and its verdicts do not change. ELK is not bundled (`SXC_ELK_JAR` or `elk` on PATH). See [ELK routing](../../docs/elk.md).
+- `--oops`: the generated ontology is uploaded to the OOPS! service and one `oops:<code>` check per pitfall is reported (Critical fails, otherwise pass). An unreachable service leaves `oops:scan` `not_run` and changes nothing else. The ontology is uploaded, so use this flag only where that is allowed. See [OOPS! scan](../../docs/oops.md).
 
 ## Failures
 

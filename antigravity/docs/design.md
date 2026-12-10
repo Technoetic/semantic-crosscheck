@@ -375,6 +375,11 @@ configuration ids; `<member>` is a Cube member (`cube.member`); `<stratum>` is a
 | reason | `shacl:<id>` | pySHACL's focus nodes equal the keys in `v_shape_<id>`; since 0.25.0 a pass where neither side flagged a key has `empty = true` and is listed in `not_proven` | `fail` (`shacl_only`, `sql_only`); `error` (SQLSTATE or `validation_failure`); `not_run` (`shape_not_built`, `view_missing`, `resource_limit`) |
 | reason | `shacl:meta:generated` | since 0.10.0, generated shapes conform to the pinned shacl-shacl syntax subset before source export | `fail` for nonconformance, sanitized `error` for parse/engine/report failure; affected comparisons `not_run` (`generated_shapes_invalid`), independent OWL may proceed |
 | reason | `shacl:pair:<id>` | since 0.11.0, opt-in `verify.shacl_pairs`: for a shape whose `sql_violation` is exactly `t.<a> <op> t.<b>`, pySHACL's focus nodes for the generated `sh:lessThan` or `sh:lessThanOrEquals` property shape equal the keys in `v_shape_<id>`; since 0.25.0 a pass where neither side flagged a key has `empty = true` and is listed in `not_proven` | `fail` (`shacl_only`, `sql_only`); `error` (SQLSTATE or `validation_failure`); `not_run` (`generated_shapes_invalid`, `shape_not_built`, `view_stale`, `view_missing`, `column_type`, `non_finite_values`, `duplicate_keys`, `resource_limit`) |
+| reason | `shacl:gold:<id>` | since 0.48.0, opt-in `--shacl-gold`: a second pySHACL validation of the same value group with OWL-RL inference agrees with the plain validation on the shape's focus-node keys | `fail` on a focus-node disagreement (the answer depends on inference the pipeline does not run); `not_run` when pySHACL is unavailable or the second snapshot cannot be read; never changes the `shacl:<id>` verdict |
+| reason | `owl:elk` | since 0.48.0, opt-in `--elk` on an OWL 2 EL ontology: the ELK classification of the generated ontology ran; inferred subsumptions beyond the asserted subclass axioms are listed | `not_run` (`elk_unavailable`, or the ontology is DL); `error` on a wrapper, timeout or parse failure; never changes a HermiT verdict |
+| reason | `oops:<code>` | since 0.48.0, opt-in `--oops`: the OOPS! service found no Critical pitfall of this code in the generated ontology | `fail` when the pitfall is Critical; `not_run` when the scan could not run |
+| reason | `oops:scan` | since 0.48.0, opt-in `--oops`: the OOPS! scan of the generated ontology completed | `pass` when no pitfall was found; `not_run` when the service is unreachable or its response cannot be read; `error` when the ontology cannot be saved for upload |
+| ontop | `ontop:<entity>` | since 0.48.0, optional diagnostic stage: Ontop's SPARQL-to-SQL membership answers for the entity equal the keys a direct SQL read of its table returns | `fail` on a row-set disagreement (`ontop_only`, `sxc_only` counts); `not_run` (`ontop_unavailable`, `ontop_properties_missing`, `multi_column_key`); `error` on an Ontop execution failure |
 | reason | `owl:consistency` | HermiT finds the ontology consistent | `fail`; `error` (SQLSTATE or `reasoner_error`); `not_run` (`resource_limit`) |
 | reason | `owl:explanation` | requested same-HermiT explanation completed all retained-deletion checks over generated axiom groups; original consistency failure remains; since 0.14.0, detail `uniqueness` is `unique` only when removing each retained group alone from the full set is consistent, `not_unique` when one removal stays inconsistent | `not_run` on caps, deadline, initial-consistent disagreement or reasoner/worker errors; no independent or global-minimum proof; `uniqueness` stays `not_proven` when its checks hit caps, deadline or errors, or a repeated `ontology.no_children` value or edge would generate one axiom twice |
 | grain | `grain:c` | composition prefix only; never emitted as a standalone check | Adding an ordinal and obligation produces the contract/evidence families below |
@@ -1200,8 +1205,8 @@ more id segments.
 | 2 | doctor, demo, cube, semantic-preflight, report | every id | structural | the environment, the demo load, the served model, an offline preflight, report bookkeeping: one side |
 | 3 | build | `shape:<id>`, `closure:<h>`, `rule_view:<id>`, `rule_subjects:view` | structural | a rule on the source data, or the build's own outcome: one side |
 | 4 | build | `closure_apply:<h>` | generated | the closure table against a recomputation by the same builder in the same transaction |
-| 5 | reason | `shacl:meta:generated`, `owl:consistency`, `owl:explanation`, `scope:shacl`, `scope:owl`, `v5:witness:<name>` | structural | the generated shapes' syntax, the ontology's consistency, parts left out, and synthetic graphs the engine wrote: one side, not this data |
-| 6 | reason | `shacl:pair:<id>`, `shacl:<id>`, `v5:defined:<name>`, `v5:closure:<h>` | generated | both sides come from one shape entry or one ontology definition; the OWL closure is built by the ontology generator and compared with the generated closure table (a second engine is not an independent side) |
+| 5 | reason | `shacl:meta:generated`, `owl:consistency`, `owl:explanation`, `scope:shacl`, `scope:owl`, `v5:witness:<name>`, `oops:<code>`, `oops:scan` | structural | the generated shapes' syntax, the ontology's consistency, parts left out, synthetic graphs the engine wrote, and an external pitfall scan's judgement on the generated ontology: one side, not this data |
+| 6 | reason | `shacl:pair:<id>`, `shacl:<id>`, `shacl:gold:<id>`, `owl:elk`, `v5:defined:<name>`, `v5:closure:<h>` | generated | both sides come from one shape entry or one ontology definition; the OWL closure is built by the ontology generator and compared with the generated closure table (a second engine is not an independent side) |
 | 7 | verify | `v1:<gold>`, `v2:<gold>:<stratum>` | authored (generated when the gold SQL contains generated text, unclassified without a recorded gold kind) | one side is the rows of a gold SQL file a person wrote; authored says who wrote it, not that it is right |
 | 8 | verify | `v3:closure_oracle:<h>` | recomputed | the raw edges recomputed in Python by code that imports no generator module |
 | 9 | verify | `v3:*`, `v3w:*` | generated | Cube against SQL built from the configuration by generator code (the measure filter, the closure table), or Cube against Cube |
@@ -1583,7 +1588,7 @@ See [the full input and replay contract](../skills/semantic-crosscheck/reference
 
 ## Optional diagnostic contracts
 
-The [diagnostic design](diagnostic-contracts.md) defines three bounded opt-in paths. [SHACL repair](shacl-repair.md) binds independent reports and explicit target/immutable obligations to the same supported shapes before and after. [Grain contracts](grain.md) bind intended operation/key provenance independently of configuration and check real visible key/join assumptions. [OWL explanations](owl-explanations.md) preserve inconsistency and localize sufficient generated-axiom groups using the same reasoner; incomplete searches never certify minimality, and only finished full-set checks report a unique explanation over those groups.
+The [diagnostic design](diagnostic-contracts.md) defines three bounded opt-in paths. [SHACL repair](shacl-repair.md) binds independent reports and explicit target/immutable obligations to the same supported shapes before and after. [Grain contracts](grain.md) bind intended operation/key provenance independently of configuration and check real visible key/join assumptions. [OWL explanations](owl-explanations.md) preserve inconsistency and localize sufficient generated-axiom groups using the same reasoner; incomplete searches never certify minimality, and only finished full-set checks report a unique explanation over those groups. Since v0.48.0 the [Ontop diagnostic](ontop.md) compares Ontop SPARQL-to-SQL membership answers with direct SQL keys per entity; it is outside the default report verdict.
 
 Standalone grain and shacl_repair results are not added to PIPELINE or promoted into default report success. Existing source revision probes and default semantics remain unchanged. Alias guards run before cleanup/failure writes; unverified aliases suppress writes. New stages return counts/ids/digests only. These features do not discharge current general-grain, shared-snapshot, full-SHACL or independent-reasoner limitations.
 
@@ -1685,10 +1690,35 @@ the verdict the same under either reading.
   `report` without changing default report verdicts; passing `expect` cases with zero expected, gold and Cube rows set
   `empty = true` in `detail` and record a `not_proven` line.
 
+## v0.48.0 external oracles
+
+Five opt-in external oracles are added as second opinions; none of them
+changes a verdict, and a missing oracle leaves its checks `not_run`.
+
+- **Ontop** ([ontop.md](ontop.md)): the `ontop` diagnostic stage compares
+  Ontop SPARQL-to-SQL membership answers with direct SQL keys per entity
+  (`ontop:<entity>`). Ontop is not bundled; a JDBC properties file is
+  required because SXC never hands Ontop the DSN password.
+- **pySHACL gold** ([shacl-engines.md](shacl-engines.md)): `reason
+  --shacl-gold` validates each SHACL value group a second time with OWL-RL
+  inference and reports `shacl:gold:<id>`; a disagreement means the answer
+  depends on inference the pipeline does not run.
+- **ELK** ([elk.md](elk.md)): `owl_profile.detect_profile` labels the
+  ontology EL only when no complement and no inverse property is used;
+  `reason --elk` classifies an EL ontology with an ELK wrapper and reports
+  `owl:elk`. HermiT is not replaced.
+- **OOPS!** ([oops.md](oops.md)): `reason --oops` uploads the generated
+  ontology to the OOPS! REST API and reports one `oops:<code>` check per
+  pitfall; an unreachable service leaves `oops:scan` `not_run`.
+- **Trav-SHACL ordering and shacl-engine** ([shacl-engines.md](shacl-engines.md)):
+  value groups are validated cheapest-first (Trav-SHACL's idea only; its
+  GPL-3.0 code is never copied or integrated), and `shacl_engine.py` defines
+  the contract for a shacl-engine (MIT) comparison with pySHACL.
+
 ## Optional verification of independent evidence
 
-For declared view dependencies, per-fact contributions, as-of stock and executed parameter pairs, see the [v0.40.0 verification guides](https://github.com/Technoetic/semantic-crosscheck/blob/v0.47.0/docs/releases/v0.40.0.md).
+For declared view dependencies, per-fact contributions, as-of stock and executed parameter pairs, see the [v0.40.0 verification guides](https://github.com/Technoetic/semantic-crosscheck/blob/v0.48.0/docs/releases/v0.40.0.md).
 
-Gold lineage uses a fresh traversal budget for each reference query. The [date-window example](parameter-pair-coverage.md) combines V2 comparison coverage with independently authored expected rows to detect a shared filter omission. See the [v0.41.0 checks](https://github.com/Technoetic/semantic-crosscheck/blob/v0.47.0/docs/releases/v0.41.0.md).
+Gold lineage uses a fresh traversal budget for each reference query. The [date-window example](parameter-pair-coverage.md) combines V2 comparison coverage with independently authored expected rows to detect a shared filter omission. See the [v0.41.0 checks](https://github.com/Technoetic/semantic-crosscheck/blob/v0.48.0/docs/releases/v0.41.0.md).
 
 The [deployed view check](gold-lineage.md) compares direct relation dependencies before crediting the declared lineage. The [parameter audit](parameter-pair-coverage.md) can measure explicitly selected triples on the same V2 schedule. The [temporal BOM example](temporal-bom.md) independently checks how overlapping validity intervals affect scalar and grouped counts.

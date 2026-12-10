@@ -85,6 +85,12 @@ Since v0.28.0, two additional explicitly selected diagnostics are available:
 
 Both diagnostics remain outside default report authority. Never replace operational V1–V5 coverage with these results. V3 additive summation now uses bounded exact arithmetic independent of the surrounding Decimal context; exceeding a bound cannot certify equality.
 
+Since v0.48.0, one more explicitly selected diagnostic is available:
+
+- `ontop --config PATH --properties FILE`: compare Ontop SPARQL-to-SQL membership answers with direct SQL keys per entity ([command](../../commands/xc-ontop.md), [contract](../../docs/ontop.md)). Ontop is not bundled: set `SXC_ONTOP` or put `ontop` on PATH. A JDBC properties file is required because Ontop connects to the database itself and SXC never hands it the DSN password. Ontop's answers and the direct SQL read use different snapshots; a disagreement is reported, never silently dropped. The stage is diagnostic and its `ontop:<entity>` checks are not part of the default report verdict.
+
+Since v0.48.0, `reason` also takes three opt-in oracle flags, each of which adds checks without changing any existing verdict: `--shacl-gold` validates each SHACL value group a second time with pySHACL under OWL-RL inference (`shacl:gold:<id>`, [SHACL engines](../../docs/shacl-engines.md)); `--elk` classifies an EL-profile ontology with ELK and cross-checks HermiT (`owl:elk`, [ELK routing](../../docs/elk.md)); `--oops` uploads the generated ontology to the OOPS! service and reports its pitfalls (`oops:<code>`, [OOPS! scan](../../docs/oops.md)). A missing engine or unreachable service leaves the new checks `not_run`.
+
 Since v0.15.0: authored expectation cases may opt into opaque-byte
 `spec_source` pins ([source bindings](../../docs/knowledge-sources.md)). A
 noncurrent source gates cases before DB; completion drift demotes affected

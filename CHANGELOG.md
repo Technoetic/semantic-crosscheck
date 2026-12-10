@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.48.0] - 2026-12-10
+
+- Add five external-oracle diagnostics (Ontop, pySHACL gold, ELK, OOPS!, shacl-engine) and a Trav-SHACL-inspired SHACL ordering, all opt-in and never changing a verdict when the oracle is missing or disagrees:
+  - Ontop adapter (`ontop.py`, stage `ontop`, command `/xc-ontop`): builds an `.obda` mapping and a minimal Turtle ontology from the configuration, asks Ontop for SPARQL membership answers per entity, and compares them with direct SQL keys (`ontop:<entity>`). Ontop is not bundled (`SXC_ONTOP` or `ontop` on PATH); a JDBC properties file is required because SXC never hands Ontop the DSN password. Missing engine or properties leaves every entity `not_run`; multi-column-key entities are `not_run`.
+  - pySHACL gold (`pyshacl_gold.py`, `reason --shacl-gold`): validates each SHACL value group a second time with OWL-RL inference (`inference="owlrl"`) in a second read-only snapshot and reports `shacl:gold:<id>`; a gold disagreement never changes the `shacl:<id>` verdict. Without pySHACL every gold check is `not_run`.
+  - ELK routing (`owl_profile.py`, `elk.py`, `reason --elk`): detects the OWL profile (EL only when no complement and no inverse property is used; otherwise DL) and, for EL ontologies, classifies the generated ontology with an ELK wrapper (`SXC_ELK_JAR` or `elk` on PATH, `classify <ontology.owl>` printing `subclass <sub> <super>` lines) and reports `owl:elk`. HermiT is not replaced; a DL ontology leaves only a `not_proven` line.
+  - OOPS! scan (`oops.py`, `reason --oops`): uploads the generated ontology to the OOPS! REST API (`https://oops.linkeddata.es/rest`, `SXC_OOPS_ENDPOINT` override) and reports one `oops:<code>` check per pitfall (Critical fails, otherwise pass) plus `oops:scan`. Unreachable service leaves `oops:scan` `not_run` and changes nothing else. Licence unverified at release time; see [docs/oops.md](docs/oops.md).
+  - Trav-SHACL ordering (`shacl_order.py`, idea only — GPL-3.0 code is never copied or integrated): `shacl_check` now validates value groups cheapest-first by exported rows; results are keyed by shape id, so the order never changes an answer. shacl-engine adapter (`shacl_engine.py`, MIT): `SXC_SHACL_ENGINE` or `shacl-engine` on PATH, `validate --shapes <shapes.ttl> --data <data.ttl>` printing JSON `{"conforms", "results"}`, with `compare_with_pyshacl()` for a pySHACL comparison.
+  - New tests `tests/test_v0480_external_oracles.py` (51 tests, all passing locally) and docs [docs/ontop.md](docs/ontop.md), [docs/elk.md](docs/elk.md), [docs/oops.md](docs/oops.md), [docs/shacl-engines.md](docs/shacl-engines.md). Licence notices: Ontop, ELK and pySHACL are Apache-2.0; shacl-engine is MIT; Trav-SHACL is GPL-3.0 and is used as an idea only. No registry entry is added here; registry updates follow the push.
+- No stage reads the new records by default: verdicts, stage outputs and default report bytes are unchanged unless the new flags are passed. See the [release notes](docs/releases/v0.48.0.md).
+
 ## [0.47.0] - 2026-12-09
 
 - Add `disagreement_triage()` to `disagreement.py`: a diagnostic that classifies a list of disagreements in three stages — `unexplained`, `needs_confirmation`, `explained_or_accepted` — and reports the declared explanation checks beside the items they explain, so a suppressed disagreement or a check that never ran cannot read as agreement.
@@ -1358,6 +1369,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.48.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.48.0
 [0.47.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.47.0
 [0.46.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.46.0
 [0.45.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.45.0

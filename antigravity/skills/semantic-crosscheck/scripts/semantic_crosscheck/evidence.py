@@ -67,11 +67,12 @@ RULES = (
          "generated", "the closure table against a recomputation by the same builder in the same transaction"),
     Rule(("reason",),
          (("shacl", "meta", "generated"), ("owl", "consistency"), ("owl", "explanation"), ("scope", "shacl"),
-          ("scope", "owl"), ("v5", "witness", "<name>")),
-         "structural", "the generated shapes' syntax, the ontology's consistency, parts left out, and synthetic "
-                       "graphs the engine wrote: one side, not this data"),
-    Rule(("reason",), (("shacl", "pair", "<id>"), ("shacl", "<id>"), ("v5", "defined", "<name>"),
-                       ("v5", "closure", "<h>")),
+          ("scope", "owl"), ("v5", "witness", "<name>"), ("oops", "<code>"), ("oops", "scan")),
+         "structural", "the generated shapes' syntax, the ontology's consistency, parts left out, synthetic graphs "
+                       "the engine wrote, and an external pitfall scan's judgement on the generated ontology: one "
+                       "side, not this data"),
+    Rule(("reason",), (("shacl", "pair", "<id>"), ("shacl", "<id>"), ("shacl", "gold", "<id>"),
+                       ("owl", "elk"), ("v5", "defined", "<name>"), ("v5", "closure", "<h>")),
          "generated", "both sides come from one shape entry or one ontology definition; the OWL closure is built by "
                       "the ontology generator and compared with the generated closure table (a second engine is "
                       "not an independent side)"),

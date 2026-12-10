@@ -44,6 +44,7 @@ rdflib and pyshacl are imported lazily: only the reason stage needs them.
 from decimal import Decimal
 
 from . import canon, db, ident, naming, shapes
+from . import shacl_order
 
 RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 SNAPSHOT_SQL = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
@@ -392,7 +393,10 @@ def run(conn, cfg, shapes_ttl_text: str) -> dict[str, dict]:
         fetched, rows = _limited_fetch(conn, cfg, grouped)
         sql = {s.id: sql_keys(conn, cfg, s) for s in planned}
     total, graph_of_shapes, out = sum(rows.values()), shapes_graph(shapes_ttl_text), {}
-    for name, members in grouped:
+    # Trav-SHACL ordering (shacl_order): validate the cheapest value group
+    # first, so a failing group fails after the cheap groups have answered.
+    # The results are keyed by shape id, so the order never changes an answer.
+    for name, members in shacl_order.order_groups(grouped, rows):
         entry = {"rows": total, "group": name, "group_rows": rows[name]}
         try:
             found = focus_keys(cfg, members, validate(build_graph(cfg, members, *fetched.pop(name)), graph_of_shapes))

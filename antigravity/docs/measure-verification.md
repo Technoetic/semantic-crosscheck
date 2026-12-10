@@ -29,4 +29,4 @@ python skills/semantic-crosscheck/scripts/sxc.py measure-oracle --config example
 python skills/semantic-crosscheck/scripts/sxc.py measure-oracle --config examples/measure-verification/crosscheck.toml --spec examples/measure-verification/stock.json --out .sxc-probe
 ```
 
-The three comparison exit codes are 0, 1 and 0. Each call replaces its own receipt. The [full-stack regression](https://github.com/Technoetic/semantic-crosscheck/blob/v0.47.0/tests/test_measure_verification_pg.py) also runs the once-per-fact positive control and both incorrect stock aggregations through the normal CLI.
+The three comparison exit codes are 0, 1 and 0. Each call replaces its own receipt. The [full-stack regression](https://github.com/Technoetic/semantic-crosscheck/blob/v0.48.0/tests/test_measure_verification_pg.py) also runs the once-per-fact positive control and both incorrect stock aggregations through the normal CLI.

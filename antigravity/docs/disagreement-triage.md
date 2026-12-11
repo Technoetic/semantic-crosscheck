@@ -1,4 +1,4 @@
-# Not-applicable layers and three-way disagreement separation (v0.45.0, v0.47.0)
+# Not-applicable layers and three-way disagreement separation (v0.45.0–v0.49.0)
 
 Two rules that say *why* two layers disagree, not just *that* they do. Both
 live in `semantic_crosscheck/disagreement.py`, a pure-stdlib module that
@@ -133,7 +133,68 @@ computed for it — including the cases where the check could not be performed
 ("fewer than 2 periods", "no DR4 + DR3 pair"). "Checked and suppressed" and
 "not checked" are different answers, and the caller is told which is which.
 
-## 5. What this does not prove
+## 5. Correlated & shared-cohort three-cornered hat (v0.49.0)
+
+`three_cornered_hat_weighted` assumes every source is independent and that all
+declared sigmas share a comparable origin. In practice, two layers can share an
+upstream snapshot or cohort, carry correlated errors (Raveri & Hu, arXiv
+[1806.04649](https://arxiv.org/abs/1806.04649); Lemos et al., arXiv
+[1910.07820](https://arxiv.org/abs/1910.07820); DES Y6, arXiv
+[2610.03447](https://arxiv.org/abs/2610.03447)), or mix model self-estimates
+with measured uncertainties (BioQ `/overlay` and `/structure`).
+
+`three_cornered_hat_correlated` adds three explicit guards while keeping zero
+external dependencies:
+
+- **Uncertainty-origin guard (`uncertainty_origins`)**: every source declares
+  `"measured"`, `"self_estimate"`, or `"model_derived"`. Mixing
+  `"self_estimate"` and `"measured"` fails closed with
+  `error_kind: "undetermined"`, `reason: "incompatible_uncertainty_origins"`.
+- **Shared-cohort collapsing (`cohorts`)**: sources sharing a cohort tag are
+  collapsed into one effective source using a conservative non-shrinking sigma
+  so duplicate witnesses cannot artificially shrink reference variance. If fewer
+  than `min_sources` independent cohorts remain, the result is `unresolved`
+  (`reason: "too_few_independent_cohorts"`).
+- **Correlated GLS tension (`correlations`)**: accepts a symmetric,
+  strictly positive-definite correlation matrix (validated by pure-stdlib
+  Cholesky) and computes the exact GLS residual variance
+  `Var(y_i - mu_peers) = sigma_i^2 - 2 w^T Sigma_{P,i} + 1 / (1^T Sigma_PP^-1 1)`.
+  When correlations are zero it reduces identically to
+  `three_cornered_hat_weighted`.
+
+## 6. Distribution-free Mondrian conformal check (v0.49.0)
+
+`mondrian_conformal_check` checks whether test residuals respect the finite-sample
+conformal quantile `k = ceil((n + 1)(1 - alpha))` within each stratum without
+assuming Gaussianity (Mendes et al., arXiv
+[2602.19363](https://arxiv.org/abs/2602.19363); Giertych et al., arXiv
+[2412.10544](https://arxiv.org/abs/2412.10544)). Strata with fewer than
+`min_per_stratum` points or where `k > n` are flagged `underpowered` rather than
+reporting vacuous coverage. Stratum keys, raw residuals, and quantile values are
+never returned.
+
+## 7. Readiness, permutation null, supersession cycles, serving freshness, and ordered windows (v0.49.0)
+
+- **`disagreement.claim_readiness(spec)`** (BioQ `/cooccur`): separates
+  `claim_allowed` (strong cross-layer claim) from `descriptive_claim_allowed`
+  (summary of observed counts only) with closed `blocking_reasons` and `warnings`.
+- **`disagreement.null_control_summary(observed_rate, null_rates)`** (BioQ
+  `/cell_neighbour`): exact +1-smoothed permutation p-value
+  `(1 + exceedances) / (1 + permutations)` with underpowered-budget detection
+  when `1 / (1 + N) > alpha`.
+- **`disagreement.supersession_audit(redirects)`** (BioQ `/pubchem_preferred`):
+  detects mutual-redirect cycles, self-loops, max acyclic hops, and unmapped
+  targets (`unmapped_targets_live_or_never_issued`) without echoing any ID.
+- **`disagreement.serving_freshness_audit(spec)`** (AstroQ `/freshness`):
+  compares build vs serving generation without echoing either string
+  (`serving_current`), checks snapshot staleness, and counts pre-flip
+  positive-control `guard_checks` (`flip_safe`).
+- **`population_scope.ordered_window_scope(spec)`** (BioQ `/variant`): separates
+  `ordered_window` (`LIMIT`/cursor-ordered slices) from `full` populations and
+  `uniform_sample`s, setting `extrema_valid: False` and
+  `population_inference_valid: False` when an ordered window is truncated.
+
+## 8. What this does not prove
 
 - `unambiguous` says which source stands apart from the others; it does not
   say that source is wrong. Three sources can agree and all be wrong the same

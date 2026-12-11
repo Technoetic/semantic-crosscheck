@@ -1,33 +1,35 @@
-"""Not-applicable layer status and three-way error separation (v0.45.0; v0.47.0).
+"""Not-applicable layer status and three-way error separation (v0.45.0–v0.49.0).
 
-Two ideas borrowed from BioQ's `/whereis` contract, kept inside one pure-stdlib
-module that imports no generator module:
+Pure-stdlib module importing no generator module:
 
-  * a layer that *cannot address* a check is `not_applicable`, not "unavailable"
-    and not "absent" — BioQ reports `hit | miss | unavailable | timeout | error |
-    not_applicable` and says a miss of an inapplicable layer is neither a hit nor
-    a miss;
-  * an absence is proven only when every applicable layer answered
-    (`absent_everywhere_is_proven`), never when some layer was unable to look.
+  * v0.45.0: BioQ `/whereis` six-status layer accounting (`not_applicable` is
+    neither hit nor miss; absence proven only when every applicable layer
+    answered `miss` and none failed) and unweighted `three_cornered_hat`
+    (Survey of Surveys, arXiv 2110.09316).
+  * v0.46.0: uncertainty-weighted `three_cornered_hat_weighted` (Survey of
+    Surveys DR3, arXiv 2611.07936).
+  * v0.47.0: AstroQ `/object/anomalies` & `/known` `disagreement_triage`
+    (three-stage item split alongside explicit check trace).
+  * v0.49.0: correlated & shared-cohort three-cornered hat with self-estimate
+    guard (`three_cornered_hat_correlated`: Raveri & Hu arXiv 1806.04649,
+    Lemos et al. arXiv 1910.07820, DES Y6 arXiv 2610.03447, BioQ `/overlay` &
+    `/structure`), distribution-free Mondrian conformal check
+    (`mondrian_conformal_check`: Mendes et al. arXiv 2602.19363, Giertych
+    et al. arXiv 2412.10544), claim-vs-descriptive readiness gate
+    (`claim_readiness`: BioQ `/cooccur`), permutation null control
+    (`null_control_summary`: BioQ `/cell_neighbour`), identifier supersession
+    cycle audit (`supersession_audit`: BioQ `/pubchem_preferred`), and
+    pre-flip positive-control / serving freshness audit
+    (`serving_freshness_audit`: AstroQ `/freshness`).
 
-The error side is then split three ways with the three-cornered-hat idea from
-astro metrology (Survey of Surveys, 2110.09316): with three independent
-sources that carry the same quantity, each source's residual against the
-mean of the other two separates a source that is off by its own bias from a
-source that merely disagrees with one other.
-
-Only counts and closed-enum labels are returned: never ids, keys, values,
-SQL, table names or paths.
-
-v0.47.0 adds the *items* half, borrowed from AstroQ's `/object/anomalies`
-(and its `/known` rule that `known: null` means undetermined, not novel):
-a list of disagreement items is classified in three stages, and the
-explanation checks that ran are reported beside the items they explain, so a
-suppressed disagreement or a failed check cannot read as agreement.
+Only counts, booleans, rounded dimensionless statistics, and closed-enum
+labels are returned: never ids, keys, values, sigmas, SQL, table names,
+cohort names, generation strings, or paths.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 SCHEMA_VERSION = 1
@@ -541,5 +543,1162 @@ def disagreement_triage(spec: dict[str, Any]) -> dict[str, Any]:
         },
         "explanations": explanations,
         "all_checks_agree": agree,
+        "caveats": caveats,
+    }
+
+
+# --- v0.49.0: correlated tension, conformal checks, readiness, null, cycles, freshness ---
+
+UNCERTAINTY_ORIGINS = ("measured", "self_estimate", "model_derived")
+CONFORMAL_STATUSES = ("calibrated", "coverage_shortfall", "underpowered", "undetermined")
+READINESS_VERDICTS = ("claim_ready", "descriptive_only", "blocked")
+NULL_CONTROL_STATUSES = (
+    "signal_above_null",
+    "indistinguishable_from_null",
+    "underpowered",
+    "undetermined",
+)
+SUPERSESSION_STATUSES = ("acyclic", "cycle_detected", "empty", "undetermined")
+FRESHNESS_STATUSES = (
+    "current_and_guarded",
+    "serving_behind_build",
+    "guard_failed",
+    "stale",
+    "undetermined",
+)
+GUARD_CHECK_STATUSES = ("pass", "fail", "skipped", "error")
+
+
+def _cholesky(matrix: list[list[float]]) -> list[list[float]] | None:
+    """Lower-triangular Cholesky factor L of symmetric positive-definite `matrix`.
+
+    Uses a diagonal-scaled tolerance (`1e-12 * matrix[i][i]`) so positive
+    definiteness is scale-invariant across arbitrary sigma units.
+    """
+    n = len(matrix)
+    chol = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        base_diag = matrix[i][i]
+        if not math.isfinite(base_diag) or base_diag <= 0.0:
+            return None
+        for j in range(i + 1):
+            total = sum(chol[i][k] * chol[j][k] for k in range(j))
+            if i == j:
+                diag = base_diag - total
+                if not math.isfinite(diag) or diag <= 1e-12 * base_diag:
+                    return None
+                chol[i][j] = math.sqrt(diag)
+            else:
+                chol[i][j] = (matrix[i][j] - total) / chol[j][j]
+    return chol
+
+
+def _solve_spd(chol: list[list[float]], rhs: list[float]) -> list[float]:
+    """Solve (L L^T) x = rhs given lower-triangular Cholesky factor L."""
+    n = len(rhs)
+    y = [0.0] * n
+    for i in range(n):
+        acc = rhs[i] - sum(chol[i][k] * y[k] for k in range(i))
+        y[i] = acc / chol[i][i]
+    x = [0.0] * n
+    for i in range(n - 1, -1, -1):
+        acc = y[i] - sum(chol[k][i] * x[k] for k in range(i + 1, n))
+        x[i] = acc / chol[i][i]
+    return x
+
+
+def _lookup_correlation(
+    correlations: dict[Any, Any], a: str, b: str
+) -> tuple[bool, float]:
+    """Return `(valid, rho)` for pair `(a, b)` checking all representations for consistency."""
+    found_vals: list[float] = []
+    for pair in ((a, b), (b, a)):
+        if pair in correlations:
+            val = _value(correlations[pair])
+            if val is None or abs(val) >= 1.0:
+                return False, 0.0
+            found_vals.append(val)
+    for src, dst in ((a, b), (b, a)):
+        if src in correlations:
+            sub = correlations[src]
+            if not isinstance(sub, dict):
+                return False, 0.0
+            if dst in sub:
+                val = _value(sub[dst])
+                if val is None or abs(val) >= 1.0:
+                    return False, 0.0
+                found_vals.append(val)
+    if not found_vals:
+        return True, 0.0
+    first = found_vals[0]
+    if any(abs(v - first) > 1e-9 for v in found_vals[1:]):
+        return False, 0.0
+    return True, first
+
+
+def _build_covariance(
+    names: list[str], sigmas: dict[str, float], correlations: dict[Any, Any] | None
+) -> list[list[float]] | None:
+    """Validate correlation matrix (strictly PD) and return covariance matrix."""
+    n = len(names)
+    corr = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+    if correlations is not None:
+        if not isinstance(correlations, dict):
+            return None
+        for i in range(n):
+            a = names[i]
+            if a in correlations:
+                sub = correlations[a]
+                if not isinstance(sub, dict):
+                    return None
+                if a in sub:
+                    diag_val = _value(sub[a])
+                    if diag_val is None or abs(diag_val - 1.0) > 1e-9:
+                        return None
+            if (a, a) in correlations:
+                diag_val = _value(correlations[(a, a)])
+                if diag_val is None or abs(diag_val - 1.0) > 1e-9:
+                    return None
+            for j in range(i + 1, n):
+                b = names[j]
+                ok, rho_ab = _lookup_correlation(correlations, a, b)
+                if not ok:
+                    return None
+                corr[i][j] = rho_ab
+                corr[j][i] = rho_ab
+        if _cholesky(corr) is None:
+            return None
+    cov = [
+        [corr[i][j] * sigmas[names[i]] * sigmas[names[j]] for j in range(n)]
+        for i in range(n)
+    ]
+    if _cholesky(cov) is None:
+        return None
+    return cov
+
+
+def _correlated_z(
+    vec: list[float], cov: list[list[float]], target: int, peers: list[int]
+) -> float | None:
+    """GLS correlated z-score of `target` against `peers` under covariance `cov`."""
+    sub_cov = [[cov[r][c] for c in peers] for r in peers]
+    chol = _cholesky(sub_cov)
+    if chol is None:
+        return None
+    ones = [1.0] * len(peers)
+    u = _solve_spd(chol, ones)
+    denom = sum(u)
+    if not math.isfinite(denom) or denom <= 0.0:
+        return None
+    weights = [val / denom for val in u]
+    ref = sum(weights[k] * vec[peers[k]] for k in range(len(peers)))
+    cross = sum(weights[k] * cov[peers[k]][target] for k in range(len(peers)))
+    variance = cov[target][target] - 2.0 * cross + 1.0 / denom
+    if not math.isfinite(variance) or variance <= 0.0:
+        return None
+    return abs(vec[target] - ref) / math.sqrt(variance)
+
+
+def _collapse_cohorts(
+    numbers: dict[str, float],
+    sigmas: dict[str, float],
+    cohorts: dict[str, Any],
+) -> tuple[list[str], dict[str, float], dict[str, float], int] | None:
+    """Collapse sources sharing a cohort tag into one conservative effective source."""
+    groups: dict[str, list[str]] = {}
+    for name in numbers:
+        raw_tag = cohorts.get(name)
+        if not isinstance(raw_tag, str) or not raw_tag.strip():
+            return None
+        groups.setdefault(raw_tag.strip(), []).append(name)
+    collapsed = sum(1 for members in groups.values() if len(members) > 1)
+    eff_names: list[str] = []
+    eff_nums: dict[str, float] = {}
+    eff_sigs: dict[str, float] = {}
+    for idx, members in enumerate(groups.values()):
+        key = f"cohort_{idx}"
+        eff_names.append(key)
+        if len(members) == 1:
+            only = members[0]
+            eff_nums[key] = numbers[only]
+            eff_sigs[key] = sigmas[only]
+        else:
+            # Scale by min sigma before squaring so every term stays in [0, 1] with total_w >= 1.0 (zero overflow across IEEE-754).
+            s_min = min(sigmas[m] for m in members)
+            inv_var = [(s_min / sigmas[m]) ** 2 for m in members]
+            total_w = sum(inv_var)
+            alpha = [w / total_w for w in inv_var]
+            eff_nums[key] = sum(alpha[k] * numbers[members[k]] for k in range(len(members)))
+            # rho -> 1 conservative sigma: linear combination of sigmas (zero false 1/sqrt(k) shrinkage)
+            eff_sigs[key] = sum(alpha[k] * sigmas[members[k]] for k in range(len(members)))
+    return eff_names, eff_nums, eff_sigs, collapsed
+
+
+def _validate_origins(
+    usable: dict[str, Any], origins: dict[str, Any] | None
+) -> tuple[str | None, list[str]]:
+    """Reject unknown uncertainty origins and refuse mixing self_estimate with measured."""
+    if origins is None:
+        return None, []
+    if not isinstance(origins, dict):
+        return "uncertainty_origin_invalid", ["uncertainty_origin_invalid"]
+    seen: set[str] = set()
+    for name in usable:
+        origin = origins.get(name)
+        if not isinstance(origin, str) or origin not in UNCERTAINTY_ORIGINS:
+            return "uncertainty_origin_invalid", ["uncertainty_origin_invalid"]
+        seen.add(origin)
+    if "self_estimate" in seen and "measured" in seen:
+        return "incompatible_uncertainty_origins", ["mixed_self_estimate_and_measured"]
+    caveats = ["self_estimate_only"] if seen == {"self_estimate"} else []
+    return None, caveats
+
+
+def _correlated_record(
+    *,
+    raw_sources: int,
+    effective_sources: int,
+    collapsed_cohorts: int,
+    compared: int,
+    isolated: int,
+    error_kind: str,
+    reason: str,
+    scale: str,
+    correlated: bool,
+    max_z: float | None,
+    caveats: list[str],
+) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "raw_sources": raw_sources,
+        "effective_sources": effective_sources,
+        "collapsed_cohorts": collapsed_cohorts,
+        "residuals_compared": compared,
+        "isolated_sources": isolated,
+        "error_kind": error_kind,
+        "reason": reason,
+        "uncertainty_scale": scale,
+        "correlated": correlated,
+        "max_z_excluded": None if max_z is None else round(max_z, 6),
+        "caveats": caveats,
+    }
+
+
+def three_cornered_hat_correlated(
+    values: dict[str, Any],
+    uncertainties: dict[str, Any],
+    *,
+    scale: str = "absolute",
+    rel_tol: float = 3.0,
+    min_sources: int = 3,
+    cohorts: dict[str, Any] | None = None,
+    correlations: dict[Any, Any] | None = None,
+    uncertainty_origins: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Correlated and shared-cohort three-cornered hat with self-estimate guard (v0.49.0).
+
+    Extends `three_cornered_hat_weighted` for real multi-source dependencies:
+      * refuses mixing `self_estimate` and `measured` uncertainties (BioQ `/structure`);
+      * collapses sources sharing an upstream `cohort` into one non-shrinking
+        effective source (BioQ `/overlay`);
+      * accounts for a positive-definite off-diagonal correlation matrix via
+        exact GLS residual variance (Raveri & Hu arXiv:1806.04649; Lemos et al.
+        arXiv:1910.07820; DES Y6 arXiv:2610.03447).
+
+    Returns only counts, booleans, rounded max z-score and closed labels.
+    """
+    safe_scale = scale if scale in UNCERTAINTY_SCALES else "unknown"
+    tol_val = _value(rel_tol)
+    if (
+        not isinstance(values, dict)
+        or tol_val is None
+        or tol_val <= 0.0
+        or type(min_sources) is not int
+        or min_sources < 1
+    ):
+        return _correlated_record(
+            raw_sources=0,
+            effective_sources=0,
+            collapsed_cohorts=0,
+            compared=0,
+            isolated=0,
+            error_kind="undetermined",
+            reason="invalid_parameters",
+            scale=safe_scale,
+            correlated=correlations is not None,
+            max_z=None,
+            caveats=["invalid_parameters"],
+        )
+
+    usable = {name: value for name, value in values.items() if _value(value) is not None}
+    raw_count = len(usable)
+    sigmas = _uncertainties(usable, uncertainties, scale)
+    if sigmas is None:
+        return _correlated_record(
+            raw_sources=raw_count,
+            effective_sources=0,
+            collapsed_cohorts=0,
+            compared=0,
+            isolated=0,
+            error_kind="undetermined",
+            reason="uncertainty_missing_or_invalid",
+            scale=safe_scale,
+            correlated=correlations is not None,
+            max_z=None,
+            caveats=["uncertainty_missing_or_invalid"],
+        )
+
+    origin_err, caveats = _validate_origins(usable, uncertainty_origins)
+    if origin_err is not None:
+        return _correlated_record(
+            raw_sources=raw_count,
+            effective_sources=raw_count,
+            collapsed_cohorts=0,
+            compared=0,
+            isolated=0,
+            error_kind="undetermined",
+            reason=origin_err,
+            scale=scale,
+            correlated=correlations is not None,
+            max_z=None,
+            caveats=caveats,
+        )
+
+    numbers = {name: _value(usable[name]) or 0.0 for name in usable}
+    eff_names = list(numbers)
+    eff_nums = numbers
+    eff_sigs = sigmas
+    collapsed = 0
+    if cohorts is not None:
+        if not isinstance(cohorts, dict):
+            return _correlated_record(
+                raw_sources=raw_count,
+                effective_sources=0,
+                collapsed_cohorts=0,
+                compared=0,
+                isolated=0,
+                error_kind="undetermined",
+                reason="invalid_cohorts",
+                scale=scale,
+                correlated=correlations is not None,
+                max_z=None,
+                caveats=caveats + ["invalid_cohorts"],
+            )
+        grouped = _collapse_cohorts(numbers, sigmas, cohorts)
+        if grouped is None:
+            return _correlated_record(
+                raw_sources=raw_count,
+                effective_sources=0,
+                collapsed_cohorts=0,
+                compared=0,
+                isolated=0,
+                error_kind="undetermined",
+                reason="invalid_cohorts",
+                scale=scale,
+                correlated=correlations is not None,
+                max_z=None,
+                caveats=caveats + ["invalid_cohorts"],
+            )
+        eff_names, eff_nums, eff_sigs, collapsed = grouped
+        if collapsed > 0:
+            caveats.append("shared_cohort_collapsed")
+            if correlations is not None:
+                return _correlated_record(
+                    raw_sources=raw_count,
+                    effective_sources=len(eff_names),
+                    collapsed_cohorts=collapsed,
+                    compared=0,
+                    isolated=0,
+                    error_kind="undetermined",
+                    reason="correlations_on_collapsed_cohorts_unsupported",
+                    scale=scale,
+                    correlated=True,
+                    max_z=None,
+                    caveats=caveats + ["correlations_on_collapsed_cohorts_unsupported"],
+                )
+        else:
+            # All cohorts are distinct: preserve original names so correlations map directly.
+            eff_names = list(numbers)
+            eff_nums = numbers
+            eff_sigs = sigmas
+
+    if len(eff_names) < max(3, min_sources):
+        reason = "too_few_independent_cohorts" if collapsed > 0 else "too_few_sources"
+        return _correlated_record(
+            raw_sources=raw_count,
+            effective_sources=len(eff_names),
+            collapsed_cohorts=collapsed,
+            compared=0,
+            isolated=0,
+            error_kind="unresolved",
+            reason=reason,
+            scale=scale,
+            correlated=correlations is not None,
+            max_z=None,
+            caveats=caveats + [reason],
+        )
+
+    cov = _build_covariance(eff_names, eff_sigs, correlations)
+    if cov is None:
+        cov_reason = "invalid_correlation_matrix" if correlations is not None else "singular_covariance"
+        return _correlated_record(
+            raw_sources=raw_count,
+            effective_sources=len(eff_names),
+            collapsed_cohorts=collapsed,
+            compared=0,
+            isolated=0,
+            error_kind="undetermined",
+            reason=cov_reason,
+            scale=scale,
+            correlated=correlations is not None,
+            max_z=None,
+            caveats=caveats + [cov_reason],
+        )
+
+    vec = [eff_nums[name] for name in eff_names]
+    n = len(eff_names)
+    isolated = 0
+    compared = 0
+    excluded: float | None = None
+    for i in range(n):
+        peers = [j for j in range(n) if j != i]
+        rest_consistent = True
+        for other in peers:
+            peers_of_other = [k for k in peers if k != other]
+            z_peer = _correlated_z(vec, cov, other, peers_of_other)
+            if z_peer is None:
+                return _correlated_record(
+                    raw_sources=raw_count,
+                    effective_sources=n,
+                    collapsed_cohorts=collapsed,
+                    compared=compared,
+                    isolated=0,
+                    error_kind="undetermined",
+                    reason="singular_covariance",
+                    scale=scale,
+                    correlated=correlations is not None,
+                    max_z=None,
+                    caveats=caveats + ["singular_covariance"],
+                )
+            if z_peer > rel_tol:
+                rest_consistent = False
+                break
+        own = _correlated_z(vec, cov, i, peers)
+        if own is None:
+            return _correlated_record(
+                raw_sources=raw_count,
+                effective_sources=n,
+                collapsed_cohorts=collapsed,
+                compared=compared,
+                isolated=0,
+                error_kind="undetermined",
+                reason="singular_covariance",
+                scale=scale,
+                correlated=correlations is not None,
+                max_z=None,
+                caveats=caveats + ["singular_covariance"],
+            )
+        compared += 1
+        if own > rel_tol and rest_consistent:
+            isolated += 1
+            excluded = own if excluded is None else max(excluded, own)
+
+    if isolated == 1 and n == 3:
+        kind = "unambiguous"
+    elif isolated > 0:
+        kind = "mutual"
+    else:
+        kind = "unresolved"
+
+    return _correlated_record(
+        raw_sources=raw_count,
+        effective_sources=n,
+        collapsed_cohorts=collapsed,
+        compared=compared,
+        isolated=isolated,
+        error_kind=kind,
+        reason="ok",
+        scale=scale,
+        correlated=correlations is not None,
+        max_z=excluded,
+        caveats=caveats,
+    )
+
+
+def _clean_nonneg_residuals(values: Any) -> list[float] | None:
+    """Validate a sequence of finite non-negative residuals."""
+    if not isinstance(values, (list, tuple)):
+        return None
+    out: list[float] = []
+    for item in values:
+        num = _value(item)
+        if num is None or num < 0.0:
+            return None
+        out.append(num)
+    return out
+
+
+def mondrian_conformal_check(
+    calibration_residuals: dict[str, Any] | list[Any],
+    test_residuals: dict[str, Any] | list[Any],
+    *,
+    alpha: float = 0.1,
+    min_per_stratum: int = 10,
+) -> dict[str, Any]:
+    """Distribution-free finite-sample split/Mondrian conformal interval check (v0.49.0).
+
+    Informed by Mendes et al. (arXiv:2602.19363) and Giertych et al.
+    (arXiv:2412.10544). Computes the exact finite-sample conformal quantile rank
+    `k = ceil((n + 1) * (1 - alpha))` within each stratum and counts how many
+    test residuals fall inside the calibrated band, flagging underpowered strata
+    (`n < min_per_stratum` or `k > n`) rather than reporting vacuous coverage.
+
+    Never returns stratum names, raw residuals, or quantile values.
+    """
+    alpha_val = _value(alpha)
+    if (
+        alpha_val is None
+        or not (0.0 < alpha_val < 1.0)
+        or type(min_per_stratum) is not int
+        or min_per_stratum < 1
+    ):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "reason": "invalid_parameters",
+            "nominal_coverage": None,
+            "empirical_coverage": None,
+            "strata_declared": 0,
+            "strata_evaluated": 0,
+            "strata_underpowered": 0,
+            "strata_missing_calibration": 0,
+            "calibration_points": 0,
+            "test_points": 0,
+            "covered_test": 0,
+            "exceeded_test": 0,
+            "caveats": ["invalid_parameters"],
+        }
+
+    if isinstance(calibration_residuals, (list, tuple)) and isinstance(test_residuals, (list, tuple)):
+        cal_map: dict[str, Any] = {"_all": calibration_residuals}
+        test_map: dict[str, Any] = {"_all": test_residuals}
+    elif isinstance(calibration_residuals, dict) and isinstance(test_residuals, dict):
+        cal_map = calibration_residuals
+        test_map = test_residuals
+    else:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "reason": "mismatched_input_shapes",
+            "nominal_coverage": round(1.0 - alpha_val, 6),
+            "empirical_coverage": None,
+            "strata_declared": 0,
+            "strata_evaluated": 0,
+            "strata_underpowered": 0,
+            "strata_missing_calibration": 0,
+            "calibration_points": 0,
+            "test_points": 0,
+            "covered_test": 0,
+            "exceeded_test": 0,
+            "caveats": ["mismatched_input_shapes"],
+        }
+
+    all_strata = list(dict.fromkeys([*cal_map.keys(), *test_map.keys()]))
+    nominal = 1.0 - alpha_val
+    evaluated = 0
+    underpowered = 0
+    missing_cal = 0
+    cal_points = 0
+    test_points = 0
+    covered = 0
+    exceeded = 0
+    caveats: list[str] = []
+
+    for stratum in all_strata:
+        cal_raw = cal_map.get(stratum)
+        test_raw = test_map.get(stratum, [])
+        if cal_raw is None:
+            missing_cal += 1
+            t_list = _clean_nonneg_residuals(test_raw)
+            if t_list is None:
+                return {
+                    "schema_version": SCHEMA_VERSION,
+                    "status": "undetermined",
+                    "reason": "invalid_residual_values",
+                    "nominal_coverage": round(nominal, 6),
+                    "empirical_coverage": None,
+                    "strata_declared": len(all_strata),
+                    "strata_evaluated": 0,
+                    "strata_underpowered": 0,
+                    "strata_missing_calibration": missing_cal,
+                    "calibration_points": 0,
+                    "test_points": 0,
+                    "covered_test": 0,
+                    "exceeded_test": 0,
+                    "caveats": ["invalid_residual_values"],
+                }
+            test_points += len(t_list)
+            continue
+
+        c_list = _clean_nonneg_residuals(cal_raw)
+        t_list = _clean_nonneg_residuals(test_raw)
+        if c_list is None or t_list is None:
+            return {
+                "schema_version": SCHEMA_VERSION,
+                "status": "undetermined",
+                "reason": "invalid_residual_values",
+                "nominal_coverage": round(nominal, 6),
+                "empirical_coverage": None,
+                "strata_declared": len(all_strata),
+                "strata_evaluated": 0,
+                "strata_underpowered": 0,
+                "strata_missing_calibration": missing_cal,
+                "calibration_points": 0,
+                "test_points": 0,
+                "covered_test": 0,
+                "exceeded_test": 0,
+                "caveats": ["invalid_residual_values"],
+            }
+        n = len(c_list)
+        cal_points += n
+        test_points += len(t_list)
+        # Guard binary64 representation drift (e.g. 1.0 - 0.7 = 0.30000000000000004) in ceil((n+1)*(1-alpha)).
+        rank = max(1, math.ceil((n + 1) * nominal - 1e-12))
+        if n < min_per_stratum or rank > n or n == 0:
+            underpowered += 1
+            continue
+        ordered = sorted(c_list)
+        quantile = ordered[rank - 1]
+        evaluated += 1
+        for r in t_list:
+            if r <= quantile:
+                covered += 1
+            else:
+                exceeded += 1
+
+    if missing_cal > 0:
+        caveats.append("strata_missing_calibration")
+    if underpowered > 0:
+        caveats.append("strata_underpowered")
+    evaluated_test = covered + exceeded
+    raw_empirical: float | None = (
+        (covered / evaluated_test) if evaluated_test > 0 else None
+    )
+    empirical: float | None = (
+        round(raw_empirical, 6) if raw_empirical is not None else None
+    )
+
+    if not all_strata:
+        status = "undetermined"
+        reason = "no_strata"
+        caveats.append("no_strata")
+    elif evaluated == 0:
+        status = "underpowered"
+        reason = "all_strata_underpowered_or_uncalibrated"
+    elif evaluated_test == 0:
+        status = "undetermined"
+        reason = "no_test_residuals_in_evaluated_strata"
+        caveats.append("no_test_residuals")
+    elif raw_empirical is not None and raw_empirical + 1e-12 < nominal:
+        status = "coverage_shortfall"
+        reason = "empirical_coverage_below_nominal"
+        caveats.append("coverage_below_nominal")
+    else:
+        status = "calibrated"
+        reason = "ok"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "reason": reason,
+        "nominal_coverage": round(nominal, 6),
+        "empirical_coverage": empirical,
+        "strata_declared": len(all_strata),
+        "strata_evaluated": evaluated,
+        "strata_underpowered": underpowered,
+        "strata_missing_calibration": missing_cal,
+        "calibration_points": cal_points,
+        "test_points": test_points,
+        "covered_test": covered,
+        "exceeded_test": exceeded,
+        "caveats": caveats,
+    }
+
+
+def claim_readiness(spec: dict[str, Any]) -> dict[str, Any]:
+    """Separate cross-layer claim readiness from descriptive reporting (v0.49.0).
+
+    Informed by BioQ `/cooccur` (`discovery_readiness`): a strong claim
+    (`claim_allowed: True`) requires every declared precondition to pass without
+    unexplained disagreements, partial explanation checks, incomparable
+    populations, truncated ordered windows, stale serving, or failed null
+    controls. Descriptive summaries remain explicitly separated.
+    """
+    if not isinstance(spec, dict):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "verdict": "blocked",
+            "claim_allowed": False,
+            "descriptive_claim_allowed": False,
+            "blocking_reasons": ["invalid_spec"],
+            "warnings": [],
+        }
+
+    blocking: list[str] = []
+    warnings: list[str] = []
+    recognized = 0
+
+    if "layer_employment" in spec:
+        emp = spec.get("layer_employment")
+        if not isinstance(emp, dict):
+            blocking.append("malformed_layer_employment")
+        else:
+            recognized += 1
+            raw_counts = emp.get("counts")
+            applicable = emp.get("applicable")
+            if not isinstance(raw_counts, dict) or type(applicable) is not int or applicable < 0:
+                blocking.append("malformed_layer_employment")
+            else:
+                bad_count = False
+                for key in ("unavailable", "timeout", "error", "not_applicable"):
+                    val = raw_counts.get(key, 0)
+                    if type(val) is not int or val < 0:
+                        bad_count = True
+                        break
+                if bad_count:
+                    blocking.append("malformed_layer_employment")
+                else:
+                    if any(raw_counts.get(k, 0) > 0 for k in ("unavailable", "timeout", "error")):
+                        blocking.append("layer_unreachable_or_errored")
+                    if applicable == 0:
+                        blocking.append("no_applicable_layer")
+                    if raw_counts.get("not_applicable", 0) > 0:
+                        warnings.append("some_layers_not_applicable")
+
+    if "triage" in spec:
+        triage = spec.get("triage")
+        if not isinstance(triage, dict):
+            blocking.append("malformed_triage")
+        else:
+            recognized += 1
+            unexp = triage.get("unexplained")
+            if unexp is not None and (type(unexp) is not int or unexp < 0):
+                blocking.append("malformed_triage")
+            elif type(unexp) is int and unexp > 0:
+                blocking.append("unexplained_disagreements_present")
+            if triage.get("explanations") == "partial":
+                blocking.append("explanation_checks_partial")
+            if triage.get("all_checks_agree") is False:
+                blocking.append("checks_disagree")
+            needs_c = triage.get("needs_confirmation")
+            if type(needs_c) is int and needs_c > 0:
+                warnings.append("items_need_confirmation")
+
+    if "population_comparable" in spec:
+        val = spec.get("population_comparable")
+        recognized += 1
+        if val is False:
+            blocking.append("population_not_comparable")
+        elif val is None:
+            blocking.append("population_comparability_unknown")
+        elif val is not True:
+            blocking.append("malformed_readiness_flag")
+
+    if "ordered_window_truncated" in spec:
+        val = spec.get("ordered_window_truncated")
+        recognized += 1
+        if val is True:
+            blocking.append("ordered_window_truncated")
+        elif val is None:
+            blocking.append("ordered_window_status_unknown")
+        elif val is not False:
+            blocking.append("malformed_readiness_flag")
+
+    if "null_control_passed" in spec:
+        val = spec.get("null_control_passed")
+        recognized += 1
+        if val is False:
+            blocking.append("indistinguishable_from_null")
+        elif val is None:
+            warnings.append("null_control_unconfirmed")
+        elif val is not True:
+            blocking.append("malformed_readiness_flag")
+
+    if "serving_current" in spec:
+        val = spec.get("serving_current")
+        recognized += 1
+        if val is False:
+            blocking.append("serving_behind_build")
+        elif val is None:
+            warnings.append("serving_freshness_unknown")
+        elif val is not True:
+            blocking.append("malformed_readiness_flag")
+
+    if "has_supersession_cycle" in spec:
+        val = spec.get("has_supersession_cycle")
+        recognized += 1
+        if val is True:
+            blocking.append("supersession_cycle_detected")
+        elif val is None:
+            blocking.append("supersession_status_unknown")
+        elif val is not False:
+            blocking.append("malformed_readiness_flag")
+
+    if recognized == 0:
+        blocking.append("no_evidence_declared")
+
+    claim_allowed = len(blocking) == 0
+    malformed_only = (
+        recognized == 0
+        or "invalid_spec" in blocking
+        or "no_evidence_declared" in blocking
+        or any(r.startswith("malformed_") for r in blocking)
+    )
+    descriptive_allowed = not malformed_only
+    if claim_allowed:
+        verdict = "claim_ready"
+    elif descriptive_allowed:
+        verdict = "descriptive_only"
+    else:
+        verdict = "blocked"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "verdict": verdict,
+        "claim_allowed": claim_allowed,
+        "descriptive_claim_allowed": descriptive_allowed,
+        "blocking_reasons": blocking,
+        "warnings": warnings,
+    }
+
+
+def null_control_summary(
+    observed_rate: Any, null_rates: Any, *, alpha: float = 0.05
+) -> dict[str, Any]:
+    """Compare an observed disagreement/enrichment rate against a permutation null (v0.49.0).
+
+    Informed by BioQ `/cell_neighbour` (`control` permutation baseline). Uses
+    exact +1 smoothed empirical p-value `(1 + exceedances) / (1 + permutations)`
+    and flags underpowered permutation budgets where `1 / (1 + N) > alpha`.
+    Never returns raw rate values.
+    """
+    obs = _value(observed_rate)
+    alpha_val = _value(alpha)
+    if obs is None or alpha_val is None or not (0.0 < alpha_val < 1.0):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "permutations": 0,
+            "exceedances": 0,
+            "empirical_p": None,
+            "above_null": None,
+            "caveats": ["invalid_inputs"],
+        }
+    if not isinstance(null_rates, (list, tuple)) or len(null_rates) == 0:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "permutations": 0,
+            "exceedances": 0,
+            "empirical_p": None,
+            "above_null": None,
+            "caveats": ["no_null_permutations"],
+        }
+    clean_null: list[float] = []
+    for item in null_rates:
+        val = _value(item)
+        if val is None:
+            return {
+                "schema_version": SCHEMA_VERSION,
+                "status": "undetermined",
+                "permutations": 0,
+                "exceedances": 0,
+                "empirical_p": None,
+                "above_null": None,
+                "caveats": ["invalid_null_values"],
+            }
+        clean_null.append(val)
+
+    n = len(clean_null)
+    exceedances = sum(1 for r in clean_null if r >= obs)
+    p_val = (1 + exceedances) / (1 + n)
+    min_achievable_p = 1.0 / (1 + n)
+    caveats: list[str] = []
+    if min_achievable_p > alpha_val:
+        caveats.append("too_few_permutations_for_alpha")
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "underpowered",
+            "permutations": n,
+            "exceedances": exceedances,
+            "empirical_p": round(p_val, 6),
+            "above_null": None,
+            "caveats": caveats,
+        }
+    above = p_val <= alpha_val
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "signal_above_null" if above else "indistinguishable_from_null",
+        "permutations": n,
+        "exceedances": exceedances,
+        "empirical_p": round(p_val, 6),
+        "above_null": above,
+        "caveats": caveats,
+    }
+
+
+def supersession_audit(redirects: Any) -> dict[str, Any]:
+    """Audit identifier supersession chains for cycles, self-loops, and unknown terminals (v0.49.0).
+
+    Informed by BioQ `/pubchem_preferred` (`cycle=true` mutual redirects and
+    `live_or_never_issued` ambiguity for unmapped targets). Counts nodes, edges,
+    cycles, self-loops, max hops, and unmapped terminals without echoing any ID.
+    """
+    if not isinstance(redirects, dict):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "nodes": 0,
+            "edges": 0,
+            "self_loops": 0,
+            "cycles_detected": 0,
+            "cycle_nodes": 0,
+            "has_cycle": False,
+            "max_hops": 0,
+            "unmapped_targets": 0,
+            "caveats": ["invalid_redirects_map"],
+        }
+    if not redirects:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "empty",
+            "nodes": 0,
+            "edges": 0,
+            "self_loops": 0,
+            "cycles_detected": 0,
+            "cycle_nodes": 0,
+            "has_cycle": False,
+            "max_hops": 0,
+            "unmapped_targets": 0,
+            "caveats": ["empty_redirects_map"],
+        }
+
+    edges: dict[str, str | None] = {}
+    for src, dst in redirects.items():
+        if not isinstance(src, str) or (dst is not None and not isinstance(dst, str)):
+            return {
+                "schema_version": SCHEMA_VERSION,
+                "status": "undetermined",
+                "nodes": 0,
+                "edges": 0,
+                "self_loops": 0,
+                "cycles_detected": 0,
+                "cycle_nodes": 0,
+                "has_cycle": False,
+                "max_hops": 0,
+                "unmapped_targets": 0,
+                "caveats": ["invalid_redirect_entry"],
+            }
+        edges[src] = dst
+
+    self_loops = sum(1 for src, dst in edges.items() if dst == src)
+    non_null_edges = sum(1 for dst in edges.values() if dst is not None)
+    unmapped = len({dst for dst in edges.values() if dst is not None and dst not in edges})
+
+    state: dict[str, int] = {}  # 1 = visiting, 2 = done
+    cycle_node_set: set[str] = set()
+    cycles_detected = 0
+    max_hops = 0
+
+    for start in edges:
+        if state.get(start) == 2:
+            continue
+        path: list[str] = []
+        path_index: dict[str, int] = {}
+        cur: str | None = start
+        while cur is not None and cur in edges:
+            if cur in path_index:
+                cycles_detected += 1
+                cycle_node_set.update(path[path_index[cur]:])
+                break
+            if state.get(cur) == 2:
+                break
+            path_index[cur] = len(path)
+            path.append(cur)
+            state[cur] = 1
+            cur = edges[cur]
+        for node in path:
+            state[node] = 2
+
+    # Compute max finite hop count strictly for nodes that terminate acyclically;
+    # nodes reaching any cycle memoize as `None` so dict iteration order never affects `max_hops`.
+    memo_hops: dict[str, int | None] = {node: None for node in cycle_node_set}
+    for start in edges:
+        if start in memo_hops:
+            continue
+        trail: list[str] = []
+        seen_local: set[str] = set()
+        cur = start
+        reaches_cycle = False
+        tail_hops = 0
+        while cur is not None and cur in edges and edges[cur] is not None:
+            if cur in memo_hops:
+                cached = memo_hops[cur]
+                if cached is None:
+                    reaches_cycle = True
+                else:
+                    tail_hops = cached
+                break
+            nxt = edges[cur]
+            if nxt in seen_local:
+                reaches_cycle = True
+                break
+            seen_local.add(cur)
+            trail.append(cur)
+            cur = nxt
+        if reaches_cycle:
+            for node in trail:
+                memo_hops[node] = None
+        else:
+            for offset, node in enumerate(reversed(trail), start=1):
+                hop_count = tail_hops + offset
+                memo_hops[node] = hop_count
+                if hop_count > max_hops:
+                    max_hops = hop_count
+            if not trail:
+                memo_hops[start] = tail_hops
+
+    has_cycle = cycles_detected > 0
+    caveats: list[str] = []
+    if self_loops > 0:
+        caveats.append("self_loop_redirect")
+    if has_cycle:
+        caveats.append("supersession_cycle_detected")
+    if unmapped > 0:
+        caveats.append("unmapped_targets_live_or_never_issued")
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "cycle_detected" if has_cycle else "acyclic",
+        "nodes": len(edges),
+        "edges": non_null_edges,
+        "self_loops": self_loops,
+        "cycles_detected": cycles_detected,
+        "cycle_nodes": len(cycle_node_set),
+        "has_cycle": has_cycle,
+        "max_hops": max_hops,
+        "unmapped_targets": unmapped,
+        "caveats": caveats,
+    }
+
+
+def serving_freshness_audit(spec: dict[str, Any]) -> dict[str, Any]:
+    """Audit pre-flip positive-control guards and build-vs-serving generation drift (v0.49.0).
+
+    Informed by AstroQ `/freshness` (`guard_checks` positive controls run before
+    flipping an index and `engine_serving_current` comparing built vs served
+    generation). Never echoes generation strings or guard names.
+    """
+    if not isinstance(spec, dict):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "serving_current": None,
+            "stale": None,
+            "flip_safe": False,
+            "guards_declared": 0,
+            "guards_passed": 0,
+            "guards_failed": 0,
+            "guards_incomplete": 0,
+            "caveats": ["invalid_spec"],
+        }
+
+    build_gen = spec.get("build_generation")
+    serve_gen = spec.get("serving_generation")
+    serving_current: bool | None
+    if isinstance(build_gen, (str, int)) and isinstance(serve_gen, (str, int)) and type(build_gen) is not bool and type(serve_gen) is not bool:
+        b_str = str(build_gen).strip()
+        s_str = str(serve_gen).strip()
+        serving_current = (b_str == s_str) if (b_str and s_str) else None
+    else:
+        serving_current = None
+
+    raw_age = spec.get("age_seconds")
+    raw_max_age = spec.get("max_age_seconds")
+    age_provided = raw_age is not None or raw_max_age is not None
+    age = _value(raw_age)
+    max_age = _value(raw_max_age)
+    stale: bool | None
+    telemetry_invalid = False
+    if age_provided:
+        if age is not None and max_age is not None and age >= 0.0 and max_age > 0.0:
+            stale = age > max_age
+        else:
+            stale = None
+            telemetry_invalid = True
+    else:
+        stale = None
+
+    raw_guards = spec.get("guard_checks")
+    guards = list(raw_guards) if isinstance(raw_guards, (list, tuple)) else []
+    passed = 0
+    failed = 0
+    incomplete = 0
+    for item in guards:
+        st = item.get("status") if isinstance(item, dict) else item
+        if st == "pass":
+            passed += 1
+        elif st == "fail":
+            failed += 1
+        else:
+            incomplete += 1
+
+    caveats: list[str] = []
+    if serving_current is None:
+        caveats.append("generation_unknown")
+    elif serving_current is False:
+        caveats.append("serving_behind_build")
+    if telemetry_invalid:
+        caveats.append("invalid_freshness_telemetry")
+    if stale is True:
+        caveats.append("snapshot_stale")
+    if not guards:
+        caveats.append("no_positive_control_guards")
+    if failed > 0:
+        caveats.append("positive_control_guard_failed")
+    if incomplete > 0:
+        caveats.append("positive_control_guard_incomplete")
+
+    flip_safe = (
+        len(guards) > 0
+        and failed == 0
+        and incomplete == 0
+        and not telemetry_invalid
+        and stale is not True
+    )
+
+    if failed > 0:
+        status = "guard_failed"
+    elif telemetry_invalid:
+        status = "undetermined"
+    elif stale is True:
+        status = "stale"
+    elif serving_current is False:
+        status = "serving_behind_build"
+    elif serving_current is True and flip_safe:
+        status = "current_and_guarded"
+    else:
+        status = "undetermined"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "serving_current": serving_current,
+        "stale": stale,
+        "flip_safe": flip_safe,
+        "guards_declared": len(guards),
+        "guards_passed": passed,
+        "guards_failed": failed,
+        "guards_incomplete": incomplete,
         "caveats": caveats,
     }

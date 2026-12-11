@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.49.0] - 2026-12-11
+
+- Add seven pure-stdlib, generator-independent diagnostics across `disagreement.py` and `population_scope.py` (zero new runtime dependencies, zero default stage/report output changes, zero raw-value/ID leakage):
+  - `disagreement.three_cornered_hat_correlated()`: extends the weighted three-cornered hat with shared-cohort collapsing (non-shrinking conservative cohort sigma so duplicate upstream cohorts cannot masquerade as independent witnesses, informed by BioQ `/overlay`), uncertainty-origin comparability guard rejecting mixed `self_estimate` and `measured` sigmas (informed by BioQ `/structure`), and pure-stdlib Cholesky GLS correlated-tension z-scores accounting for positive-definite off-diagonal covariance (informed by Raveri & Hu arXiv:1806.04649, Lemos et al. arXiv:1910.07820, and DES Y6 arXiv:2610.03447).
+  - `disagreement.mondrian_conformal_check()`: distribution-free finite-sample split/Mondrian conformal coverage check per stratum (`k = ceil((n + 1)(1 - alpha))`) flagging underpowered strata (`n < min_per_stratum` or `k > n`) rather than reporting vacuous coverage (informed by Mendes et al. arXiv:2602.19363 and Giertych et al. arXiv:2412.10544).
+  - `disagreement.claim_readiness()`: separates `claim_allowed` (strong cross-layer claim readiness) from `descriptive_claim_allowed` (summary of observed counts only) with closed-enum `blocking_reasons` and `warnings` (informed by BioQ `/cooccur` `discovery_readiness`).
+  - `disagreement.null_control_summary()`: exact +1-smoothed permutation null p-value `(1 + exceedances) / (1 + permutations)` with underpowered-budget detection when `1 / (1 + N) > alpha` (informed by BioQ `/cell_neighbour`).
+  - `disagreement.supersession_audit()`: audits identifier supersession maps for cycles, self-loops, maximum acyclic hops, and unmapped terminals (`live_or_never_issued` ambiguity) without echoing any identifier (informed by BioQ `/pubchem_preferred`).
+  - `disagreement.serving_freshness_audit()`: audits build-vs-serving generation parity (`serving_current`), staleness, and pre-flip positive-control `guard_checks` (`flip_safe`) without echoing generation strings or guard names (informed by AstroQ `/freshness`).
+  - `population_scope.ordered_window_scope()`: distinguishes truncated `ordered_window` (`LIMIT`/cursor-ordered slices) from `full` populations and `uniform_sample`s, flagging `extrema_valid: False` and `population_inference_valid: False` on truncated ordered windows (informed by BioQ `/variant`).
+- Differentiation from prior BioQ/AstroQ citations: v0.45.0 borrowed BioQ's `/whereis` layer vocabulary and v0.47.0 borrowed AstroQ's `/object/anomalies` & `/known` triage shape; v0.49.0 draws strictly on distinct contracts (`/overlay`, `/structure`, `/cooccur`, `/cell_neighbour`, `/pubchem_preferred`, `/variant`, and `/freshness`) plus five new peer-reviewed/preprint statistical metrology papers. Zero third-party code, data, or runtime network calls are added.
+- Rebuild the deterministic Antigravity CLI package (`antigravity/`) for `v0.49.0` and add comprehensive unit tests in `tests/test_v0490_disagreement_and_scope.py`.
+- No stage reads the new records by default: verdicts, stage outputs, and default `report` bytes remain byte-identical to `compat_v0_21_1`. See the [disagreement triage guide](docs/disagreement-triage.md) and [release notes](docs/releases/v0.49.0.md).
+
 ## [0.48.0] - 2026-12-10
 
 - Add five external-oracle diagnostics (Ontop, pySHACL gold, ELK, OOPS!, shacl-engine) and a Trav-SHACL-inspired SHACL ordering, all opt-in and never changing a verdict when the oracle is missing or disagrees:
@@ -1369,6 +1383,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.49.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.49.0
 [0.48.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.48.0
 [0.47.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.47.0
 [0.46.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.46.0

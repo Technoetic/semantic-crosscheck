@@ -172,3 +172,113 @@ def measure_oracle_population_scope(spec: dict[str, Any], answer: dict[str, Any]
         "filtered_out_rows": filtered_out_rows,
         "population_caveats": caveats,
     }
+
+
+WINDOW_SCOPE_KINDS = ("full", "ordered_window", "uniform_sample")
+
+
+def ordered_window_scope(spec: dict[str, Any]) -> dict[str, Any]:
+    """Distinguish a truncated ordered window from a full population or uniform sample (v0.49.0).
+
+    Informed by BioQ `/variant` (`ordered_window` truncation warning): when a
+    layer returns a `LIMIT`/cursor-ordered prefix rather than the full table or
+    a uniform random sample, extrema (`min`/`max`/`nearest`) and tail/rate
+    inference are systematically biased and must not be read as population facts.
+
+    Returns counts, booleans, and closed-enum labels only.
+    """
+    if not isinstance(spec, dict):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "scope_kind": "unknown",
+            "returned_rows": 0,
+            "total_rows": None,
+            "limit": None,
+            "truncated": None,
+            "extrema_valid": None,
+            "population_inference_valid": None,
+            "caveats": ["invalid_spec"],
+        }
+
+    raw_kind = spec.get("scope_kind")
+    scope_kind = raw_kind if isinstance(raw_kind, str) and raw_kind in WINDOW_SCOPE_KINDS else "unknown"
+    raw_returned = spec.get("returned_rows")
+    returned_valid = type(raw_returned) is int and raw_returned >= 0
+    returned = raw_returned if returned_valid else 0
+    raw_total = spec.get("total_rows")
+    total: int | None = raw_total if type(raw_total) is int and raw_total >= 0 else None
+    raw_limit = spec.get("limit")
+    limit: int | None = raw_limit if type(raw_limit) is int and raw_limit > 0 else None
+    ordered_declared = spec.get("ordered_by_declared") is True
+
+    inconsistent = returned_valid and total is not None and returned > total
+    truncated: bool | None
+    if inconsistent or not returned_valid:
+        truncated = None
+    elif total is not None:
+        truncated = returned < total
+    elif limit is not None and returned >= limit:
+        truncated = True
+    elif scope_kind == "full" and limit is None:
+        truncated = False
+    else:
+        truncated = None
+
+    caveats: list[str] = []
+    if scope_kind == "unknown":
+        caveats.append("unknown_scope_kind")
+    if not returned_valid:
+        caveats.append("returned_rows_missing_or_invalid")
+    elif returned == 0:
+        caveats.append("empty_returned_rows")
+    if inconsistent:
+        caveats.append("inconsistent_row_counts")
+    if total is None and scope_kind != "full":
+        caveats.append("total_rows_unknown")
+    if scope_kind == "ordered_window" and not ordered_declared:
+        caveats.append("ordering_undeclared")
+    if truncated is True:
+        caveats.append("ordered_window_truncated" if scope_kind == "ordered_window" else "population_truncated")
+
+    extrema_valid: bool | None
+    inference_valid: bool | None
+    if scope_kind == "unknown" or inconsistent or not returned_valid or returned == 0:
+        extrema_valid = None
+        inference_valid = None
+    elif scope_kind == "full":
+        if truncated is False:
+            extrema_valid = True
+            inference_valid = True
+        elif truncated is True:
+            extrema_valid = False
+            inference_valid = False
+            caveats.append("extrema_and_tail_unreliable")
+        else:
+            extrema_valid = None
+            inference_valid = None
+    elif scope_kind == "uniform_sample":
+        # A uniform sample supports unbiased population rate estimation, but sample extrema underestimate population extrema.
+        extrema_valid = False if truncated is not False else True
+        inference_valid = True
+        if extrema_valid is False:
+            caveats.append("sample_extrema_not_population_extrema")
+    else:  # ordered_window
+        if truncated is False:
+            extrema_valid = True
+            inference_valid = True
+        else:
+            extrema_valid = False
+            inference_valid = False
+            caveats.append("extrema_and_tail_unreliable")
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "scope_kind": scope_kind,
+        "returned_rows": returned,
+        "total_rows": total,
+        "limit": limit,
+        "truncated": truncated,
+        "extrema_valid": extrema_valid,
+        "population_inference_valid": inference_valid,
+        "caveats": caveats,
+    }

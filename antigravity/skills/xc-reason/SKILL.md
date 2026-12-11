@@ -1,6 +1,6 @@
 ---
 name: xc-reason
-description: "Cross-check the SHACL shapes (pySHACL) against the SQL violation views and the OWL ontology (HermiT) against the SQL closure and class definitions Arguments: [--config crosscheck.toml] [--only shacl,owl] [--synthetic-witnesses] [--explain-inconsistency] [--explain-max-axioms 128] [--explain-max-checks 64] [--explain-timeout-ms 10000] [--explain-max-explanations 1] [--explain-max-search-nodes 256] [--shacl-gold] [--elk] [--oops] [--out DIR] [--quiet]"
+description: "Cross-check the SHACL shapes (pySHACL) against the SQL violation views and the OWL ontology (HermiT) against the SQL closure and class definitions Arguments: [--config crosscheck.toml] [--only shacl,owl] [--synthetic-witnesses] [--explain-inconsistency] [--explain-max-axioms 128] [--explain-max-checks 64] [--explain-timeout-ms 10000] [--explain-max-explanations 1] [--explain-max-search-nodes 256] [--shacl-gold] [--elk] [--oops] [--astrea] [--jena] [--jena-home DIR] [--owlrl] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -100,6 +100,9 @@ Since v0.48.0, three opt-in oracle flags add checks without changing any existin
 - `--shacl-gold`: each SHACL value group is validated a second time with pySHACL under OWL-RL inference in a second read-only snapshot, and `shacl:gold:<id>` reports whether the two runs agree on the shape's focus-node keys. A disagreement means the answer depends on inference the pipeline does not run. Without pySHACL every gold check is `not_run`. See [SHACL engines](../../docs/shacl-engines.md).
 - `--elk`: on an OWL 2 EL ontology (no complement, no inverse property), the generated ontology is also classified with ELK and `owl:elk` reports the run; on a DL ontology only a `not_proven` line is added. HermiT is not replaced and its verdicts do not change. ELK is not bundled (`SXC_ELK_JAR` or `elk` on PATH). See [ELK routing](../../docs/elk.md).
 - `--oops`: the generated ontology is uploaded to the OOPS! service and one `oops:<code>` check per pitfall is reported (Critical fails, otherwise pass). An unreachable service leaves `oops:scan` `not_run` and changes nothing else. The ontology is uploaded, so use this flag only where that is allowed. See [OOPS! scan](../../docs/oops.md).
+- `--astrea`: the Astrea-derived shapes (from the ontology: `no_children` to `sh:maxCount 0`, defined kinds to `sh:minCount 1`) are validated with pySHACL and compared with the SQL definitions; `shacl:astrea:<id>` reports agreement. A disagreement never changes a `shacl:<id>` verdict. See [Astrea shape generation](../../docs/astrea.md).
+- `--jena`: each SHACL value group is validated a second time with Apache Jena and `shacl:jena:<group>` reports whether Jena and pySHACL agree on the (focus, path, component, severity) violation tuples. `--jena-home DIR` (or `SXC_JENA_HOME`) names the Jena distribution; its `lib/` must contain a `jena-shacl-*.jar`. Without Jena every group is `not_run`. A disagreement never changes a `shacl:<id>` verdict. See [SHACL engines](../../docs/shacl-engines.md).
+- `--owlrl`: on an OWL 2 RL ontology, the data graph plus TBox is closed with owlrl and `owl:owlrl` reports whether the inferred node-class typings match the asserted subclass typings. A DL or EL ontology leaves only a `not_proven` line, and owlrl never changes a HermiT verdict. Without owlrl the check is `not_run`. See [owlrl RL oracle](../../docs/owlrl.md).
 
 ## Failures
 

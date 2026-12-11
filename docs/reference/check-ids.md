@@ -21,7 +21,14 @@
 | reason | `shacl:gold:<id>` | 0.48.0부터, `reason --shacl-gold`일 때만: 추론 없는 pySHACL 실행과 OWL-RL 추론을 켠 gold 실행의 위반 대상 일치. 불일치는 추론 의존성을 뜻하며 `shacl:<id>` 판정은 바꾸지 않음 |
 | reason | `owl:elk` | 0.48.0부터, `reason --elk`일 때만: OWL 2 EL 온톨로지를 ELK로 분류하고 주장한 subclass 공리 밖에 추론한 subsumption을 보고. DL 온톨로지는 검사 없이 not_proven만 남김. HermiT 판정은 바꾸지 않음 |
 | reason | `oops:<code>`, `oops:scan` | 0.48.0부터, `reason --oops`일 때만: 생성한 온톨로지를 OOPS! 서비스에 올려 설계 함정(P02·P04·P05 등)을 검사. Critical 함정이 있으면 fail, 없으면 pass. 스캔이 안 되면 `oops:scan`만 not_run |
+| reason | `shacl:astrea:<id>` | 0.50.0부터, `reason --astrea`일 때만: Astrea 유도 shape에 대한 pySHACL 위반 대상과 SQL 정의에서 계산한 기대 위반 집합 일치. 불일치는 `shacl:<id>` 판정을 바꾸지 않음 |
+| reason | `shacl:jena:<group>` | 0.50.0부터, `reason --jena`일 때만: 값 그룹마다 Apache Jena와 pySHACL의 (focus, path, component, severity) 위반 튜플 집합 일치. Jena가 없으면 not_run |
+| reason | `owl:owlrl` | 0.50.0부터, `reason --owlrl`일 때만: OWL 2 RL 온톨로지를 owlrl로 닫아 추론한 노드 클래스 타이핑과 단언한 서브클래스 타이핑 일치. DL·EL 온톨로지는 검사 없이 not_proven만 남김. HermiT 판정은 바꾸지 않음 |
 | ontop | `ontop:<entity>` | 0.48.0부터: Ontop SPARQL 멤버십 답변과 직접 SQL 키 일치. Ontop이 없거나 JDBC properties 파일이 없으면 not_run |
+| robot | `robot:diff` | 0.50.0부터: 두 설정 파일이 만드는 온톨로지를 `robot diff`로 대조해 공리가 같으면 pass, 다르면 fail. ROBOT이 없으면 not_run |
+| robot | `robot:profile` | 0.50.0부터: 만든 온톨로지가 판정된 OWL 2 프로파일(기본값 `auto`, `--profile`으로 변경)에 맞으면 pass, 아니면 fail. ROBOT이 없으면 not_run |
+| robot | `robot:verify` | 0.50.0부터, `--verify-queries`를 줄 때만: SPARQL 규칙이 모두 통과하면 pass, 하나라도 실패하면 fail. ROBOT이 없으면 not_run |
+| rdfunit | `rdfunit:<entity>` | 0.50.0부터: 엔터티 테이블 행 수가 최소 개수(`--minimum`, 기본 1)에 닿으면 pass, 못 미치면 fail. 빈 레이어는 fail이며 not_proven에 공허 통과 경고를 남김 |
 | reason | `owl:consistency`, `v5:closure:<h>`, `v5:defined:<name>` | OWL 일관성, OWL의 폐포·정의 클래스가 SQL과 일치 |
 | reason | `v5:witness:<name>` | 선택한 합성 예제에서 HermiT·SQL이 독립 기대 결과와 일치; 실제 데이터의 공허성은 별도 유지 |
 | cube | `cube:model`, `cube:meta`, `cube:gold_members:<gold>` | 모델 생성, 공개 멤버 목록 정확(Cube 버전·SQL 플래너 기록), gold 질의 멤버 존재·공개 |

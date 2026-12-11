@@ -5,7 +5,7 @@
 
 Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counterexample,
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
-sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop.
+sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -73,11 +73,13 @@ STAGES = {
     "measure-oracle": "measure_oracle",
     "plan-compare": "plan_compare",
     "ontop": "stage_ontop",
+    "robot": "stage_robot",
+    "rdfunit": "stage_rdfunit",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
-                "data-rules", "measure-oracle", "ontop"}
+                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
-                     "measure-oracle", "plan-compare", "ontop"}
+                     "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -130,11 +132,21 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--oops", action="store_true",
                    help="also scan the generated ontology with the OOPS! service (oops:<code>); the ontology is "
                         "uploaded, and a scan that cannot run leaves oops:scan not_run")
+    s.add_argument("--astrea", action="store_true",
+                   help="also validate the Astrea-derived shapes (astrea.py) with pySHACL and compare them with the "
+                        "SQL definitions (shacl:astrea:<id>); a disagreement never changes a shacl verdict")
+    s.add_argument("--jena", action="store_true",
+                   help="also validate each SHACL value group with Apache Jena and compare its report with "
+                        "pySHACL's (shacl:jena:<group>); Jena unavailable leaves the group not_run")
+    s.add_argument("--jena-home", default=None,
+                   help="Apache Jena distribution directory (default: SXC_JENA_HOME); its lib/ must contain a "
+                        "jena-shacl-*.jar")
+    s.add_argument("--owlrl", action="store_true",
+                   help="also close an OWL 2 RL ontology with owlrl and compare its inferred node-class typings "
+                        "with the asserted subclass typings (owl:owlrl); a DL or EL ontology leaves only a "
+                        "not_proven line, and owlrl never changes a HermiT verdict")
     s.add_argument("--synthetic-witnesses", action="store_true", help="also exercise configured OWL definitions on small synthetic graphs; "
                                                                          "does not remove real-data coverage limitations")
-
-    sub.add_parser("cube", parents=[common], help="generate the Cube model, start Cube and check its metadata")
-
     s.add_argument("--explain-inconsistency", action="store_true", help="after an OWL inconsistency, run bounded same-HermiT axiom localization")
     s.add_argument("--explain-max-axioms", type=int, default=128, help="maximum diagnostic axiom groups (default: 128)")
     s.add_argument("--explain-max-checks", type=int, default=64, help="maximum explanation subset checks (default: 64)")
@@ -143,6 +155,20 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="maximum verified generated-group explanations; 1 disables enumeration (default: 1)")
     s.add_argument("--explain-max-search-nodes", type=int, default=256,
                    help="maximum admitted alternative-explanation search nodes (default: 256)")
+
+    s = sub.add_parser("robot", parents=[common], help="ROBOT cross-configuration diff, OWL 2 profile check and SPARQL rules (diagnostic)")
+    s.add_argument("--other-config", default=None, required=True,
+                   help="second configuration file whose generated ontology is compared with --config's (required)")
+    s.add_argument("--profile", default="auto", choices=["auto", "EL", "QL", "RL", "DL"],
+                   help="OWL 2 profile for robot:profile (default: auto, the detected profile)")
+    s.add_argument("--verify-queries", default=None,
+                   help="SPARQL rule file or directory for robot:verify (optional)")
+
+    s = sub.add_parser("rdfunit", parents=[common], help="schema-derived minimum-count tests (diagnostic)")
+    s.add_argument("--minimum", type=int, default=1,
+                   help="minimum rows each entity must have (default: 1)")
+
+    sub.add_parser("cube", parents=[common], help="generate the Cube model, start Cube and check its metadata")
 
     s = sub.add_parser("verify", parents=[common], help="V1 strict compare, V2 strata sweep, V3 query shapes, V4 mutation tests")
     s.add_argument("--only", type=_csv, default=["v1", "v2", "v3", "v4"], help="subset of v1,v2,v3,v4 (default: all)")

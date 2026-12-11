@@ -114,7 +114,7 @@ Their dependencies, as resolved by pip in the environment the licences were read
 | asn1crypto | scramp | MIT |
 | python-dateutil | pg8000 | Dual License: Apache-2.0 and BSD-3-Clause (for different contributions) |
 | six | python-dateutil | MIT |
-| owlrl | pySHACL | W3C-20150513 |
+| owlrl | 7.6.2 | W3C-20150513 | OWL 2 RL reasoning (`reason --owlrl`) |
 | packaging | pySHACL | Apache-2.0 OR BSD-2-Clause |
 | prettytable | pySHACL | BSD-3-Clause |
 | wcwidth | prettytable | MIT |

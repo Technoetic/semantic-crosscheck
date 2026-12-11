@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.50.0] - 2026-12-11
+
+- Add five opt-in external-oracle diagnostics that close the v0.47.0 survey limitations (a), (b), (d) and (e), all stdlib-only at runtime with no new runtime dependency and no default stage/report output change:
+  - ROBOT adapter (`robot.py`, stage `robot`, command `/xc-robot`): `robot diff` compares the ontologies two configuration files generate over the same database, so a shared configuration error shows up as a difference instead of a silent pass (limitation (a)); `robot validate-profile` checks the detected OWL 2 profile (EL/QL/RL/DL) against an independent implementation; `robot verify` runs SPARQL rules as a second oracle. ROBOT is not bundled (`SXC_ROBOT` or `robot` on PATH); without it every check is `not_run`.
+  - Astrea-style shape generation (`astrea.py`, `reason --astrea`): derives SHACL shapes from the ontology — `no_children` to `sh:maxCount 0`, defined kinds to `sh:minCount 1` with `sh:class`/`sh:inversePath` as applicable — and compares pySHACL's reading of them with the SQL definitions (`shacl:astrea:<id>`). The mapping idea only is borrowed; the Astrea-KG dataset is CC BY-NC-SA 4.0 and is not used, and no Astrea code is included (limitation (d)).
+  - Apache Jena SHACL as a second engine (`reason --jena`): validates each SHACL value group with Jena's SHACL engine and compares its report with pySHACL's as (focus, path, component, severity) tuples (`shacl:jena:<group>`). Jena is not bundled (`--jena-home` or `SXC_JENA_HOME`); without it every group is `not_run` (limitation (d), single-engine problem).
+  - owlrl RL oracle (`owlrl.py`, `reason --owlrl`): on an OWL 2 RL ontology — detected by the extended `owl_profile` (RL exactly when there is no defined class; `no_children` complement is RL-valid) — closes the data graph plus TBox with owlrl and compares the inferred node-class typings with the asserted subclass typings (`owl:owlrl`). Verified live in a /tmp venv with real owlrl 7.6.2 (limitation (e)).
+  - RDFUnit-style minimum-count tests (`rdfunit.py`, stage `rdfunit`, command `/xc-rdfunit`): one schema-derived SPARQL `ASK` test per entity ("this class must have at least N rows", default N = 1), executed as SQL, so an empty layer fails explicitly instead of passing vacuously (limitation (b)). The DQTP idea only is borrowed; RDFUnit itself is not invoked (its upstream maintenance is sparse).
+- Rebuild the deterministic Antigravity CLI package (`antigravity/`) for `v0.50.0` (commands 24 to 26, skills 25 to 27) and add unit tests in `tests/test_v0500_upgrades.py` (46 tests; owlrl closure tests run live when owlrl is installed, otherwise skipped). No stage reads the new records by default: verdicts, stage outputs, and default `report` bytes remain byte-identical to `compat_v0_21_1`. See the [ROBOT contract](docs/robot.md), [Astrea shape generation](docs/astrea.md), [owlrl RL oracle](docs/owlrl.md), [RDFUnit minimum-count tests](docs/rdfunit.md), [SHACL engines](docs/shacl-engines.md) and [release notes](docs/releases/v0.50.0.md).
+- v0.48.0 still has no GitHub release (the release list jumps from v0.47.0 to v0.49.0); this release does not create one. The release tooling, security policy and CI are unchanged; run `python tools/leak_scan.py --worktree --history` with the private deny-list before publication (see `.githooks`, `docs/design.md`, `docs/setup-roles.sql`).
+
 ## [0.49.0] - 2026-12-11
 
 - Add seven pure-stdlib, generator-independent diagnostics across `disagreement.py` and `population_scope.py` (zero new runtime dependencies, zero default stage/report output changes, zero raw-value/ID leakage):
@@ -1383,6 +1394,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
+[0.50.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.50.0
 [0.49.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.49.0
 [0.48.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.48.0
 [0.47.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.47.0

@@ -113,9 +113,7 @@ def generate_shapes(cfg) -> tuple[str, list[dict]]:
     """
     if not cfg.ontology.hierarchy:
         return "", []
-    h = cfg.hierarchies[cfg.ontology.hierarchy]
     base = cfg.ontology.iri or naming.DEFAULT_IRI
-    node_iri = base + h.node
     blocks, described, seen = [], [], set()
 
     def emit(shape_id, kind, target_iri, source, ref, prop_lines):

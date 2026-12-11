@@ -57,7 +57,7 @@ SCENARIOS = {
 STAGES = "static/stages.txt"
 # Only these explicitly optional additions may differ from the historical stage list.
 # All build/report output goldens remain byte-identical.
-NEW_STAGES = {"data-rules", "measure-oracle", "plan-compare", "ontop"}
+NEW_STAGES = {"data-rules", "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit"}
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4}|Z)?")
 ENGINE = re.compile(r'"engine_sha256": "[0-9a-f]{64}"')
 NO_ROWS = ("BEGIN", "COMMIT", "ROLLBACK", "SET LOCAL ", "SAVEPOINT ", "RELEASE SAVEPOINT ", "CREATE ", "DROP ",

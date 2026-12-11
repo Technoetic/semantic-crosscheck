@@ -72,7 +72,8 @@ RULES = (
                        "the engine wrote, and an external pitfall scan's judgement on the generated ontology: one "
                        "side, not this data"),
     Rule(("reason",), (("shacl", "pair", "<id>"), ("shacl", "<id>"), ("shacl", "gold", "<id>"),
-                       ("owl", "elk"), ("v5", "defined", "<name>"), ("v5", "closure", "<h>")),
+                       ("shacl", "astrea", "<id>"), ("shacl", "jena", "<group>"),
+                       ("owl", "elk"), ("owl", "owlrl"), ("v5", "defined", "<name>"), ("v5", "closure", "<h>")),
          "generated", "both sides come from one shape entry or one ontology definition; the OWL closure is built by "
                       "the ontology generator and compared with the generated closure table (a second engine is "
                       "not an independent side)"),

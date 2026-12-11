@@ -25,7 +25,7 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `doctor` | Python·pg8000·DSN·PostgreSQL·검사 역할 권한·선택 구성 요소 확인 | `--require core,reason,cube`, `--coverage` | `doctor/result.json` |
 | `demo` | loader 역할로 가상 데이터 적재 | `--variant clean\|dirty`, `--seed N`, `--scale N` | `demo/result.json`, `demo/expected.json` |
 | `build` | 위반 뷰·계층 폐포 생성 | `--hierarchy NAME` | `build/result.json`, `build/build.sql`, `build/shapes.ttl`, `build/fk_review.sql` |
-| `reason` | SHACL ↔ SQL, OWL 일관성·폐포·분류 대조 | `--only shacl,owl`, `--synthetic-witnesses`, `--shacl-gold`, `--elk`, `--oops` | `reason/result.json` |
+| `reason` | SHACL ↔ SQL, OWL 일관성·폐포·분류 대조 | `--only shacl,owl`, `--synthetic-witnesses`, `--shacl-gold`, `--elk`, `--oops`, `--astrea`, `--jena`, `--jena-home DIR`, `--owlrl` | `reason/result.json` |
 | `cube` | Cube 모델 생성·시작·검사 | 별도 옵션 없음 | `cube/result.json`, `cube/model/*.yml`, `cube/model.json`, `cube/server.log` |
 | `verify` | V1·V2·V3·V4 검증 | `--only v1,v2,v3,v4`, `--gold ID`, `--require-gold-observation`, `--check-deployed` | `verify/result.json`, `verify/server.log`, `verify/mutants/*/` |
 | `report` | 필수 단계의 실행·최신성·통과 여부 종합 | `--require-doctor`, `--permitted-assumptions LIST`, `--epistemic-audit` | `report/result.json`, `report.md`, `report.json` |
@@ -39,6 +39,8 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `shacl-corpus` | 독립 기대 결과와 pySHACL·Apache Jena의 합성 보고서 비교. 0.9.0부터는 W3C SHACL 시험 모음 core의 프로필 안 사례도 W3C 기대 보고서와 비교 | `--jena-home DIR`, `--timeout-ms N`, `--w3c-suite [DIR]`, `--allow-unpinned-suite` | `shacl_corpus/result.json` |
 | `expect` | 전용 fixture DB에서 gold SQL·Cube를 실행해 `[[gold.expect]]`의 문자 그대로 기대 행과 비교 | `--allow-fixture-database`, `--dsn-env NAME` | `expect/result.json`, `expect/build/`, `expect/cube/`, `expect/server.log` |
 | `ontop` | Ontop SPARQL→SQL 멤버십 답변과 직접 SQL 키 대조 | `--entity NAME`, `--properties FILE` | `ontop/result.json` |
+| `robot` | ROBOT으로 두 설정 파일이 만드는 온톨로지를 대조하고 프로파일·SPARQL 규칙을 검사 | `--other-config FILE`, `--profile auto\|EL\|QL\|RL\|DL`, `--verify-queries FILE\|DIR` | `robot/result.json` |
+| `rdfunit` | 스키마에서 유도한 최소 개수 테스트로 빈 레이어를 실패시킴 | `--minimum N` | `rdfunit/result.json` |
 | `data-rules` | 데이터 규칙을 PostgreSQL과 독립 Python으로 각각 평가해 같은지 확인하고, 규칙별 뷰와 문제 품번 뷰를 검증 | `--rule ID` | `data_rules/result.json`, `data_rules/rules.sql` |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.

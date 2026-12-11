@@ -85,7 +85,7 @@ psql "$SXC_EXPECT_DSN" -v ON_ERROR_STOP=1 -f examples/parameter-window/fixture.s
 python skills/semantic-crosscheck/scripts/sxc.py expect --config examples/parameter-window/crosscheck.toml --out .sxc-window --allow-fixture-database
 ```
 
-Read `expect:firm_window[0]` through `[3]` in `.sxc-window/expect/result.json`. The [integration test](https://github.com/Technoetic/semantic-crosscheck/blob/v0.49.0/tests/test_expect_pg.py) runs V2 and `expect` through the CLI on the same synthetic data, then repeats both after changing the two filters in a temporary copy. These counts describe the four specified bindings. When the relevant source facts change, review the authored expected rows before reusing them.
+Read `expect:firm_window[0]` through `[3]` in `.sxc-window/expect/result.json`. The [integration test](https://github.com/Technoetic/semantic-crosscheck/blob/v0.50.0/tests/test_expect_pg.py) runs V2 and `expect` through the CLI on the same synthetic data, then repeats both after changing the two filters in a temporary copy. These counts describe the four specified bindings. When the relevant source facts change, review the authored expected rows before reusing them.
 
 ## Limits
 

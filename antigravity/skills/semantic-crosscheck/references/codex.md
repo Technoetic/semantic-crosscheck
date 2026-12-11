@@ -57,6 +57,8 @@ default.
 | `sql-structure` | [xc-sql-structure.md](../../xc-sql-structure/SKILL.md) | `sxc.py sql-structure --sql query.sql --expect expect.json` |
 | `knowledge-evolution` (since v0.15.0) | [xc-knowledge-evolution.md](../../xc-knowledge-evolution/SKILL.md) | `sxc.py knowledge-evolution --out .sxc-evolution --quiet` |
 | `ontop` (since v0.48.0) | [xc-ontop.md](../../xc-ontop/SKILL.md) | `sxc.py ontop --config crosscheck.toml --properties ontop.properties` |
+| `robot` (since v0.50.0) | [xc-robot.md](../../xc-robot/SKILL.md) | `sxc.py robot --config crosscheck.toml --other-config crosscheck-alt.toml` |
+| `rdfunit` (since v0.50.0) | [xc-rdfunit.md](../../xc-rdfunit/SKILL.md) | `sxc.py rdfunit --config crosscheck.toml` |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

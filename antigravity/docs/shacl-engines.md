@@ -1,7 +1,8 @@
-# SHACL gold 실행과 두 번째 엔진 (v0.48.0)
+# SHACL gold 실행과 두 번째 엔진 (v0.48.0, v0.50.0에서 Jena 추가)
 
 reason 단계는 pySHACL로 생성한 shape을 검증한다. 이 문서는 그 검증을
-두 갈래로 강화하는 v0.48.0의 추가 기능을 적는다.
+두 갈래로 강화하는 v0.48.0의 추가 기능과, v0.50.0에서 Jena를 두 번째
+엔진으로 더한 내용을 적는다.
 
 ## pySHACL gold 실행 (`--shacl-gold`)
 
@@ -32,6 +33,30 @@ shacl-engine(https://github.com/rdf-ext/shacl-engine, MIT)은 pySHACL과
 
 `shacl_engine.compare_with_pyshacl`은 두 엔진의 shape별 focus 키를
 비교한다. 엔진이 없어도 비교 함수 자체는 테스트할 수 있다.
+
+## Apache Jena 대조 (`--jena`, v0.50.0)
+
+Apache Jena(https://jena.apache.org/, Apache-2.0)는 SHACL 검증을
+내장한 RDF 프레임워크다. TopBraid SHACL API(Apache-2.0)가 그
+엔진의 바탕이다. `reason --jena`를 켜면 각 값 그룹을 두 번
+검증한다. 한 번은 평소대로 pySHACL로, 한 번은 Jena로
+(`shacl_corpus.validate_jena`: Jena 배포판의 `lib/jena-shacl-*.jar`
+을 Java로 실행). 두 보고서를 (focus, path, component, severity)
+튜플 집합으로 비교해(`shacl_corpus.violation_tuples`), 같으면
+`shacl:jena:<group>`이 pass, 다르면 fail이다.
+
+- 값 노드(`sh:value`)는 비교하지 않는다. 두 엔진이 값을 적는
+  방식이 달라서, 값 수준의 일치는 `shacl-corpus` 단계의 일이다.
+- Jena가 없으면(`--jena-home`이나 `SXC_JENA_HOME`으로 준 배포판이
+  없거나, `lib/jena-shacl-*.jar`이 없거나, Java가 없으면) 해당
+  그룹은 `not_run`이다. Jena 실행이 실패하면 그 그룹만
+  `not_run`이며, 다른 그룹의 답은 그대로 남는다.
+- Jena 검증은 두 번째 스냅샷에서 다시 읽으므로, 그 사이 데이터가
+  바뀌면 그 차이도 보고된다. Jena 불일치는 `shacl:<id>` 판정을
+  바꾸지 않는다.
+- Jena CLI가 이 VM에 없어, 어댑터와 단계는 `shacl-corpus`의
+  기존 Jena 경로와 스텁 테스트로만 검증했다. 실제 Jena로 돌리는
+  검증은 아직 남아 있다.
 
 ## Trav-SHACL 순서 (`shacl_order.py`)
 

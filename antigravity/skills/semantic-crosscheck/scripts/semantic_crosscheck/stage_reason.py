@@ -35,6 +35,15 @@ which, per shape, per hierarchy and per defined class.
                       axioms; a DL ontology leaves only a not_proven line
   oops:<code>        optional --oops: pitfalls the OOPS! service finds in the generated ontology (Critical fails, the
                       rest pass but are listed); a scan that cannot run leaves oops:scan not_run
+  shacl:astrea:<id>  optional --astrea: Astrea-derived shapes (astrea.py) validated with pySHACL against the ontology
+                      data graph, compared with the SQL definitions of the defined classes and the edge table; a
+                      disagreement never changes a shacl:<id> verdict
+  shacl:jena:<group> optional --jena: Apache Jena's SHACL validation of one value group, compared with pySHACL's
+                      report on the same graphs (focus, path, component, severity); Jena unavailable leaves the
+                      group not_run
+  owl:owlrl          optional --owlrl: on an OWL 2 RL ontology, owlrl's forward-chaining closure over the ontology
+                      data graph and TBox, compared with the asserted subclass typing; a DL or EL ontology leaves
+                      only a not_proven line
   scope:<part>        not_run (reason excluded_by_only) for the part --only leaves out, so a narrowed run never passes
 An inconsistent ontology entails every statement, so the V5 checks are then not_run and listed in not_proven.
 
@@ -51,7 +60,7 @@ import tempfile
 from pathlib import Path
 
 from . import db, ident, naming, owl, owl_explain, owl_profile, owl_witness, pyshacl_gold, shacl_check, shapes, stage_build
-from . import elk, oops
+from . import astrea, elk, oops, owlrl, rdf_ontology, shacl_corpus
 from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError, require_stage
 
 PARTS = ("shacl", "owl")
@@ -61,9 +70,19 @@ BUILD_REASONS = ("shape_not_built", "view_missing", "view_stale", "closure_not_p
 PAIR_PREFIX = "shacl:pair:"
 PAIR_NOTE = ("shacl:pair: a pass means pySHACL and the SQL view flag the same keys on this snapshot for a predicate "
              "t.<a> <op> t.<b> over smallint, integer, bigint or numeric columns without NaN, infinities or repeated "
-             "keys; it does not show that the rule itself is right, and Jena does not run in reason")
+             "keys; it does not show that the rule itself is right, and Jena compares the same graphs only with "
+             "--jena")
 EMPTY_SHACL_NOTE = ("neither pySHACL nor the SQL view flagged a key, so a pass shows only that neither engine flagged "
                     "a row of this data, not that both would flag the same violating row")
+JENA_TIMEOUT_MS = 30000
+ASTREA_NOTE = ("shacl:astrea: a pass means pySHACL's reading of an Astrea-derived shape and the SQL definition of "
+               "its defined class (or the edge table, for no_children) flag the same keys on this snapshot; the "
+               "shapes are derived from the ontology, not from [[shapes]], and never change a shacl:<id> verdict")
+JENA_NOTE = ("shacl:jena: a pass means Apache Jena and pySHACL report the same (focus, path, component, severity) "
+             "violations on one value group; the value nodes are not compared here — value-level agreement is the "
+             "shacl-corpus stage's job")
+OWLRL_NOTE = ("owl:owlrl: a pass means owlrl's RL closure infers exactly the node-class typings the asserted "
+              "subclass axioms imply; defined-class membership is outside OWL 2 RL and is not checked here")
 GOLD_NOTE = ("shacl:gold: a pass means the plain pySHACL run (inference none) and the gold run (OWL-RL inference) "
              "flag the same keys; a fail means the answer depends on inference the pipeline does not do")
 NO_ROW_NOTE = "had no row to check at all (no row was exported for the comparison)"
@@ -85,6 +104,16 @@ def run(cfg, args, out: Path) -> Result:
             raise StageError("--explain-inconsistency requires a configured [ontology] hierarchy", EXIT_CONFIG)
     if getattr(args, "synthetic_witnesses", False) and not cfg.ontology.hierarchy:
         raise StageError("--synthetic-witnesses requires a configured [ontology] hierarchy", EXIT_CONFIG)
+    if getattr(args, "astrea", False) and "owl" not in only:
+        raise StageError("--astrea requires OWL checks: include owl in --only", EXIT_CONFIG)
+    if getattr(args, "astrea", False) and not cfg.ontology.hierarchy:
+        raise StageError("--astrea requires a configured [ontology] hierarchy", EXIT_CONFIG)
+    if getattr(args, "owlrl", False) and "owl" not in only:
+        raise StageError("--owlrl requires OWL checks: include owl in --only", EXIT_CONFIG)
+    if getattr(args, "owlrl", False) and not cfg.ontology.hierarchy:
+        raise StageError("--owlrl requires a configured [ontology] hierarchy", EXIT_CONFIG)
+    if getattr(args, "jena", False) and "shacl" not in only:
+        raise StageError("--jena requires SHACL checks: include shacl in --only", EXIT_CONFIG)
     build = require_stage(out, "build")
     planned, skipped = shacl_check.plan(cfg) if "shacl" in only else ([], {})
     pairs = shacl_check.pair_plan(cfg) if "shacl" in only and cfg.verify.shacl_pairs else []
@@ -114,6 +143,8 @@ def run(cfg, args, out: Path) -> Result:
             exported = _shacl(conn, cfg, build, planned, ttl, res) if shacl_ready else 0
             if getattr(args, "shacl_gold", False) and shacl_ready:
                 _shacl_gold(conn, cfg, ttl, planned, res)
+            if getattr(args, "jena", False) and shacl_ready:
+                _shacl_jena(conn, cfg, ttl, planned, res, args)
             if pairs_ready:
                 _shacl_pairs(conn, cfg, build, out, pairs, pair_ttl, exported, res)
             _empty_shacl_note(res)
@@ -545,6 +576,191 @@ def _owl(conn, cfg, build: dict, java: str, res: Result, args=None) -> None:
         _elk_crosscheck(cfg, graph, res)
     if getattr(args, "oops", False):
         _oops_scan(cfg, graph, res)
+    if getattr(args, "astrea", False):
+        _astrea(cfg, graph, sql_members, res)
+    if getattr(args, "owlrl", False):
+        _owlrl_check(cfg, graph, res)
+
+
+def _shacl_jena(conn, cfg, ttl: str, planned: list, res: Result, args=None) -> None:
+    """The opt-in Jena cross-engine comparison (``sxc.py reason --jena``).
+
+    Each value group's data graph is validated twice — once with pySHACL
+    (shacl_check.validate, as _shacl does) and once with Apache Jena
+    (shacl_corpus.validate_jena) — and the two reports are compared as
+    (focus, path, component, severity) tuples (shacl_corpus.report_tuples
+    and violation_tuples). A ``shacl:jena:<group>`` check passes when the
+    tuple sets agree and fails when they do not; a group Jena could not
+    validate, or an engine that is not installed, leaves its check
+    not_run. This re-reads the rows in a second read-only snapshot, so
+    the Jena answers are from a later snapshot than the _shacl answers
+    when the data changes between them; a disagreement caused by that is
+    still reported, never silently dropped. A Jena disagreement never
+    changes a shacl:<id> verdict.
+    """
+    import os
+    from pathlib import Path as _Path
+    home = getattr(args, "jena_home", None) or os.environ.get("SXC_JENA_HOME")
+    java = owl.java_executable()
+    grouped = shacl_check.groups(planned)
+    if not home or not _Path(home).is_dir() or not list(_Path(home).glob("lib/jena-shacl-*.jar")) or not java:
+        for name, _members in grouped:
+            res.add(f"shacl:jena:{name}", "not_run", "ontology", reason="jena_unavailable")
+        res.not_proven.append("shacl:jena did not run (no Apache Jena distribution: set --jena-home or "
+                              "SXC_JENA_HOME, and Java on PATH or SXC_JAVA)")
+        return
+    try:
+        graphs = shacl_check.export_graphs(conn, cfg)
+    except shacl_check.TooManyRows as e:
+        for name, _members in grouped:
+            res.add(f"shacl:jena:{name}", "not_run", "ontology", reason="resource_limit",
+                    rows=e.rows, limit=e.limit)
+        return
+    except Exception as e:  # noqa: BLE001 - database errors become error checks with their SQLSTATE
+        code = _db_error(e)
+        for name, _members in grouped:
+            res.add(f"shacl:jena:{name}", "error", "ontology", sqlstate=code)
+        return
+    shape_graph = shacl_check.shapes_graph(ttl)
+    for name, _members in grouped:
+        try:
+            py_report = shacl_check.validate(graphs[name], shape_graph)
+            py_tuples = shacl_corpus.violation_tuples(py_report)
+        except Exception as e:  # noqa: BLE001 - one group's failure must not hide the other groups' answers
+            res.add(f"shacl:jena:{name}", "error", "ontology", reason="validation_failure",
+                    exception=type(e).__name__, value_group=name)
+            continue
+        with tempfile.TemporaryDirectory(prefix="sxc_jena_") as tmp:
+            data_path = _Path(tmp) / "data.ttl"
+            shapes_path = _Path(tmp) / "shapes.ttl"
+            data_path.write_text(graphs[name].serialize(format="turtle"), encoding="utf-8")
+            shapes_path.write_text(ttl, encoding="utf-8")
+            try:
+                jena = shacl_corpus.validate_jena(_Path(home), java, data_path, shapes_path, JENA_TIMEOUT_MS)
+                jena_tuples = {(t[0], t[1], t[2], t[3]) for t in jena.violations}
+            except Exception as e:  # noqa: BLE001 - a Jena failure leaves only this group not_run
+                res.add(f"shacl:jena:{name}", "not_run", "ontology", reason="jena_error",
+                        exception=type(e).__name__, value_group=name)
+                continue
+        res.add(f"shacl:jena:{name}", "pass" if py_tuples == jena_tuples else "fail", "ontology",
+                value_group=name, pyshacl_violations=len(py_tuples), jena_violations=len(jena_tuples),
+                pyshacl_only=len(py_tuples - jena_tuples), jena_only=len(jena_tuples - py_tuples))
+    res.not_proven.append(JENA_NOTE)
+
+
+def _astrea(cfg, graph, sql_members: dict, res: Result) -> None:
+    """The opt-in Astrea-derived shape comparison (``sxc.py reason
+    --astrea``).
+
+    The shapes astrea.generate_shapes derives from the ontology are
+    validated with pySHACL against the ontology data graph
+    (rdf_ontology.data_graph, enriched with the SQL defined-class
+    memberships) and compared shape by shape with the violating keys
+    astrea.expected_violations computes from the graph and the SQL
+    definitions. A ``shacl:astrea:<id>`` check passes when the two agree
+    and fails when they do not; a configuration with no derived shape
+    leaves only a not_proven line. A pySHACL that cannot run leaves the
+    shapes not_run. An Astrea disagreement never changes a shacl:<id>
+    verdict, and a defined class whose SQL members could not be read
+    (contains_class without a closure table) leaves its shape not_run.
+    """
+    ttl, described = astrea.generate_shapes(cfg)
+    if not described:
+        res.not_proven.append("shacl:astrea: the ontology implies no derived shape (no defined classes and no "
+                              "no_children values); nothing was compared")
+        return
+    try:
+        conforms, count = shacl_check.validate_generated_shapes(ttl)
+    except Exception:
+        for d in described:
+            res.add(f"shacl:astrea:{d['id']}", "error", d["ref"], reason="meta_validation_error")
+        return
+    if not conforms:
+        for d in described:
+            res.add(f"shacl:astrea:{d['id']}", "not_run", d["ref"], reason="generated_shapes_invalid",
+                    meta_violations=count)
+        res.not_proven.append("shacl:astrea did not run because the derived shapes failed the shacl-shacl "
+                              "syntax preflight")
+        return
+    if importlib.util.find_spec("rdflib") is None or importlib.util.find_spec("pyshacl") is None:
+        for d in described:
+            res.add(f"shacl:astrea:{d['id']}", "not_run", d["ref"], reason="pyshacl_unavailable")
+        res.not_proven.append("shacl:astrea did not run (rdflib and pySHACL are not installed here)")
+        return
+    try:
+        data = rdf_ontology.data_graph(cfg, graph, defined_members=sql_members)
+    except ValueError as e:
+        for d in described:
+            res.add(f"shacl:astrea:{d['id']}", "not_run", d["ref"], reason="resource_limit",
+                    exception=type(e).__name__)
+        return
+    try:
+        report = shacl_check.validate(data, shacl_check.shapes_graph(ttl))
+    except Exception as e:  # noqa: BLE001 - a validation failure leaves every Astrea shape errored
+        for d in described:
+            res.add(f"shacl:astrea:{d['id']}", "error", d["ref"], reason="validation_failure",
+                    exception=type(e).__name__)
+        return
+    actual = astrea.focus_keys(report, astrea.shape_iris(cfg, described))
+    expected = astrea.expected_violations(cfg, graph, sql_members)
+    compared = astrea.compare(expected, actual)
+    for d in described:
+        got = compared[d["id"]]
+        res.add(f"shacl:astrea:{d['id']}", "pass" if got["agree"] else "fail", d["ref"],
+                kind=d["kind"], source=d["source"], expected=len(expected[d["id"]]),
+                flagged=len(actual[d["id"]]), expected_only=len(got["expected_only"]),
+                actual_only=len(got["actual_only"]))
+    res.not_proven.append(ASTREA_NOTE)
+
+
+def _owlrl_check(cfg, graph, res: Result) -> None:
+    """The opt-in owlrl RL-oracle comparison (``sxc.py reason --owlrl``).
+
+    Only an OWL 2 RL ontology is routed to owlrl (owl_profile.route); a
+    DL or EL ontology leaves a not_proven line and no check, because RL
+    rules cannot see the complement and existential restrictions those
+    ontologies use. On an RL ontology the data graph plus the TBox
+    triples are closed with owlrl and the inferred node-class typings
+    are compared with the typings the asserted subclass axioms imply:
+    every individual asserted with an ontology class must be inferred
+    as a node-class member, and nothing else may be. owlrl never
+    changes a HermiT verdict: this check is a second opinion on the
+    subclass fragment RL can see, and a disagreement is reported here
+    for a human to look at.
+    """
+    route = owl_profile.route(cfg)
+    if not route["owlrl_applicable"]:
+        res.not_proven.append("owl:owlrl did not run (the ontology is OWL 2 "
+                              f"{route['profile']}, not RL, so RL rules cannot see its restrictions)")
+        return
+    if not owlrl.available():
+        res.add("owl:owlrl", "not_run", "ontology", reason="owlrl_unavailable", profile="RL")
+        res.not_proven.append("owl:owlrl did not run (owlrl is not installed here: pip install owlrl rdflib)")
+        return
+    try:
+        data = rdf_ontology.data_graph(cfg, graph)
+        for triple in rdf_ontology.tbox_triples(cfg):
+            data.add(triple)
+    except ValueError as e:
+        res.add("owl:owlrl", "not_run", "ontology", reason="resource_limit", exception=type(e).__name__)
+        return
+    h = cfg.hierarchies[cfg.ontology.hierarchy]
+    base = cfg.ontology.iri or naming.DEFAULT_IRI
+    node_iri = base + h.node
+    expected = set()
+    for key, values in graph.nodes.items():
+        if any(v in cfg.ontology.classes for v in values):
+            expected.add(naming.rdf_node(cfg, h.node, [key]))
+    try:
+        inferred = owlrl.inferred_types(data, node_iri)
+    except RuntimeError as e:
+        res.add("owl:owlrl", "error", "ontology", reason="owlrl_error", exception=str(e))
+        return
+    compared = owlrl.compare_types(expected, inferred)
+    res.add("owl:owlrl", "pass" if compared["agree"] else "fail", "ontology", profile="RL",
+            expected=len(expected), inferred=len(inferred),
+            expected_only=len(compared["expected_only"]), inferred_only=len(compared["inferred_only"]))
+    res.not_proven.append(OWLRL_NOTE)
 
 
 def _elk_crosscheck(cfg, graph, res: Result) -> None:

@@ -325,6 +325,39 @@ def _w3c_expected(graph, node):
     return Report(valid, tuple(sorted(results)))
 
 
+def violation_tuples(report):
+    """The (focus, path, component, severity) tuples of a pySHACL report
+    graph (shacl_check.validate's return), leniently: a result missing
+    sh:resultPath (a node shape) yields None for the path, and a result
+    missing focus, component or severity — or carrying a non-URIRef
+    term there — is skipped rather than failing the whole comparison.
+
+    This is the cross-engine side of the comparison parse_report does
+    strictly: parse_report rejects a report without sh:value, which
+    pySHACL does not always emit, and the reason stage's Jena
+    comparison is over four fields, not five — the value node is not
+    compared there (value-level agreement is the shacl-corpus stage's
+    job). The caller compares this set with the first four fields of a
+    strictly parsed Jena report.
+    """
+    import rdflib
+    from rdflib import URIRef
+    sh = lambda name: URIRef(SH + name)  # noqa: E731
+    out = set()
+    for node in report.subjects(rdflib.RDF.type, sh('ValidationResult')):
+        focus = list(report.objects(node, sh('focusNode')))
+        path = list(report.objects(node, sh('resultPath')))
+        component = list(report.objects(node, sh('sourceConstraintComponent')))
+        severity = list(report.objects(node, sh('resultSeverity')))
+        if len(focus) != 1 or len(component) != 1 or len(severity) != 1 or len(path) > 1:
+            continue
+        if not all(isinstance(v, URIRef) for v in (focus[0], component[0], severity[0])):
+            continue
+        out.add((str(focus[0]), str(path[0]) if path and isinstance(path[0], URIRef) else None,
+                 str(component[0]), str(severity[0])))
+    return out
+
+
 def compare_reports(expected, actual):
     want, got = Counter(expected.violations), Counter(actual.violations)
     return {'matches': expected.conforms == actual.conforms and want == got,

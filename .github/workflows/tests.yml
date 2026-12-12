@@ -88,6 +88,14 @@ jobs:
           echo "SXC_CUBE_HOME=$RUNNER_TEMP/sxc-cube" >> "$GITHUB_ENV"
       - name: Install reason requirements
         run: python -m pip install --disable-pip-version-check -r requirements/reason.txt -r requirements/witness.txt -r requirements/sql-structure.txt
+      - name: Verify the ROBOT CLI for the real ontology diff test
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/robot.jar"
+          curl --retry 3 -fsSL https://github.com/ontodev/robot/releases/download/v1.9.11/robot.jar -o "$jar"
+          echo "53cd275c8e4c0dad1fc2c1c34174876795cd7d6b6926e1444adcbb0cb3c7ab26  $jar" | sha256sum -c -
+          echo "SXC_TEST_ROBOT_JAR=$jar" >> "$GITHUB_ENV"
       - name: Install the verified Apache Jena distribution
         run: |
           python - <<'EOF'

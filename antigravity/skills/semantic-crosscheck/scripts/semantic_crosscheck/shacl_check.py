@@ -269,6 +269,22 @@ def validate_generated_shapes(shapes_ttl_text: str) -> tuple[bool, int]:
         raise ValidationError("meta_validation_error") from None
 
 
+def _path_signature(graph, path, sh):
+    """Generated paths are direct IRIs or exactly one inverse of an IRI.
+
+    Blank-node labels are local to each graph, so compare the two structures.
+    Reject missing, nested, ambiguous and composite paths.
+    """
+    from rdflib import BNode, URIRef
+    if isinstance(path, URIRef):
+        return ("direct", path)
+    if isinstance(path, BNode):
+        props = list(graph.predicate_objects(path))
+        if len(props) == 1 and props[0][0] == sh.inversePath and isinstance(props[0][1], URIRef):
+            return ("inverse", props[0][1])
+    raise ValueError()
+
+
 def _validate_report(data_graph, shacl, returned):
     """Validate the live exported-row profile, without interpreting report messages or row values.
 
@@ -317,8 +333,8 @@ def _validate_report(data_graph, shacl, returned):
             raise ValueError()
         paths = list(report.objects(result, sh.resultPath))
         source_paths = list(shacl.objects(source, sh.path))
-        if (len(source_paths) != 1 or paths != source_paths
-                or any(not isinstance(path, URIRef) for path in paths)):
+        if (len(source_paths) != 1 or len(paths) != 1
+                or _path_signature(report, paths[0], sh) != _path_signature(shacl, source_paths[0], sh)):
             raise ValueError()
         violation |= severity == sh.Violation
     if (not results and (not conforms or not rdf_conforms)

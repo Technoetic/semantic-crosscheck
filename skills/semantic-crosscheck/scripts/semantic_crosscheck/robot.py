@@ -1,7 +1,7 @@
 """ROBOT as a cross-configuration diff, profile and SPARQL-rule oracle (v0.50.0).
 
 Why: the reason stage compares layers built from one configuration file, so
-an error the two configurations share is invisible (limitation (a)); the
+a shared error can go undetected (limitation (a)); the
 ontology profile is detected syntactically (owl_profile) but never checked
 against an independent implementation (limitation (e)); and the SPARQL
 rules in the pipeline are SXC's own. ROBOT (ROBOT is an OBO Tool,
@@ -22,8 +22,8 @@ Adapter contract (ROBOT 1.9.x, https://robot.obolibrary.org):
     ``- <axiom>`` lines in OWL Functional syntax, and ``N axioms in right
     ontology but not in left ontology:`` followed by ``+ <axiom>`` lines
     (verified against the example at
-    https://robot.obolibrary.org/examples/release-diff.txt). An empty
-    report means the ontologies agree. The exit code is only trusted for
+    https://robot.obolibrary.org/examples/release-diff.txt). Equal inputs
+    produce "Ontologies are identical". The exit code is only trusted for
     errors: ROBOT exits 0 when the diff is written, whether or not axioms
     differ, so agreement is read from the report, never from the code;
   - ``robot validate-profile --profile <EL|QL|RL|DL> --input <ont.owl>
@@ -43,6 +43,7 @@ report item the caller adds.
 """
 
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -67,30 +68,31 @@ def executable(env=None) -> str | None:
 
 
 def parse_diff(text: str) -> dict:
-    """The ROBOT plain diff report: {"left_only": [...], "right_only": [...]}.
+    """Read both counted sections of a ROBOT plain report or its equality marker.
 
-    Sections are ``N axioms in left ontology but not in right ontology:``
-    with ``- <axiom>`` lines and ``N axioms in right ontology but not in
-    left ontology:`` with ``+ <axiom>`` lines. Lines outside a section, and
-    the section headers themselves, are ignored; a report with neither
-    section and no ``+``/``-`` axiom line is an empty diff. The counts in
-    the headers are not trusted: the lists are the evidence.
+    ROBOT's BasicDiffRenderer emits the left and right headers even for a
+    one-sided difference. A missing section, extra text or wrong count is
+    insufficient evidence for a comparison. Never include input in errors.
     """
-    left_only, right_only = [], []
-    side = None
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line.endswith("axioms in left ontology but not in right ontology:"):
-            side = left_only
-        elif line.endswith("axioms in right ontology but not in left ontology:"):
-            side = right_only
-        elif line.startswith("- ") and side is left_only:
-            left_only.append(line[2:].strip())
-        elif line.startswith("+ ") and side is right_only:
-            right_only.append(line[2:].strip())
-        elif not line:
-            continue
-    return {"left_only": left_only, "right_only": right_only}
+    result = {"left_only": [], "right_only": []}
+    if text.strip() == "Ontologies are identical":
+        return result
+    lines = (line.strip() for line in text.splitlines() if line.strip())
+    for side, other, sign in (("left", "right", "- "), ("right", "left", "+ ")):
+        header = re.fullmatch(
+            rf"([0-9]{{1,10}}) axioms? in {side} ontology but not in {other} ontology:",
+            next(lines, ""),
+        )
+        if not header:
+            raise ValueError("invalid_diff_report")
+        for _ in range(int(header[1])):
+            line = next(lines, "")
+            if not line.startswith(sign):
+                raise ValueError("invalid_diff_report")
+            result[side + "_only"].append(line[2:].strip())
+    if next(lines, None) is not None:
+        raise ValueError("invalid_diff_report")
+    return result
 
 
 def _run(command, timeout: int, runner) -> subprocess.CompletedProcess:
@@ -98,6 +100,8 @@ def _run(command, timeout: int, runner) -> subprocess.CompletedProcess:
         return runner(command, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
         raise TimeoutError(f"ROBOT timed out after {timeout}s") from e
+    except UnicodeError as e:
+        raise RuntimeError("invalid_output_encoding") from e
     except OSError as e:
         raise RuntimeError(type(e).__name__) from e
 
@@ -110,8 +114,7 @@ def diff(left: str, right: str, exe=None, *, timeout: int = TIMEOUT_S,
     "right_only": [...], "changed": bool, "reason": str, "command": [...]}.
     ``pass`` means ROBOT ran and its report parsed; agreement is
     ``changed`` False. The report goes to a private temporary file
-    (removed afterwards); when ROBOT writes nothing there, stdout is
-    parsed instead.
+    (removed afterwards); stdout is used only if no file was created.
     """
     exe = executable() if exe is None else exe
     if not exe:
@@ -129,8 +132,12 @@ def diff(left: str, right: str, exe=None, *, timeout: int = TIMEOUT_S,
         if completed.returncode != 0:
             return {"status": "error", "left_only": [], "right_only": [], "changed": False,
                     "reason": f"ROBOT exited with status {completed.returncode}", "command": command}
-        text = report_path.read_text(encoding="utf-8") if report_path.is_file() else (completed.stdout or "")
-    parsed = parse_diff(text)
+        try:
+            text = report_path.read_text(encoding="utf-8") if report_path.exists() else (completed.stdout or "")
+            parsed = parse_diff(text)
+        except (OSError, ValueError):
+            return {"status": "error", "left_only": [], "right_only": [], "changed": False,
+                    "reason": "invalid_diff_report", "command": command}
     return {"status": "pass", "left_only": parsed["left_only"], "right_only": parsed["right_only"],
             "changed": bool(parsed["left_only"] or parsed["right_only"]), "reason": "", "command": command}
 

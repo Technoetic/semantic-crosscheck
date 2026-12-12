@@ -102,17 +102,18 @@ class RobotTest(unittest.TestCase):
             "SubClassOf(<http://example.org/C> <http://example.org/D>)"])
         self.assertEqual(got["right_only"], ["SubClassOf(<http://example.org/A> <http://example.org/E>)"])
 
-    def test_parse_diff_empty_report_means_agreement(self):
-        self.assertEqual(robot.parse_diff(""), {"left_only": [], "right_only": []})
-        self.assertEqual(robot.parse_diff("0 axioms in left ontology but not in right ontology:\n"),
-                         {"left_only": [], "right_only": []})
+    def test_parse_diff_requires_explicit_agreement(self):
+        self.assertEqual(robot.parse_diff("Ontologies are identical\n"), {"left_only": [], "right_only": []})
+        for invalid in ("", "0 axioms in left ontology but not in right ontology:\n"):
+            with self.assertRaises(ValueError):
+                robot.parse_diff(invalid)
 
-    def test_parse_diff_ignores_lines_outside_sections(self):
+    def test_parse_diff_rejects_lines_outside_sections(self):
         text = ("ROBOT diff\n- not an axiom\n"
                 "1 axioms in right ontology but not in left ontology:\n"
                 "+ SubClassOf(<http://example.org/A> <http://example.org/B>)\n")
-        self.assertEqual(robot.parse_diff(text), {"left_only": [], "right_only": [
-            "SubClassOf(<http://example.org/A> <http://example.org/B>)"]})
+        with self.assertRaises(ValueError):
+            robot.parse_diff(text)
 
     def test_diff_reports_changed_axioms(self):
         runner = diff_report_runner()
@@ -126,7 +127,8 @@ class RobotTest(unittest.TestCase):
         self.assertIn("plain", runner.calls[0])
 
     def test_diff_agreement_is_read_from_report_not_exit_code(self):
-        got = robot.diff("left.owl", "right.owl", exe="robot", runner=diff_report_runner(text="", returncode=0))
+        got = robot.diff("left.owl", "right.owl", exe="robot",
+                         runner=diff_report_runner(text="Ontologies are identical\n", returncode=0))
         self.assertEqual((got["status"], got["changed"]), ("pass", False))
 
     def test_diff_nonzero_exit_is_error(self):
@@ -135,7 +137,8 @@ class RobotTest(unittest.TestCase):
         self.assertIn("2", got["reason"])
 
     def test_diff_without_executable_is_not_run(self):
-        got = robot.diff("left.owl", "right.owl", exe=None, runner=diff_report_runner())
+        with mock.patch.object(robot, "executable", return_value=None):
+            got = robot.diff("left.owl", "right.owl", exe=None, runner=diff_report_runner())
         self.assertEqual(got["status"], "not_run")
 
     def test_summarize_diff_caps_listed_axioms(self):

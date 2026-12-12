@@ -29,9 +29,13 @@ reason stage already limits individuals with verify.owl_max_individuals
 before owl.read returns the graph this builds from.
 """
 
-from . import naming
+from . import canon, naming
 
 MAX_CLOSURE_PAIRS = 200000
+
+
+class MembershipMismatch(ValueError):
+    """A canonical SQL key cannot be linked to exactly one graph node."""
 
 
 def _base(cfg) -> str:
@@ -85,8 +89,16 @@ def data_graph(cfg, graph, defined_members=None):
     closure = URIRef(_base(cfg) + naming.owl_closure_property(h.name))
     g = rdflib.Graph()
     classes = {value: URIRef(_class_iri(cfg, name)) for value, name in cfg.ontology.classes.items()}
+    # owl.read retains native node keys, but its SQL members use canon.key.
+    # Map once and reuse the exact subject that received the base types.
+    subjects = {}
     for key, values in graph.nodes.items():
         ind = URIRef(_node_iri(cfg, key))
+        if defined_members is not None:
+            canonical = canon.key(key)
+            if canonical in subjects:
+                raise MembershipMismatch()
+            subjects[canonical] = ind
         typed = [classes[v] for v in sorted(values) if v in classes]
         for cls in typed or [node_cls]:
             g.add((ind, RDF.type, cls))
@@ -94,8 +106,10 @@ def data_graph(cfg, graph, defined_members=None):
         for name, members in defined_members.items():
             defined_iri = URIRef(_class_iri(cfg, name))
             for key in members:
-                if key in graph.nodes:
-                    g.add((URIRef(_node_iri(cfg, key)), RDF.type, defined_iri))
+                subject = subjects.get(canon.key(key))
+                if subject is None:
+                    raise MembershipMismatch()
+                g.add((subject, RDF.type, defined_iri))
     for parent, child in graph.edges:
         if parent in graph.nodes and child in graph.nodes:
             g.add((URIRef(_node_iri(cfg, parent)), edge, URIRef(_node_iri(cfg, child))))

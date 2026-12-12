@@ -1,18 +1,15 @@
 """robot diagnostic stage: cross-configuration diff, profile and SPARQL rules (v0.50.0).
 
 Why: reason compares layers built from one configuration file, so an
-error the two configurations share is invisible (limitation (a)); the
+error in that definition can go unnoticed (limitation (a)); the
 ontology profile is detected syntactically but never checked against an
 independent implementation (limitation (e)). This stage asks ROBOT
-(robot.py) three questions about the ontology the configuration
-generates, and the same questions about a second configuration's
-ontology:
+(robot.py) to compare two ontologies and validate the first:
 
   robot:diff      the ontologies of --config and --other-config agree
                   axiom for axiom (``robot diff``); a disagreement names
-                  the axioms only one side has, so a shared configuration
-                  error shows up as a difference between the two files
-                  instead of a silent pass
+                  the axioms only one side has. A mistake shared by both
+                  configurations can still go undetected.
   robot:profile   the generated ontology conforms to its detected OWL 2
                   profile (``robot validate-profile``; --profile overrides
                   the detected EL/RL/DL)
@@ -23,9 +20,8 @@ ontology:
 The stage is diagnostic: its checks are not part of the default report
 verdict. Without a ROBOT executable every check is ``not_run``
 (``robot_unavailable``); a ROBOT error leaves the affected check
-``error`` with the exit status only. Both ontologies are saved from the
-same read-only database snapshot, so a disagreement on a changing table
-is reported, never silently dropped.
+``error`` with a sanitized reason. Both graphs are loaded from one
+read-only snapshot so concurrent changes cannot skew the comparison.
 """
 
 import tempfile
@@ -50,14 +46,6 @@ def prepare_run(args, out):
     queries = getattr(args, "verify_queries", None)
     if queries and not Path(queries).exists():
         raise StageError("robot: --verify-queries must name a file or directory", EXIT_CONFIG)
-
-
-def _save_ontology(conn, cfg, tmp: Path, name: str):
-    """The generated ontology of one configuration, saved to a private
-    temporary file. Raises whatever owl.read or owl.save_ontology
-    raises; the caller turns database errors into error checks."""
-    graph, _pairs, _members = owl.read(conn, cfg, closure_ready=False)
-    return owl.save_ontology(cfg, graph, tmp / name)
 
 
 def run(cfg, args, out) -> Result:
@@ -97,8 +85,14 @@ def run(cfg, args, out) -> Result:
         with tempfile.TemporaryDirectory(prefix="sxc_robot_") as tmp:
             tmp = Path(tmp)
             try:
-                left = _save_ontology(conn, cfg, tmp, "left.owl")
-                right = _save_ontology(conn, other_cfg, tmp, "right.owl")
+                # Hold a single snapshot only for the reads. Serialization and
+                # external processes must not keep the transaction open.
+                timeout = min(cfg.source.statement_timeout_ms, other_cfg.source.statement_timeout_ms)
+                with db.read_only(conn, timeout, isolation="repeatable read"):
+                    left_graph = owl.load_graph(conn, cfg)
+                    right_graph = owl.load_graph(conn, other_cfg)
+                left = owl.save_ontology(cfg, left_graph, tmp / "left.owl")
+                right = owl.save_ontology(other_cfg, right_graph, tmp / "right.owl")
             except Exception as e:  # noqa: BLE001 - a database error leaves the diff errored, with its SQLSTATE
                 from . import shapes
                 code = shapes.sqlstate(e)

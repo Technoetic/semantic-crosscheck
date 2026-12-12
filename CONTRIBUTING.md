@@ -17,7 +17,9 @@ that it still catches what it should.
   (`SXC_JAVA` or `java` on `PATH`); Cube tests need an adapter installed with `sxc.py cube-install`
   (`SXC_CUBE_HOME` when it is not in the default location). The actual Jena SHACL tests need an Apache Jena
   distribution in `SXC_JENA_HOME` and a Java 21 runtime in `SXC_JAVA`; the pinned W3C suite test also needs
-  `SXC_W3C_SHACL_SUITE` (see `docs/shacl-corpus.md`). Tests skip what they cannot run.
+  `SXC_W3C_SHACL_SUITE` (see `docs/shacl-corpus.md`). The full integration suite also needs
+  `SXC_TEST_ROBOT_JAR` set to the verified ROBOT 1.9.11 JAR used in the workflow. Set that variable and
+  run `python -m unittest discover -s tests -p test_robot_cli.py` to exercise the diff adapter separately.
 
 ## Rules for changes
 

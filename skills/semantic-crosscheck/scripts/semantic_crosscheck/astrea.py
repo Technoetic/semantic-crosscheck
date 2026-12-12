@@ -22,9 +22,8 @@ from the dataset:
   (defined kind has_child)                        edge property
   ``D EquivalentTo (node and Inverse(edge)        ``sh:minCount 1`` on
   some Thing)`` (defined kind has_parent)         ``sh:inversePath`` of edge
-  ``D EquivalentTo (node and closure some C)``    ``sh:minCount 1`` and
-  (defined kind contains_class)                   ``sh:class C`` on the
-                                                  closure property
+  ``D EquivalentTo (node and closure some C)``    ``sh:qualifiedMinCount 1``
+  (defined kind contains_class)                   for class C on closure
   ``D EquivalentTo (C and edge some Thing)``      ``sh:minCount 1`` on the
   (defined kind class_with_child)                 edge property, target C
   ``D EquivalentTo (C and Inverse(edge)           ``sh:minCount 1`` on
@@ -148,8 +147,8 @@ def generate_shapes(cfg) -> tuple[str, list[dict]]:
                 continue
             emit(f"astrea-contains-class-{_safe(d.name)}", "contains_class", base + d.name,
                  f"{d.name} EquivalentTo (node and closure some {cls})", ref,
-                 [f"sh:path {_closure_path(cfg)}", "sh:minCount 1",
-                  f"sh:class {shapes.turtle_iri(base + cls)}"])
+                 [f"sh:path {_closure_path(cfg)}", "sh:qualifiedMinCount 1",
+                  f"sh:qualifiedValueShape [ sh:class {shapes.turtle_iri(base + cls)} ]"])
         elif d.kind == "class_with_child":
             cls = cfg.ontology.classes.get(d.cls)
             if cls is None:

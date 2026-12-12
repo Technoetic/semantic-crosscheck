@@ -15,7 +15,8 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
   호출한다. ROBOT 코드는 가져오지 않으며, ROBOT을 번들로 제공하지도
   않는다. plain 보고서 형식은
   https://robot.obolibrary.org/examples/release-diff.txt 의 예시로
-  확인했다. ROBOT CLI가 이 VM에 없어 실제 도구 검증은 남아 있다.
+  확인했다. v0.51.0부터 `tests/test_robot_cli.py`가 ROBOT 1.9.11로
+  실제 비교, OWL 2 DL 적합성, SPARQL 규칙을 검사한다.
 
 ## Astrea
 

@@ -1,11 +1,3 @@
-**v0.50.0**에서 서로 다른 설정 파일로 만든 계층을 ROBOT으로 대조하고(`robot` 스테이지, `robot diff`·`validate-profile`·`verify`), 온톨로지 제약에서 Astrea 아이디어로 SHACL shape을 자동 생성하며(`reason --astrea`), Apache Jena SHACL을 제2 엔진으로 pySHACL과 대조하고(`reason --jena`), OWL 2 RL 온톨로지를 owlrl로 닫아 HermiT와 대조하며(`reason --owlrl`), 스키마에서 유도한 최소 개수 테스트로 빈 레이어가 성공으로 통과하는 구멍을 메웁니다(`rdfunit` 스테이지). 모두 선택 기능이며, 기본 `report` 출력과 기존 판정은 바이트 단위로 동일합니다. [릴리스 노트](docs/releases/v0.50.0.md) · [ROBOT 대조](docs/robot.md) · [Astrea shape 생성](docs/astrea.md) · [owlrl RL 오라클](docs/owlrl.md) · [RDFUnit 최소 개수](docs/rdfunit.md) · [SHACL 엔진](docs/shacl-engines.md)
-
-**v0.49.0**에서 `disagreement.py`와 `population_scope.py`에 외부 의존성 0개·생성기 독립 진단 7종을 추가합니다. 공유 코호트 축약·자가 추정치 혼합 차단·상관행렬 GLS 보정(`three_cornered_hat_correlated`), 분포 무가정 몬드리안 컨포멀 검증(`mondrian_conformal_check`), 주장 준비도 분리(`claim_readiness`), 치환 영가설 대조(`null_control_summary`), 식별자 대체 순환 감사(`supersession_audit`), 전환 전 양성 대조·서빙 세대 신선도 감사(`serving_freshness_audit`), 그리고 `LIMIT`/커서 정렬 창 잘림 경고(`ordered_window_scope`)를 제공합니다. 기본 `report` 출력과 기존 판정은 바이트 단위로 동일합니다. [릴리스 노트](docs/releases/v0.49.0.md) · [불일치 식별 안내](docs/disagreement-triage.md)
-
-**v0.48.0**에서 검증에 외부 오라클 다섯 가지를 더합니다. Ontop 진단은 SPARQL→SQL 멤버십 답변을 직접 SQL 키와 대조하고, `reason --shacl-gold`는 pySHACL gold 실행과 대조하며, EL 온톨로지는 ELK로 분류해 HermiT와 교차검증하고, `reason --oops`는 OOPS! 함정 검사를 받으며, SHACL 값 그룹은 Trav-SHACL 아이디어로 싼 그룹부터 검증합니다. [릴리스 노트](docs/releases/v0.48.0.md) · [Ontop 계약](docs/ontop.md) · [ELK 라우팅](docs/elk.md) · [OOPS! 검사](docs/oops.md) · [SHACL 엔진](docs/shacl-engines.md)
-
-**v0.47.0**에서 `semantic_crosscheck/disagreement.py`가 **불일치 목록**도 다룹니다. `disagreement_triage`는 찾아낸 불일치를 `unexplained`·`needs_confirmation`·`explained_or_accepted` 세 갈래로 나누고, 그 옆에 **실제로 돌아간 설명 검사**를 함께 적습니다. 검사가 덮어 버린 불일치도 목록에 남고, 돌지 못한 검사(`skipped`·`failed`)는 합의로 읽히지 않습니다 — 모든 검사가 답했을 때만 `all_checks_agree`가 값을 가지며, 아니면 `null`(판정 불가)입니다. [`v0.46.0`](docs/releases/v0.46.0.md)의 가중 삼각모자, [`v0.45.0`](docs/releases/v0.45.0.md)의 계층 상태는 그대로입니다. [불일치 식별 안내](docs/disagreement-triage.md)
-
 <div align="center">
 
 # semantic-crosscheck
@@ -18,7 +10,7 @@
 PostgreSQL 17 이상의 부모·자식 계층 데이터(예: BOM)에 대한 데이터 규칙·OWL 분류·Cube 시맨틱 레이어를 설정 하나로 정의하고,<br/>
 이 계층들이 같은 답을 내는지 확인하려는 팀과 그 검증을 맡은 코딩 에이전트(Claude Code · Codex · Antigravity CLI)를 위한 검증 도구입니다.
 
-[![Release](https://img.shields.io/badge/Release-v0.50.0-0D9488?style=for-the-badge)](docs/releases/v0.50.0.md)
+[![Release](https://img.shields.io/badge/Release-v0.51.0-0D9488?style=for-the-badge)](docs/releases/v0.51.0.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/Technoetic/semantic-crosscheck/tests.yml?branch=main&style=for-the-badge&label=CI&logo=github)](https://github.com/Technoetic/semantic-crosscheck/actions/workflows/tests.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-8B5CF6?style=for-the-badge)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-Plugin-191919?style=for-the-badge&logo=anthropic&logoColor=white)](#claude-code)
@@ -44,11 +36,7 @@ PostgreSQL 17 이상의 부모·자식 계층 데이터(예: BOM)에 대한 데�
 
 <br/><br/>
 
-**[빠른 시작](#quick-start-with-the-demo) · [설치](#install) · [단계별 명령](#stages) · [결과 읽기](#reading-results) · [검증 한계](#limitations-and-not-proven)**
-
-**v0.47.0**에서 `semantic_crosscheck/disagreement.py`의 삼각모자 판정이 출처마다 선언한 불확실성을 읽습니다: 기준값은 나머지의 역분산 평균이고 남는 차이는 시그마 단위로 재므로, 오차가 큰 출처가 자기 오차로 설명되는 차이 때문에 몰리지 않습니다. [`v0.47.0`](docs/releases/v0.47.0.md) 계층 상태·`three_cornered_hat`·`error_separation`은 그대로입니다. [불일치 판별 안내](docs/disagreement-triage.md)
-
-**v0.47.0**에서 `semantic_crosscheck/disagreement.py`가 진단 모듈에 **생성기 의존 없는** 두 가지 판단 도구를 더합니다: 여섯 가지 계층 상태(`not_applicable` 포함 — 이 계층이 원래 이 검증을 다룰 수 없음은 hit도 miss도 아님)와, 세 개 이상의 출처가 같은 값을 가질 때 어느 하나가 따로 벗어나는지 가려내는 `three_cornered_hat`·`error_separation`. [`v0.44.0` `--epistemic-audit`](docs/releases/v0.44.0.md) 4-집합 배선·판정 근거·3분류 불일치 정리는 그대로입니다. [불일치 판별 안내](docs/disagreement-triage.md)
+**[빠른 시작](#quick-start-with-the-demo) · [설치](#install) · [단계별 명령](#stages) · [결과 읽기](#reading-results) · [검증 한계](#limitations-and-not-proven) · [최근 변경](#recent-changes) · [검증 자료](#development)**
 
 </div>
 
@@ -226,7 +214,7 @@ Cube는 항상 Tesseract SQL 플래너(`CUBEJS_TESSERACT_SQL_PLANNER=true`)로 �
 기본 브랜치를 따라가는 설치입니다. 특정 릴리스 태그로 고정하려면 해당 태그를 복제한 뒤 로컬 경로를 등록합니다.
 
 ```bash
-git clone --branch v0.50.0 --depth 1 https://github.com/Technoetic/semantic-crosscheck.git
+git clone --branch v0.51.0 --depth 1 https://github.com/Technoetic/semantic-crosscheck.git
 ```
 
 ```text
@@ -249,7 +237,7 @@ git clone --branch v0.50.0 --depth 1 https://github.com/Technoetic/semantic-cros
 릴리스 태그를 고정해 등록합니다.
 
 ```text
-codex plugin marketplace add Technoetic/semantic-crosscheck --ref v0.50.0
+codex plugin marketplace add Technoetic/semantic-crosscheck --ref v0.51.0
 codex plugin add semantic-crosscheck@semantic-crosscheck-local
 ```
 
@@ -261,10 +249,10 @@ Windows PowerShell에서 실행 정책 때문에 `codex.ps1`이 거부되면 두
 릴리스 태그의 `antigravity` 하위 폴더를 지정해 설치합니다. 저장소 루트는 Claude Code 형식으로 변환되므로 반드시 `/antigravity` 경로를 사용합니다.
 
 ```text
-agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.50.0/antigravity
+agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.51.0/antigravity
 ```
 
-공용 스킬 `semantic-crosscheck`와 24개 `/xc-*` 명령 스킬, Python 엔진, Cube 1.8.3 어댑터, 고정 `requirements/`, `demo/`, `examples/`가 함께 설치됩니다. 설치 확인·한계·갱신 절차는 [Antigravity CLI 사용 안내](docs/antigravity.md)를 참고합니다.
+공용 스킬 `semantic-crosscheck`와 26개 `/xc-*` 명령 스킬, Python 엔진, Cube 1.8.3 어댑터, 고정 `requirements/`, `demo/`, `examples/`가 함께 설치됩니다. 설치 확인·한계·갱신 절차는 [Antigravity CLI 사용 안내](docs/antigravity.md)를 참고합니다.
 
 <a id="plugin-setup"></a>
 ### 플러그인 설치 후 준비
@@ -277,7 +265,7 @@ agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.50.
    python -m pip install -r "<plugin root>/requirements/reason.txt"
    ```
 
-   `<plugin root>` 예: `~/.claude/plugins/cache/semantic-crosscheck/semantic-crosscheck/0.50.0`, `~/.codex/plugins/cache/semantic-crosscheck-local/semantic-crosscheck/0.50.0`, `~/.gemini/config/plugins/semantic-crosscheck`. 패키지가 없으면 `/xc-doctor`가 실제 경로에 맞는 설치 명령을 안내합니다.
+   `<plugin root>` 예: `~/.claude/plugins/cache/semantic-crosscheck/semantic-crosscheck/0.51.0`, `~/.codex/plugins/cache/semantic-crosscheck-local/semantic-crosscheck/0.51.0`, `~/.gemini/config/plugins/semantic-crosscheck`. 패키지가 없으면 `/xc-doctor`가 실제 경로에 맞는 설치 명령을 안내합니다.
 2. psql을 사용하는 superuser가 `docs/setup-roles.sql`로 **loader·check 역할**을 만듭니다.
 3. Java를 `PATH`에 추가하거나 `SXC_JAVA`를 지정합니다.
 4. Node.js와 npm을 준비하고 `/xc-install` 또는 `sxc.py cube-install`로 **Cube 어댑터**를 한 번 설치합니다.
@@ -688,23 +676,20 @@ Cube의 기본 오류 로그에는 오류 클래스·코드·대략적인 범주
 <a id="development"></a>
 ## 🧪 검증 근거와 개발
 
-| v0.47.0의 확인 근거 | 범위 |
+| v0.51.0의 확인 근거 | 범위 |
 |---|---|
-| [릴리스 검증 JSON](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.47.0/verification.json) | 실행 후 실제 공개 소스 커밋, 원시 CI 로그의 테스트·제외·실패·오류, 독립 검증, archive SHA-256 기록 |
-| [GitHub Actions](https://github.com/Technoetic/semantic-crosscheck/actions/workflows/tests.yml) | 8개 OS/Python 단위 작업(Apple Silicon `macos-15` 포함) + PostgreSQL·HermiT·Cube 통합 + 정적 품질·공급망·SBOM 검사 + 보안·BOM·유니코드·actionlint 검사 = 11개 작업 |
-| 엄격한 통합 runner | 미실행 검사·빈 suite·실패·오류가 있으면 CI 실패 |
-| 실제 runtime 선택 모드 | 완전 실행 환경의 성공·설정 변경·근거 누락 시 PASS 차단을 실행하는 통합 CI |
-| 새 릴리스 브랜치 전체 검증 | 릴리스 메타데이터를 포함한 새 전체 로컬 실행과 공개 CI의 실제 결과를 검증 JSON에 각각 기록하며, 실행 전 성공 집계를 선언하지 않음 |
-| 이번 판의 검증 | 최종 고정 소스의 전체 로컬 실행·독립 검토·공개 CI를 각각 실행한 뒤 실제 결과를 기록한다. 이전 릴리스의 테스트 집계를 이번 버전의 근거로 사용하지 않는다. |
-| 데이터 규칙 | 엄격한 PostgreSQL 17 통합 작업의 데이터 규칙 시험이 모든 규칙 종류와 원자의 컴파일 SQL을 실행하고 독립 Python 평가·직접 쓴 기대 결과와 대조하며, SQL 변이가 `rule_xcheck:<id>` 실패로 드러나는지 확인한다. 실제 실행 결과는 검증 JSON에 기록하며 실행 전에 성공을 선언하지 않는다. |
-| 릴리스 배포 파일 | [소스 ZIP](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.47.0/semantic-crosscheck-0.47.0.zip) · [SHA256SUMS](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.47.0/SHA256SUMS) |
+| [릴리스 검증 JSON](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.51.0/verification.json) | 공개 커밋과 CI 실행 기록을 대조하고 실행·건너뜀·실패 건수를 확인합니다. |
+| [GitHub Actions](https://github.com/Technoetic/semantic-crosscheck/actions/workflows/tests.yml) | 운영체제·Python 버전별 단위 검사, PostgreSQL·HermiT·Cube 통합, 정적 검사와 배포 파일 검사를 실행합니다. |
+| 통합 검사 | 정상 데모와 오류 데모가 예상한 종료 코드를 반환하는지 확인합니다. 통합 테스트가 비어 있거나 건너뛴 검사·실패·오류가 있으면 작업이 실패합니다. |
+| 데이터 규칙 | PostgreSQL에서 실행한 SQL 결과를 독립 Python 평가 및 직접 작성한 기대 결과와 대조합니다. SQL을 의도적으로 바꿔 `rule_xcheck:<id>`가 차이를 잡는지도 확인합니다. |
+| 배포 파일 | [소스 ZIP](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.51.0/semantic-crosscheck-0.51.0.zip) · [SHA256SUMS](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.51.0/SHA256SUMS) |
 
-최종 공개 커밋·CI 작업 URL·실제 집계는 실행 후 릴리스와 함께 제공하는 **v0.50.0 검증 JSON**에서 확인합니다. 원시 CI 로그에서 읽은 집계만 공개 커밋의 근거로 사용하며, 이전 구현 단계 검증·새 전체 로컬 검증·전체 엔진 통합 CI를 구분합니다.
+검증할 때는 위 ZIP과 같은 버전의 `SHA256SUMS`를 받아 ZIP의 SHA-256을 대조합니다. GitHub가 자동 생성하는 **Source code** 압축 파일에는 이 체크섬을 적용할 수 없습니다. 릴리스의 실행 기록은 태그와 커밋을 확인하고 읽으세요. 이전 버전의 검증 결과는 해당 버전에만 적용됩니다.
 
 v0.31.1부터 릴리스 ZIP은 커밋 시각(`SOURCE_DATE_EPOCH`)의 UTC 시각, 정렬된 POSIX 경로, 고정 Unix 메타데이터(`create_system = 3`), deflate `-9`를 쓰는 `tools/build_release_zip.py`로 만듭니다. 명령에 적힌 태그가 있는 clone에서 아래 명령을 실행하면 `TZ=KST-9`, `TZ=UTC0`, `TZ=EST5` 등 시간대와 무관하게 같은 SHA-256의 ZIP이 생성됩니다. 다른 Python·zlib 버전에서의 바이트 동일성은 주장하지 않습니다. (v0.31.0 이하 과거 릴리스는 `TZ=KST-9 git archive --format=zip -9`로 생성했습니다.)
 
 ```bash
-python tools/build_release_zip.py --ref v0.50.0 -o semantic-crosscheck-0.50.0.zip
+python tools/build_release_zip.py --ref v0.51.0 -o semantic-crosscheck-0.51.0.zip
 ```
 
 확인 기록(2026-11-11, v0.22.0 자산): git 2.55.0(Windows), 시간대 UTC+9에서 버전이 0.22.0인 당시 `git archive` 명령의 결과는 게시된 `semantic-crosscheck-0.22.0.zip`과 바이트 단위로 같았고, SHA-256이 같은 릴리스의 SHA256SUMS 값과 일치했습니다. 이 기록은 그 자산 하나에 대한 것이며, 위 명령의 버전을 바꿀 때 함께 바꾸지 않습니다.
@@ -765,20 +750,30 @@ CI는 전체 이력을 가진 clone의 작업 트리·이력을 일반 패턴과
 
 **MIT** · [LICENSE](LICENSE). 런타임 의존성을 저장소에 포함하지 않으며 의존성 라이선스는 [THIRD_PARTY.md](THIRD_PARTY.md)에 정리했습니다.
 
-[설계 문서](docs/design.md) · [설정 레퍼런스](skills/semantic-crosscheck/references/config.md) · [데이터 규칙](docs/data-rules.md) · [인식론 감사](docs/epistemic-audit.md) · [Antigravity CLI 안내](docs/antigravity.md) · [문제와 함정](skills/semantic-crosscheck/references/pitfalls.md) · [변경 이력](CHANGELOG.md) · [v0.50.0 릴리스 노트](docs/releases/v0.50.0.md)
+[설계 문서](docs/design.md) · [설정 레퍼런스](skills/semantic-crosscheck/references/config.md) · [데이터 규칙](docs/data-rules.md) · [인식론 감사](docs/epistemic-audit.md) · [Antigravity CLI 안내](docs/antigravity.md) · [문제와 함정](skills/semantic-crosscheck/references/pitfalls.md) · [변경 이력](CHANGELOG.md) · [v0.51.0 릴리스 노트](docs/releases/v0.51.0.md)
 
 <div align="center">
 
 **한 계층의 설명을 믿기 전에, 다른 계층의 답과 대조합니다.**
 
-[빠른 시작으로 이동 ↑](#quick-start-with-the-demo) · [GitHub 릴리스](https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.50.0)
+[빠른 시작으로 이동 ↑](#quick-start-with-the-demo) · [GitHub 릴리스](https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0)
 
 </div>
 
 <a id="recent-changes"></a>
 ## 최근 변경
 
-판마다의 변경은 [CHANGELOG.md](CHANGELOG.md)와 판별 릴리스 노트(이번 판: [v0.50.0](docs/releases/v0.50.0.md))에 있습니다. 선택 기능의 사용법과 한계는 각 문서에 있습니다: [인식론 감사·모집단 범위](docs/epistemic-audit.md), [`spec_source` 묶기](docs/knowledge-sources.md), [OKF 메타데이터](docs/okf.md), [지식 변화 평가](docs/knowledge-evolution.md), [변이 관측표](docs/mutation-matrix.md), [변이 재생 범위](docs/mutation-coverage.md), [조인·집계 정답 사례](docs/join-aggregate-fixtures.md), [데이터 규칙](docs/data-rules.md), [계약 보고 근거](docs/contract-report.md), [SQL 구조 진단](docs/sql-structure.md), [출처 범위 fixture](docs/provenance-fixtures.md), [경계 스키마](docs/boundary-schema.md), [TLP 축소](docs/tlp.md), [업무 정의 사전 점검](docs/semantic-preflight.md), [ROBOT 대조](docs/robot.md), [Astrea shape 생성](docs/astrea.md), [owlrl RL 오라클](docs/owlrl.md), [RDFUnit 최소 개수](docs/rdfunit.md).
+**[v0.51.0 릴리스 노트](docs/releases/v0.51.0.md)** · [전체 변경 이력](CHANGELOG.md)
+
+[Astrea](docs/astrea.md)에서 정수 키로 연결한 정의 클래스와 역방향 관계의 검증 결과를 처리합니다. [ROBOT 대조](docs/robot.md)는 같은 데이터 스냅샷에서 두 설정을 읽고, 불완전한 보고서로는 일치 판정을 내리지 않습니다. [이번 릴리스의 검증 자료](#development)에서 실행 기록과 체크섬을 확인할 수 있습니다.
+
+| 확인하려는 내용 | 관련 문서 |
+|---|---|
+| 계층 간 불일치와 출처 | [불일치 판별](docs/disagreement-triage.md) · [인식론 감사·모집단 범위](docs/epistemic-audit.md) · [출처 범위 예제](docs/provenance-fixtures.md) |
+| 온톨로지와 데이터 제약 | [SHACL 엔진](docs/shacl-engines.md) · [Ontop](docs/ontop.md) · [ELK 라우팅](docs/elk.md) · [OOPS! 검사](docs/oops.md) · [owlrl RL 오라클](docs/owlrl.md) · [RDFUnit 최소 개수](docs/rdfunit.md) |
+| 지식의 변경 이력 | [`spec_source` 묶기](docs/knowledge-sources.md) · [OKF 메타데이터](docs/okf.md) · [지식 변화 평가](docs/knowledge-evolution.md) |
+| 변이와 집계 검산 | [변이 관측표](docs/mutation-matrix.md) · [변이 재생 범위](docs/mutation-coverage.md) · [조인·집계 정답 사례](docs/join-aggregate-fixtures.md) · [TLP 축소](docs/tlp.md) |
+| 업무 규칙과 계약 | [데이터 규칙](docs/data-rules.md) · [계약 보고 근거](docs/contract-report.md) · [SQL 구조 진단](docs/sql-structure.md) · [경계 스키마](docs/boundary-schema.md) · [업무 정의 사전 점검](docs/semantic-preflight.md) |
 
 <a id="optional-diagnostic-contracts"></a>
 ## 선택 진단
@@ -794,4 +789,4 @@ CI는 전체 이력을 가진 clone의 작업 트리·이력을 일반 패턴과
 
 설정 하나로 PostgreSQL의 계층·규칙, SHACL, OWL·HermiT, Cube 모델을 만들고 서로와 gold SQL을 비교합니다. `not_run`은 통과가 아니며, 전체 판정은 `report`와 `not_proven`을 함께 읽습니다. 원본 조회와 생성 스키마 기록을 분리하고, 데모 적재는 별도의 loader 역할을 사용합니다. 0.22.0부터 선택 단계 `data-rules`가 별도 규칙 파일의 데이터 규칙을 PostgreSQL과 독립 Python으로 두 번 평가해 둘이 같을 때만 판정하며, 찾은 키는 출력 스키마의 뷰에서 사용자와 함께 조회합니다.
 
-요구 환경은 **Python 3.11 이상 · PostgreSQL 17 이상 · Java 11 이상 · Node.js 22 이상**입니다. Linux Cube에는 **glibc 2.34** 이상(x64), 2.30 이상(arm64)이 필요합니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)입니다. Claude Code · Codex · Antigravity CLI 설치 태그는 **v0.50.0**, 라이선스는 MIT입니다.
+요구 환경은 **Python 3.11 이상 · PostgreSQL 17 이상 · Java 11 이상 · Node.js 22 이상**입니다. Linux Cube에는 **glibc 2.34** 이상(x64), 2.30 이상(arm64)이 필요합니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)입니다. Claude Code · Codex · Antigravity CLI 설치 태그는 **v0.51.0**, 라이선스는 MIT입니다.

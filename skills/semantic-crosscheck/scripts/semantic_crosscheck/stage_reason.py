@@ -669,6 +669,11 @@ def _astrea(cfg, graph, sql_members: dict, res: Result) -> None:
         res.not_proven.append("shacl:astrea: the ontology implies no derived shape (no defined classes and no "
                               "no_children values); nothing was compared")
         return
+    if importlib.util.find_spec("rdflib") is None or importlib.util.find_spec("pyshacl") is None:
+        for d in described:
+            res.add(f"shacl:astrea:{d['id']}", "not_run", d["ref"], reason="pyshacl_unavailable")
+        res.not_proven.append("shacl:astrea did not run (rdflib and pySHACL are not installed here)")
+        return
     try:
         conforms, count = shacl_check.validate_generated_shapes(ttl)
     except Exception:
@@ -682,13 +687,12 @@ def _astrea(cfg, graph, sql_members: dict, res: Result) -> None:
         res.not_proven.append("shacl:astrea did not run because the derived shapes failed the shacl-shacl "
                               "syntax preflight")
         return
-    if importlib.util.find_spec("rdflib") is None or importlib.util.find_spec("pyshacl") is None:
-        for d in described:
-            res.add(f"shacl:astrea:{d['id']}", "not_run", d["ref"], reason="pyshacl_unavailable")
-        res.not_proven.append("shacl:astrea did not run (rdflib and pySHACL are not installed here)")
-        return
     try:
         data = rdf_ontology.data_graph(cfg, graph, defined_members=sql_members)
+    except rdf_ontology.MembershipMismatch:
+        for d in described:
+            res.add(f"shacl:astrea:{d['id']}", "error", d["ref"], reason="membership_mismatch")
+        return
     except ValueError as e:
         for d in described:
             res.add(f"shacl:astrea:{d['id']}", "not_run", d["ref"], reason="resource_limit",
@@ -704,9 +708,25 @@ def _astrea(cfg, graph, sql_members: dict, res: Result) -> None:
     actual = astrea.focus_keys(report, astrea.shape_iris(cfg, described))
     expected = astrea.expected_violations(cfg, graph, sql_members)
     compared = astrea.compare(expected, actual)
+    from rdflib import RDF, URIRef
+    base = cfg.ontology.iri or naming.DEFAULT_IRI
+    defined = {base + cls.name: cls.name for cls in cfg.ontology.defined}
     for d in described:
+        cid = f"shacl:astrea:{d['id']}"
+        targets = sum(1 for _ in data.subjects(RDF.type, URIRef(d["target"])))
+        name = defined.get(d["target"])
+        if name is not None:
+            if name not in sql_members:
+                res.add(cid, "not_run", d["ref"], reason="sql_members_unavailable")
+                res.not_proven.append(f"{cid}: the SQL definition could not be evaluated")
+                continue
+            if targets != len(sql_members[name]):
+                res.add(cid, "error", d["ref"], reason="membership_mismatch")
+                continue
+        if not targets:
+            res.not_proven.append(f"{cid}: no target nodes on this snapshot")
         got = compared[d["id"]]
-        res.add(f"shacl:astrea:{d['id']}", "pass" if got["agree"] else "fail", d["ref"],
+        res.add(cid, "pass" if got["agree"] else "fail", d["ref"], targets=targets,
                 kind=d["kind"], source=d["source"], expected=len(expected[d["id"]]),
                 flagged=len(actual[d["id"]]), expected_only=len(got["expected_only"]),
                 actual_only=len(got["actual_only"]))

@@ -89,6 +89,8 @@ Since v0.48.0, one more explicitly selected diagnostic is available:
 
 - `ontop --config PATH --properties FILE`: compare Ontop SPARQL-to-SQL membership answers with direct SQL keys per entity ([command](../../commands/xc-ontop.md), [contract](../../docs/ontop.md)). Ontop is not bundled: set `SXC_ONTOP` or put `ontop` on PATH. A JDBC properties file is required because Ontop connects to the database itself and SXC never hands it the DSN password. Ontop's answers and the direct SQL read use different snapshots; a disagreement is reported, never silently dropped. The stage is diagnostic and its `ontop:<entity>` checks are not part of the default report verdict.
 
+For v0.51.0 and later, compare both ROBOT inputs from a single snapshot. Treat an incomplete or unknown diff as an error. When using Astrea, check the target counts and any missing SQL memberships before drawing conclusions from an empty violation set.
+
 Since v0.50.0, two more explicitly selected diagnostics are available:
 
 - `robot --config PATH --other-config FILE`: compare the ontologies two configuration files generate over the same database with `robot diff` (`robot:diff`), check the detected OWL 2 profile with `robot validate-profile` (`robot:profile`, `--profile` overrides the detected EL/QL/RL/DL), and run SPARQL rules with `robot verify` (`robot:verify`, `--verify-queries FILE|DIR`) ([command](../../commands/xc-robot.md), [contract](../../docs/robot.md)). ROBOT is not bundled: set `SXC_ROBOT` or put `robot` on PATH. Without it every check is `not_run`. The stage is diagnostic and its checks are not part of the default report verdict.

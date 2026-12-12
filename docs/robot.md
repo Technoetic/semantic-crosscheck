@@ -1,4 +1,4 @@
-# ROBOT 대조 (v0.50.0)
+# ROBOT 대조 (v0.51.0)
 
 ROBOT(ROBOT is an OBO Tool, https://github.com/ontodev/robot, BSD
 3-Clause)은 OWL 온톨로지 개발의 기준 CLI다. SXC는 ROBOT을 번들로
@@ -7,13 +7,11 @@ ROBOT(ROBOT is an OBO Tool, https://github.com/ontodev/robot, BSD
 
 ## 왜 필요한가
 
-`reason` 단계는 하나의 설정 파일에서 만든 계층끼리 비교한다. 두
-설정이 같은 오류를 공유하면 그 오류는 어느 비교에도 걸리지 않는다
-(한계 (a)). `robot` 단계는 두 번째 설정 파일이 만드는 온톨로지를
-ROBOT으로 대조해, 공유 오류를 두 파일 사이의 차이로 드러낸다. 같은
-방식으로, `owl_profile`이 구문만으로 판정한 OWL 2 프로파일을 ROBOT의
-독립 구현으로 확인하고(한계 (e)), 파이프라인 자체의 SPARQL 규칙을
-ROBOT의 `verify`로 두 번째로 실행한다.
+`reason` 단계는 하나의 설정 파일에서 만든 계층끼리 비교한다. `robot`
+단계에서는 독립적으로 작성한 두 번째 설정으로 온톨로지를 만들어
+첫 번째 결과와 대조할 수 있다. 두 설정에 같은 오류가 있으면 이 비교로
+찾을 수 없다. 첫 번째 온톨로지에는 OWL 2 프로파일 검사와 선택한
+SPARQL 규칙 검사도 수행한다.
 
 ## 무엇을 비교하는가
 
@@ -46,17 +44,24 @@ ROBOT의 `verify`로 두 번째로 실행한다.
 
 ## 스냅샷과 오류
 
-두 온톨로지는 같은 읽기 전용 데이터베이스 스냅샷에서 저장한다.
-그 사이 테이블이 바뀌면 그 차이도 보고되며, 조용히 버려지지 않는다.
-ROBOT이 0이 아닌 코드로 끝나면 해당 검사는 `error`이며, 상세에는
-종료 상태만 남는다. `robot verify`만 예외다. 결과 파일이 쓰인
-비(非)0 종료는 규칙 실패(`passed` False)이지 도구 오류가 아니다.
-이 단계는 진단 단계다. 검사는 기본 `report` 판정에 들어가지 않는다.
+두 그래프는 첫 번째 설정의 데이터베이스에서 한 번의 읽기 전용
+`REPEATABLE READ` 트랜잭션으로 읽는다. 중간에 다른 연결이 커밋한
+변경은 이번 비교에 섞이지 않는다. 두 설정 중 짧은 쪽의 문장 제한 시간을
+적용하고, 트랜잭션을 끝낸 뒤 온톨로지를 저장하고 ROBOT을 실행한다.
+
+`robot diff`가 정상 종료해도 보고서에 `Ontologies are identical`이
+있거나 좌우 공리 수가 모두 0건으로 확인되어야 일치로 판정한다.
+차이가 있으면 양쪽 헤더의 건수와 실제 행 수, 삭제·추가 기호를 확인한다.
+보고서가 비었거나 잘렸거나 형식을 알 수 없으면 `error`
+(`invalid_diff_report`)로 기록한다. 이 진단 단계는 기본 `report` 판정에
+들어가지 않는다.
 
 ## 검증 상태
 
-ROBOT CLI가 이 VM에 없어, 어댑터와 단계는 스텁 러너로만
-검증했다(`tests/test_v0500_upgrades.py`). 실제 ROBOT으로 돌리는
-검증은 아직 남아 있다. `robot diff`의 plain 보고서 형식은
-https://robot.obolibrary.org/examples/release-diff.txt 의 예시로
-확인했다.
+ROBOT 1.9.11의 실제 `diff` 명령으로 동일한 입력, 한쪽에만 차이가
+있는 입력, 양쪽에 차이가 있는 입력을 확인했다. 불완전한 출력과
+동시 변경은 `tests/test_robot_regression.py`에서 모의 실행으로 확인한다.
+`tests/test_robot_cli.py`는 생성된 BOM 온톨로지를 실제 `validate-profile`과
+`verify`로 확인한다. OWL 파일에 Owlready2 속성 별칭인 `python_name`의
+주석 속성을 선언하고, OWL 2 DL 적합성과 간선이 있는 경우와 없는 경우의
+SPARQL 결과를 대조한다.

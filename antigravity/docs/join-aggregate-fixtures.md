@@ -85,4 +85,4 @@ report authority and coverage do not change.
 provides background on preserving duplicate multiplicities when reasoning about query results. The
 [public SPES repository pinned at 8049f98d8e64a5c2c43d1ed581e7d5b6e0a006e2](https://github.com/georgia-tech-db/spes/tree/8049f98d8e64a5c2c43d1ed581e7d5b6e0a006e2)
 is an Apache-2.0 design reference only. The literals, SQL and Python arithmetic here are original; no upstream
-code, proof engine or paper examples are incorporated. See [THIRD_PARTY.md](https://github.com/Technoetic/semantic-crosscheck/blob/v0.50.0/THIRD_PARTY.md).
+code, proof engine or paper examples are incorporated. See [THIRD_PARTY.md](https://github.com/Technoetic/semantic-crosscheck/blob/v0.51.0/THIRD_PARTY.md).

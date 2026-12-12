@@ -6,7 +6,7 @@ and how to report a vulnerability.
 
 ## Supported versions
 
-Security fixes are made for the latest release (currently 0.50.x). Older releases are not patched. Pre-release security audits follow the [structured adversarial security audit protocol](docs/security-audit-protocol.md) (`docs/security-audit-protocol.md`, validated by `tools/check_doc_parity.py`).
+Security fixes are made for the latest release (currently 0.51.x). Older releases are not patched. Pre-release security audits follow the [structured adversarial security audit protocol](docs/security-audit-protocol.md) (`docs/security-audit-protocol.md`, validated by `tools/check_doc_parity.py`).
 
 ## Reporting a vulnerability
 
@@ -113,9 +113,12 @@ DSN query parameter keys are matched case-insensitively, and duplicate `sslmode`
 
 - Turn on private vulnerability reporting, `main` branch protection, Dependabot security updates and the
   `refs/tags/v*` immutable tag ruleset in repository settings.
-- Tag the release (`git tag -a v0.50.0`) and push the tag: README's Codex command pins `--ref v0.50.0`, and the
+- Tag the release (`git tag -a v0.51.0`) and push the tag: README's Codex command pins `--ref v0.51.0`, and the
   release archive is built from the tag with `tools/build_release_zip.py` (`SOURCE_DATE_EPOCH` UTC deterministic ZIP)
-  and published with its SHA256SUMS.
+  and published with SHA256SUMS and verification.json. Keep the release in draft until all three files have
+  been downloaded again and checked with `python tools/verify_release_bundle.py --tag v0.51.0 <directory>`.
+  Verify the source commit and workflow links independently. Checksums alone do not establish authorship.
+  Recheck all three public URLs after publication.
 - Enable the hooks in the publishing clone with `git config core.hooksPath .githooks`, and set
   `SXC_DENYLIST` to the private deny-list (or `none`).
 - Before the first push, run `python tools/leak_scan.py --worktree --history` with the private

@@ -61,5 +61,7 @@ SPARQL 규칙 검사도 수행한다.
 ROBOT 1.9.11의 실제 `diff` 명령으로 동일한 입력, 한쪽에만 차이가
 있는 입력, 양쪽에 차이가 있는 입력을 확인했다. 불완전한 출력과
 동시 변경은 `tests/test_robot_regression.py`에서 모의 실행으로 확인한다.
-`validate-profile`과 `verify`는 `tests/test_v0500_upgrades.py`의
-스텁 검사만 수행했다.
+`tests/test_robot_cli.py`는 생성된 BOM 온톨로지를 실제 `validate-profile`과
+`verify`로 확인한다. OWL 파일에 Owlready2 속성 별칭인 `python_name`의
+주석 속성을 선언하고, OWL 2 DL 적합성과 간선이 있는 경우와 없는 경우의
+SPARQL 결과를 대조한다.

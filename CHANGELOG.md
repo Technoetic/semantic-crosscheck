@@ -5,6 +5,7 @@
 - Match canonical SQL keys to RDF individuals for Astrea, retain defined-class targets with numeric IDs and validate inverse paths against the generated shape. Mixed descendants use the existential class constraint.
 - Read both ROBOT input graphs in one read-only repeatable-read transaction. Reject truncated or unknown diff reports. The integration run checks identical, one-sided and two-sided changes with ROBOT 1.9.11.
 - Check current release links and the generated Antigravity command inventory. Verify the source ZIP, checksums and CI evidence together before publication.
+- Declare Owlready2's Python alias annotation on export. Exercise the generated ontology with the real OWL 2 DL profile and SPARQL rule commands.
 - [Release notes and verification](docs/releases/v0.51.0.md)
 
 ## [0.50.0] - 2026-12-11

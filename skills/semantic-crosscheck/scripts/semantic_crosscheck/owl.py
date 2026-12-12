@@ -462,14 +462,20 @@ def reason(cfg, graph: Graph, java: str) -> Reasoned:
 
 def save_ontology(cfg, graph: Graph, path) -> Path:
     """Save the generated ontology to ``path`` (RDF/XML) for external
-    reasoners and scanners (ELK, OOPS!). The ontology is built exactly as
-    reason() builds it, so the file is the ontology HermiT reasons over.
+    reasoners and scanners. Keep the logical axioms of reason() and
+    declare the annotation Owlready2 uses for Python property aliases.
     Returns the path. Raises whatever owlready2 raises when it cannot save.
     """
+    from owlready2 import AnnotationProperty
     model = build(cfg, graph)
     try:
         base = cfg.ontology.iri or naming.DEFAULT_IRI
-        model.world.get_ontology(base).save(file=str(path))
+        onto = model.world.get_ontology(base)
+        # Owlready2 emits python_name on edge and closure. OWL 2 DL requires
+        # its declaration in the exported document, even for annotations.
+        with onto.get_namespace("http://www.lesfleursdunormal.fr/static/_downloads/owlready_ontology.owl#"):
+            types.new_class("python_name", (AnnotationProperty,))
+        onto.save(file=str(path))
         return Path(path)
     finally:
         with contextlib.suppress(Exception):

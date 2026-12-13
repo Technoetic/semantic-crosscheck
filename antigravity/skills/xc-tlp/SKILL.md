@@ -1,6 +1,6 @@
 ---
 name: xc-tlp
-description: "Check trusted nonrecursive SQL COUNT or SUM using true, false and NULL predicate partitions on bounded synthetic fixtures Arguments: --spec FILE [--oracle tlp|norec] [--dsn-env SXC_TLP_DSN] [--seed 7] [--max-examples 64] [--statement-timeout-ms 10000] [--replay fixture.json] [--shrink] [--max-shrink-steps 200] [--out DIR] [--quiet]"
+description: "Check trusted nonrecursive SQL COUNT or SUM using true, false and NULL predicate partitions on bounded synthetic fixtures Arguments: --spec FILE [--oracle tlp|norec|eet] [--dsn-env SXC_TLP_DSN] [--seed 7] [--max-examples 64] [--statement-timeout-ms 10000] [--replay fixture.json] [--shrink] [--max-shrink-steps 200] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -16,7 +16,7 @@ python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" tlp --spec "<PL
 ```
 
 - `--spec FILE` is a required strict version 1 JSON file. It declares the synthetic scenario, relational SELECT, predicate, and COUNT/SUM aggregate. See [the complete spec](../../docs/tlp.md).
-- Since 0.10.0, `--oracle` defaults to `tlp`. `--oracle norec` requires exactly `count(*)`: independently compare the WHERE count with a CASE/SUM count over the bounded materialized relation. It does not reuse a frozen predicate between the oracle arms. Check IDs and replay identity name the oracle; a TLP replay cannot be used as NoREC evidence or vice versa.
+- Since 0.10.0, `--oracle` defaults to `tlp`. `--oracle norec` requires exactly `count(*)`: independently compare the WHERE count with a CASE/SUM count over the bounded materialized relation. Since 0.52.0, `--oracle eet` evaluates the original predicate alongside a 3-valued-logic-verified Equivalent Expression Transformation (`eet:engine`, `eet:consistency`, `eet:execution`) over the same materialized relation and compares exact row bags and exact numeric aggregates. Check IDs and replay identity name the oracle; a replay cannot be reused across different oracles.
 - `--dsn-env` defaults to `SXC_TLP_DSN`, naming an environment variable with a dedicated synthetic test connection; never place a DSN in arguments.
 - `--seed` defaults to 7; `--max-examples` defaults to 64 and is bounded at 1000.
 - `--statement-timeout-ms` defaults to 10000 and bounds each PostgreSQL statement.

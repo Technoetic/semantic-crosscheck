@@ -40,6 +40,7 @@ PIPELINE_STAGES: tuple[str, ...] = ("doctor", "demo", "build", "reason", "cube",
 # under an output directory outside the default operational report pipeline.
 KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "boundary_schema",
+    "contracts",
     "counterexample",
     "cube_install",
     "cube_replay",
@@ -51,7 +52,11 @@ KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "knowledge_evolution",
     "measure_oracle",
     "okf",
+    "ontop",
     "plan_compare",
+    "rdfunit",
+    "robot",
+    "self_audit",
     "semantic_preflight",
     "shacl_corpus",
     "shacl_repair",
@@ -453,7 +458,7 @@ def discrepancy_triage(
         st = check.get("status")
         if not isinstance(cid, str):
             continue
-        if cid in ("epistemic:wiring", "assumptions:permitted") and st == "fail":
+        if cid in ("epistemic:wiring", "assumptions:permitted", "contracts:lock") and st == "fail":
             mismatches.append({"stage": "report", "check_id": cid, "kind": "structural", "status": "fail"})
         elif cid in _REPORT_PROBE_IDS and st == "error":
             needs_confirmation.append({"stage": "report", "check_id": cid, "reason": "report_probe_error"})
@@ -477,6 +482,68 @@ def discrepancy_triage(
         "unexplained_mismatch": mismatches,
         "needs_confirmation": needs_confirmation,
         "explained_or_accepted": explained,
+    }
+
+
+def _active_check_ids(doc: dict[str, Any]) -> set[str]:
+    return {
+        c["id"]
+        for c in _safe_checks(doc)
+        if isinstance(c, dict) and isinstance(c.get("id"), str) and c.get("status") != "not_run"
+    }
+
+
+def tcb_disclosure(
+    summary: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    counted: dict[str, str | None],
+    stale: dict[str, Any],
+    report_checks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Closed-enum active Trusted Computing Base (TCB) disclosure for current non-stale executed checks."""
+    stale_set = set(stale)
+    active_stages = {
+        stage
+        for stage in results
+        if counted.get(stage) is not None and stage not in stale_set
+    }
+    components: set[str] = set()
+    if any(s in active_stages and _active_check_ids(results[s]) for s in ("build", "verify", "reason")):
+        components.add("postgresql")
+    if any(s in active_stages and _active_check_ids(results[s]) for s in ("cube", "verify")):
+        components.add("cube_core")
+    if "reason" in active_stages:
+        reason_ids = _active_check_ids(results["reason"])
+        if any(cid.startswith("shacl:") and not cid.startswith("shacl:jena:") for cid in reason_ids):
+            components.add("pyshacl")
+        if any(cid.startswith("shacl:jena:") for cid in reason_ids):
+            components.add("apache_jena_shacl")
+        if any(cid.startswith(("owl:consistency", "owl:explanation", "v5:")) for cid in reason_ids):
+            components.add("owlready2_hermit")
+        if "owl:elk" in reason_ids:
+            components.add("elk_reasoner")
+        if "owl:owlrl" in reason_ids:
+            components.add("owlrl_reasoner")
+    trusted = _as_dict(summary.get("trusted_sql"))
+    if trusted.get("gold") and "verify" in active_stages:
+        components.add("authored_gold_sql")
+    if trusted.get("shapes") and ("build" in active_stages or "reason" in active_stages):
+        components.add("authored_sql_violation")
+    if "verify" in active_stages:
+        verify_ids = _active_check_ids(results["verify"])
+        if any(cid.startswith("v3:closure_oracle:") for cid in verify_ids):
+            components.add("independent_python_closure_oracle")
+    if _as_dict(summary.get("runtime_evidence")).get("binding") == "bound":
+        components.add("runtime_evidence_bound")
+    if _as_dict(summary.get("provenance")).get("binding") == "bound":
+        components.add("data_revision_bound")
+    if any(c.get("id") == "contracts:lock" and c.get("status") == "pass" for c in (report_checks or ())):
+        components.add("contract_lock_verified")
+    ordered = sorted(components)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "component_count": len(ordered),
+        "active_components": ordered,
     }
 
 
@@ -511,11 +578,13 @@ def audit(
         stale=stale,
         effective_status=effective_status,
     )
+    tcb = tcb_disclosure(summary, results, counted, stale, checks_with_wiring)
     return {
         "schema_version": SCHEMA_VERSION,
         "wiring_completeness": wiring,
         "verdict_basis": basis,
         "discrepancy_triage": triage,
+        "tcb_disclosure": tcb,
     }
 
 
@@ -552,4 +621,8 @@ def render_md(epistemic: dict[str, Any]) -> list[str]:
     if wiring["unclassified_check_ids"]:
         items = ", ".join(_md_safe(str(x)) for x in wiring["unclassified_check_ids"])
         lines.append(f"- Unclassified check IDs: {items}")
+    tcb = epistemic.get("tcb_disclosure")
+    if isinstance(tcb, dict):
+        comps = ", ".join(_md_safe(str(x)) for x in tcb.get("active_components", ())) or "none"
+        lines.append(f"- Active TCB components ({tcb.get('component_count', 0)}): {comps}")
     return lines

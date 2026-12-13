@@ -29,6 +29,9 @@
 | robot | `robot:profile` | 0.50.0부터: 만든 온톨로지가 판정된 OWL 2 프로파일(기본값 `auto`, `--profile`으로 변경)에 맞으면 pass, 아니면 fail. ROBOT이 없으면 not_run |
 | robot | `robot:verify` | 0.50.0부터, `--verify-queries`를 줄 때만: SPARQL 규칙이 모두 통과하면 pass, 하나라도 실패하면 fail. ROBOT이 없으면 not_run |
 | rdfunit | `rdfunit:<entity>` | 0.50.0부터: 엔터티 테이블 행 수가 최소 개수(`--minimum`, 기본 1)에 닿으면 pass, 못 미치면 fail. 빈 레이어는 fail이며 not_proven에 공허 통과 경고를 남김 |
+| contracts | `contracts:snapshot`, `contracts:integrity`, `contracts:drift`, `contracts:move` | 0.52.0부터: `crosscheck.toml`과 gold SQL 선언의 SHA-256 명세 잠금 생성·무결성·드리프트 0건·동일 다이제스트 경로 이동 |
+| self-audit | `self_audit:falsify`, `self_audit:ast_no_assert`, `self_audit:optimize_guard`, `self_audit:sql_anti_cheat`, `self_audit:seam_assembly` | 0.52.0부터: 오프라인 음의 대조군 변조 거부, 런타임 패키지 bare `assert` 0건, 선택적 `python -O` 거부, 어휘 SQL 금지·제한 토큰 검사, 단계 간 심볼 경계 연속성 |
+| tlp | `eet:consistency`, `eet:engine`, `eet:execution` | 0.52.0부터, `--oracle eet`: 3값 논리(TRUE/FALSE/UNKNOWN) 보존 식 등가 변환의 행 다중집합·정확 집계 일치 |
 | reason | `owl:consistency`, `v5:closure:<h>`, `v5:defined:<name>` | OWL 일관성, OWL의 폐포·정의 클래스가 SQL과 일치 |
 | reason | `v5:witness:<name>` | 선택한 합성 예제에서 HermiT·SQL이 독립 기대 결과와 일치; 실제 데이터의 공허성은 별도 유지 |
 | cube | `cube:model`, `cube:meta`, `cube:gold_members:<gold>` | 모델 생성, 공개 멤버 목록 정확(Cube 버전·SQL 플래너 기록), gold 질의 멤버 존재·공개 |
@@ -41,7 +44,7 @@
 | verify | `gold_evidence:<element>` | 0.23.0부터, `verify.gold_observation = "require"`이고 전체 범위 실행일 때만: 지표·계층·`ontology.class_column`마다 모든 facet이 사람이 쓴 gold 질의와 값이 있는 행으로 비교되었거나, 사람이 쓴 항목의 변이 검출이 있거나, `verify.accepted_gaps`에 있음 |
 | measure-oracle | `measure_oracle` | 명시한 한 테이블의 원시 행으로 독립 계산한 SUM/COUNT와 Cube 지표 일치. 빈 범위와 서로 다른 스냅샷의 한계는 별도 공개하며, 기본 report 판정에는 포함하지 않음 |
 | plan-compare | `plan_compare.consistency`, `plan_compare.cleanup` | 서로 다른 실제 스캔 계획에서 같은 합성 질의의 전체 타입 행 다중집합 비교; 정리 실패는 오류. 전역 동등성·정답 보장이 아닌 선택 진단 |
-| report | `stage:<name>`, `assumptions:permitted`, `epistemic:wiring` | 단계가 실행되었고 최신이며 통과; `--permitted-assumptions` 선택 시 활성 가정 코드가 모두 허용목록 안에 있음; `--epistemic-audit` 선택 시 알 수 없는 미연결 단계 디렉터리와 미등록 검사 ID가 없음 |
+| report | `stage:<name>`, `assumptions:permitted`, `epistemic:wiring`, `contracts:lock` | 단계가 실행되었고 최신이며 통과; `--permitted-assumptions` 선택 시 활성 가정 코드가 모두 허용목록 안에 있음; `--epistemic-audit` 선택 시 미연결 미지 단계와 미등록 검사 ID 없음; `--spec-lock` 선택 시 고정 명세 잠금과 드리프트 없음 |
 | build·reason·cube·verify / report | `data_revision:stable`, `data_revision:current` | 구성된 데이터 버전이 안정적이며 현재 근거와 일치; 조회 오류는 실패로 닫음 |
 | build·reason·cube·verify / report | `runtime_evidence:stable`, `runtime_evidence:current` | 선택한 실제 실행 환경 근거가 안정적이며 현재와 일치; 누락·변경·조회 실패 시 기존 PASS 재사용 차단 |
 | counterexample | `counterexample:search`, `counterexample:query`, `counterexample:recheck`, `counterexample:inputs`, `counterexample:artifact` | 합성 SQL 차이와 축소·재현 범위; 오류·미발견은 동등성 증명 불가, 재생 파일 크기 상한 초과 시 저장 거부 |

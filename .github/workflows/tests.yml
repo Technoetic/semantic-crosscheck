@@ -357,6 +357,7 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/closure_oracle.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/compare.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/contract_evidence.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/contracts.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/counterexample.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/coverage_matrix.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/cube_client.py \
@@ -365,6 +366,7 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/data_rules_sql.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/db.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/doctor.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/eet.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/epistemic_audit.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/expect.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/grain.py \
@@ -382,10 +384,15 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/provenance_fixtures.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/reduction.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/result_contract.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/seam_assembly.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/search.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/self_audit.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/sql_anti_cheat.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_build.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_contracts.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_cube.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_demo.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_self_audit.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/tlp_reduction.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/witness.py
       - name: sqruff PostgreSQL SQL lint (demo gold queries)

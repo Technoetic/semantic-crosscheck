@@ -40,7 +40,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import config, contract_evidence, cube_run, epistemic_audit, evidence as kinds, metric_evidence, provenance, runtime_provenance
+from . import config, contract_evidence, contracts, cube_run, epistemic_audit, evidence as kinds, metric_evidence, provenance, runtime_provenance
 from .result import EXIT_CONFIG, STATUSES, Result, StageError, inputs_fingerprint, load_result
 from .result_contract import ResultContractError, invalid_result, validate_result
 
@@ -617,6 +617,16 @@ def render_md(summary: dict) -> str:
     if "epistemic_audit" in summary:
         lines += [""] + epistemic_audit.render_md(summary["epistemic_audit"])
 
+    if "contract_lock" in summary:
+        lock = summary["contract_lock"]
+        lines += [
+            "", "## Contract lock", "",
+            f"- Contract lock verdict: **{'PASS' if lock['passed'] else 'FAIL'}**",
+            f"- Declarations locked: {lock['locked_count']} (current: {lock['current_count']})",
+            f"- Drifted: {len(lock['drifted'])}, removed: {len(lock['removed'])}, "
+            f"added: {len(lock['added'])}, relocated: {len(lock['relocated_unapproved'])}",
+        ]
+
     lines += ["", "## Not proven", ""]
     gaps = [f"{stage}: {n}" for stage, s in summary["stages"].items() for n in s["not_proven"]]
     gaps += [f"report: {n}" for n in summary["not_proven"]]
@@ -647,6 +657,7 @@ def run(cfg, args, out: Path) -> Result:
     out = Path(out)
     permitted_assumptions = parse_permitted_assumptions(getattr(args, "permitted_assumptions", None))
     run_epistemic_audit = bool(getattr(args, "epistemic_audit", False))
+    spec_lock_path = getattr(args, "spec_lock", None)
     if cfg is not None and cfg.semantic_preflight is not None:
         contract_evidence.preflight(cfg, out)
     res = Result("report")
@@ -740,6 +751,40 @@ def run(cfg, args, out: Path) -> Result:
                           "--permitted-assumptions, then rerun report")
                 res.next_safe_action = action
                 summary["next_safe_action"] = action
+        if spec_lock_path:
+            if cfg is None:
+                res.add("contracts:lock", "not_run", "", reason="config_required")
+                summary["status"] = res.status
+                if not any(c.status != "pass" for c in res.checks if c.id != "contracts:lock"):
+                    action = "pass --config with --spec-lock so the report can verify the pinned specification lock"
+                    res.next_safe_action = action
+                    summary["next_safe_action"] = action
+            else:
+                lock_rep = contracts.verify_lock(cfg, Path(spec_lock_path))
+                res.add(
+                    "contracts:lock",
+                    "pass" if lock_rep["passed"] else "fail",
+                    "",
+                    integrity_ok=lock_rep["integrity_ok"],
+                    locked_count=lock_rep["locked_count"],
+                    current_count=lock_rep["current_count"],
+                    drifted_count=len(lock_rep["drifted"]),
+                    removed_count=len(lock_rep["removed"]),
+                    added_count=len(lock_rep["added"]),
+                    relocated_count=len(lock_rep["relocated_unapproved"]),
+                    lock_sha256=lock_rep["lock_sha256"],
+                )
+                summary["contract_lock"] = lock_rep
+                summary["status"] = res.status
+                if not lock_rep["passed"] and not any(
+                    c.status != "pass" for c in res.checks if c.id != "contracts:lock"
+                ):
+                    action = (
+                        "inspect specification drift against the pinned specification lock "
+                        "(sxc.py contracts --check), restore unintended edits or re-snapshot after review"
+                    )
+                    res.next_safe_action = action
+                    summary["next_safe_action"] = action
         if run_epistemic_audit:
             report_check_views = [{"id": c.id, "status": c.status} for c in res.checks]
             ep = epistemic_audit.audit(

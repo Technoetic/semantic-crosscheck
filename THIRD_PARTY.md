@@ -359,3 +359,24 @@ All v0.38.0 additions are original Python standard-library implementations with 
 - mechanical reverse Doc → Code CLI parity, `SECURITY.md` constant/path parity, and fail-closed audit report validation in `tools/check_doc_parity.py` (informed by `.github/scripts/check-docs.sh`).
 
 Linux eBPF/LSM kernel components, TPM 2.0 attestation, and the Java regex SQLi demo in `shirudo` are explicitly not adopted. No external source code or runtime dependency from `shirudo` is copied, installed, or bundled.
+
+## v0.52.0 trust-gate and EET references
+
+The opt-in specification-lock drift guard (`contracts.py`, `stage_contracts.py`,
+`report --spec-lock`), lexical SQL anti-cheat scanner (`sql_anti_cheat.py`),
+cross-stage seam continuity and expected receipt verifier (`seam_assembly.py`),
+offline negative-control falsification and AST assert hygiene (`self_audit.py`,
+`stage_self_audit.py`), and active TCB disclosure (`epistemic_audit.py`) are
+original Python standard-library implementations conceptually informed by
+[arXiv:2612.11578](https://arxiv.org/abs/2612.11578) and
+[google-research/symmetric-q-stability-lean](https://github.com/google-research/symmetric-q-stability-lean)
+(Apache-2.0). Boolean-function mathematics, Lean 4/Mathlib, and C/GMP/FLINT
+accelerators are explicitly not adopted; zero external code or data is copied,
+installed or bundled.
+
+The opt-in three-valued-logic-safe `tlp --oracle eet` expression-equivalence
+oracle (`eet.py`) is an original Python standard-library implementation
+conceptually informed by *Detecting Logic Bugs in Database Engines via
+Equivalent Expression Transformation* (USENIX OSDI 2024,
+[paper](https://www.usenix.org/conference/osdi24/presentation/jiang)). Zero
+code from any third-party GPL repository is copied, installed or bundled.

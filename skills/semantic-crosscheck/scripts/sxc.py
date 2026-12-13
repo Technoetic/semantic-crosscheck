@@ -5,7 +5,8 @@
 
 Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counterexample,
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
-sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit.
+sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
+contracts, self-audit.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -75,11 +76,13 @@ STAGES = {
     "ontop": "stage_ontop",
     "robot": "stage_robot",
     "rdfunit": "stage_rdfunit",
+    "contracts": "stage_contracts",
+    "self-audit": "stage_self_audit",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
-                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit"}
+                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
-                     "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit"}
+                     "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -168,6 +171,36 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--minimum", type=int, default=1,
                    help="minimum rows each entity must have (default: 1)")
 
+    s = sub.add_parser("contracts", parents=[common], allow_abbrev=False,
+                       help="specification-lock snapshot, drift check and controlled gold-path move (diagnostic)")
+    s.add_argument("--snapshot", default=None, metavar="FILE",
+                   help="write an atomic SHA-256 specification lock of --config and gold SQL to FILE")
+    s.add_argument("--check", default=None, metavar="FILE",
+                   help="compare --config and gold SQL against pinned specification lock FILE")
+    s.add_argument("--move", default=None, metavar="FILE",
+                   help="relocate a locked gold SQL path in FILE only when its normalized statement digest is unchanged")
+    s.add_argument("--gold-id", default=None, metavar="ID",
+                   help="gold query id to relocate (required with --move)")
+    s.add_argument("--to-sql", default=None, metavar="PATH",
+                   help="new config-relative SQL path for --gold-id (required with --move)")
+    s.add_argument("--force", action="store_true",
+                   help="allow --snapshot to overwrite an existing lock file")
+
+    s = sub.add_parser("self-audit", parents=[common], allow_abbrev=False,
+                       help="offline negative-control falsification, AST assert check, SQL anti-cheat and seam check (diagnostic)")
+    s.add_argument("--falsify", action="store_true",
+                   help="run the offline negative-control tamper-rejection suite and AST zero-assert check")
+    s.add_argument("--forbid-optimize", action="store_true",
+                   help="refuse execution when Python runs with -O (__debug__ is False)")
+    s.add_argument("--sql-anti-cheat", action="store_true",
+                   help="scan configured gold SQL files and shape sql_violation predicates for forbidden/restricted tokens")
+    s.add_argument("--allowlist", default=None, metavar="FILE",
+                   help="allowlist file (<target_id>:<TOKEN> lines) for restricted SQL tokens (--sql-anti-cheat)")
+    s.add_argument("--allowlist-sha256", default="", metavar="HEX",
+                   help="expected SHA-256 digest pinning --allowlist (--sql-anti-cheat)")
+    s.add_argument("--seam-check", action="store_true",
+                   help="verify symbol-for-symbol seam continuity across build, reason, cube and verify results in --out")
+
     sub.add_parser("cube", parents=[common], help="generate the Cube model, start Cube and check its metadata")
 
     s = sub.add_parser("verify", parents=[common], help="V1 strict compare, V2 strata sweep, V3 query shapes, V4 mutation tests")
@@ -185,6 +218,8 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="opt-in closed allowlist of permitted report assumption codes (comma-separated, or 'none')")
     s.add_argument("--epistemic-audit", action="store_true",
                    help="opt-in self-auditing wiring completeness, composite verdict basis, and 3-way discrepancy triage")
+    s.add_argument("--spec-lock", default=None, metavar="FILE",
+                   help="opt-in specification lock FILE checked against --config before granting PASS")
 
     s = sub.add_parser("cube-install", parents=[common], help="install the pinned Cube adapter (npm ci --ignore-scripts + SHA-256-pinned native module)")
     s.add_argument("--home", default="", help="install directory (default: per-user cache, or SXC_CUBE_HOME); the other "
@@ -231,15 +266,15 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--statement-timeout-ms", type=int, default=10000)
     s.add_argument("--replay", default=None, metavar="FILE", help="replay a generated synthetic Cube fixture with matching input bindings")
 
-    s = sub.add_parser("tlp", parents=[common], help="check bounded synthetic TLP partition or NoREC predicate-count consistency")
-    s.add_argument("--oracle", choices=("tlp", "norec"), default="tlp", help="partition consistency (default) or bounded NoREC count(*) predicate consistency")
+    s = sub.add_parser("tlp", parents=[common], help="check bounded synthetic TLP partition, NoREC predicate-count or EET expression-equivalence consistency")
+    s.add_argument("--oracle", choices=("tlp", "norec", "eet"), default="tlp", help="partition consistency (default), bounded NoREC count(*) predicate consistency, or 3VL-safe EET expression equivalence")
     s.add_argument("--spec", required=True, metavar="FILE", help="strict version 1 trusted SQL and aggregate specification")
     s.add_argument("--dsn-env", default="SXC_TLP_DSN", help="environment variable holding a dedicated read-only synthetic test connection")
     s.add_argument("--seed", type=int, default=7)
     s.add_argument("--max-examples", type=int, default=64)
     s.add_argument("--statement-timeout-ms", type=int, default=10000)
     s.add_argument("--replay", default=None, metavar="FILE", help="replay a generated synthetic fixture bound to the exact spec bytes")
-    s.add_argument("--shrink", action="store_true", help="opt into bounded reduction of a confirmed TLP/NoREC discrepancy")
+    s.add_argument("--shrink", action="store_true", help="opt into bounded reduction of a confirmed TLP/NoREC/EET discrepancy")
     s.add_argument("--max-shrink-steps", type=int, default=200, help="maximum opt-in reduction attempts (default: 200)")
 
     s = sub.add_parser("boundary-schema", parents=[common], allow_abbrev=False,
@@ -368,7 +403,8 @@ def _brief(detail: dict) -> str:
 
 
 def _summary(res: Result, path, quiet: bool) -> str:
-    standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "knowledge_evolution", "boundary_schema"}
+    standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf",
+                                "knowledge_evolution", "boundary_schema", "contracts", "self_audit"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
     if standalone:
@@ -570,7 +606,7 @@ def _diagnostic_cli_inputs(argv):
 def _diagnostic_output(args):
     if args.out:
         return Path(args.out)
-    if args.stage == "grain":
+    if args.stage in ("grain", "contracts", "self-audit"):
         return (Path(args.config).parent if args.config else Path.cwd()) / ".sxc"
     return Path.cwd() / ".sxc"
 
@@ -848,7 +884,10 @@ def main(argv=None) -> int:
             # Verify all declared input/output aliases before ensure/cleanup.
             try:
                 from semantic_crosscheck import contract_evidence
-                contract_evidence.protect_paths((cfg_file,), out)
+                protected_inputs = [cfg_file]
+                if getattr(args, "spec_lock", None):
+                    protected_inputs.append(Path(args.spec_lock))
+                contract_evidence.protect_paths(tuple(protected_inputs), out)
                 report_raw = cfg_file.read_bytes()
                 report_cfg_sha = hashlib.sha256(report_raw).hexdigest()
                 contract_evidence.preflight_configuration(report_raw, cfg_file, out)

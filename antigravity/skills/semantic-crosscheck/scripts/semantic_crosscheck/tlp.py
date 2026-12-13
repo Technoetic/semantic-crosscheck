@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import re
 
-from . import constraints, counterexample as ce, db, ident
+from . import constraints, counterexample as ce, db, eet, ident
 from .result import EXIT_CONFIG, Result, StageError
 
 VERSION = 1
@@ -21,6 +21,7 @@ FORMAT = 'sxc-synthetic-tlp'
 CHECK_IDS = {
     'tlp': {'engine': 'tlp:engine', 'consistency': 'tlp:consistency', 'execution': 'tlp:execution'},
     'norec': {'engine': 'norec:engine', 'consistency': 'norec:consistency', 'execution': 'norec:execution'},
+    'eet': {'engine': 'eet:engine', 'consistency': 'eet:consistency', 'execution': 'eet:execution'},
 }
 SPEC_LIMIT = 65536
 REPLAY_LIMIT = 1024 * 1024
@@ -220,6 +221,8 @@ def make_replay(spec, seed, case_index, oracle='tlp'):
                 case_index=case_index, tables=tables, tables_sha256=_hash(tables))
     if oracle == 'norec':
         case.update(format='sxc-synthetic-norec', oracle=oracle)
+    elif oracle == 'eet':
+        case.update(format='sxc-synthetic-eet', oracle=oracle)
     return case
 
 
@@ -352,8 +355,45 @@ def compare_norec(payload):
                 optimized_count=counts[0], reference_count=counts[1])
 
 
+def _eet_query(spec):
+    """Evaluate original predicate vs 3VL-safe Equivalent Expression Transformation over one materialized relation."""
+    if _VOLATILE & set(_tokens(spec['relation_sql'], quoted_calls=True)
+                       + _tokens(spec['predicate_sql'], quoted_calls=True)):
+        raise ValueError('Known unstable SQL input')
+    if not eet.verify_3vl_equivalence()['all_valid']:
+        raise ValueError('EET 3VL equivalence self-check failed')
+    aggregate = spec['aggregate']
+    column = '*' if aggregate['column'] == '*' else ident.quote(aggregate['column'])
+    expression = aggregate['function'].upper() + '(' + column + ')'
+    predicate = spec['predicate_sql']
+    _transform_name, rewritten = eet.rewrite_predicate(predicate)
+    return f'''WITH sxc_tlp_relation AS MATERIALIZED (
+      SELECT * FROM ({spec['relation_sql']}) AS sxc_tlp_input LIMIT {ce.ROW_LIMIT + 1}
+    ), sxc_eet_baseline AS MATERIALIZED (
+      SELECT r.*, ({predicate}) AS {_P} FROM sxc_tlp_relation AS r
+    ), sxc_eet_transformed AS MATERIALIZED (
+      SELECT r.*, ({rewritten}) AS {_P} FROM sxc_tlp_relation AS r
+    ), sxc_eet_base_agg AS MATERIALIZED (
+      SELECT {expression} AS value FROM sxc_eet_baseline WHERE {_P}
+    ), sxc_eet_trans_agg AS MATERIALIZED (
+      SELECT {expression} AS value FROM sxc_eet_transformed WHERE {_P}
+    ) SELECT json_build_object(
+      'baseline', (SELECT COALESCE(json_agg(row_to_json(e)), '[]'::json) FROM sxc_eet_baseline AS e),
+      'partitioned', (SELECT COALESCE(json_agg(row_to_json(e)), '[]'::json) FROM sxc_eet_transformed AS e),
+      'baseline_aggregate', (SELECT value FROM sxc_eet_base_agg),
+      'partition_aggregate', (SELECT value FROM sxc_eet_trans_agg),
+      'aggregate_type', (SELECT pg_typeof(value)::text FROM sxc_eet_base_agg)
+    )::text AS eet_document'''
+
+
 def _fetch(conn, fixture, spec, oracle='tlp'):
-    sql, params = ce.wrap_sql(_norec_query(spec) if oracle == 'norec' else _query(spec), fixture)
+    if oracle == 'norec':
+        inner = _norec_query(spec)
+    elif oracle == 'eet':
+        inner = _eet_query(spec)
+    else:
+        inner = _query(spec)
+    sql, params = ce.wrap_sql(inner, fixture)
     prepared = conn.prepare(sql)
     try:
         rows = prepared.run(**params)
@@ -380,16 +420,21 @@ def evaluate(conn, fixture, spec, timeout_ms, oracle='tlp'):
                     or first['reference_count'] != second['reference_count']):
                 raise ValueError('Unstable NoREC inputs')
             return answer if second_answer['equal'] else second_answer
-        first = _fetch(conn, fixture, spec)
+        first = _fetch(conn, fixture, spec, oracle=oracle)
         answer = compare(first)
-        second = _fetch(conn, fixture, spec)
+        second = _fetch(conn, fixture, spec, oracle=oracle)
         second_answer = compare(second)
         # Compare the actual baseline row bag, including predicate outcomes;
         # ordering is irrelevant and every decimal digit remains significant.
         stable = compare(dict(first, partitioned=second['baseline'],
                               partition_aggregate=second['baseline_aggregate']))
+        if oracle == 'eet' and stable['equal']:
+            stable = compare(dict(first, baseline=first['partitioned'],
+                                  partitioned=second['partitioned'],
+                                  baseline_aggregate=first['partition_aggregate'],
+                                  partition_aggregate=second['partition_aggregate']))
         if not stable['equal']:
-            raise ValueError('Unstable TLP inputs')
+            raise ValueError('Unstable EET inputs' if oracle == 'eet' else 'Unstable TLP inputs')
         if not second_answer['equal']:
             return second_answer
         return answer
@@ -399,9 +444,9 @@ def evaluate_evidence(conn, fixture, spec, timeout_ms, oracle='tlp'):
     """Opt-in private evidence: both complete oracle arms must be stable."""
     from . import tlp_reduction
     with db.read_only(conn, timeout_ms, isolation='repeatable read'):
-        first = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle == 'norec' else {}))
+        first = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle in ('norec', 'eet') else {}))
         first_signature = tlp_reduction.signature(first, oracle)
-        second = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle == 'norec' else {}))
+        second = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle in ('norec', 'eet') else {}))
         second_signature = tlp_reduction.signature(second, oracle)
         if oracle == 'norec':
             answer, other = compare_norec(first), compare_norec(second)
@@ -431,8 +476,8 @@ def run(cfg, args, out):
     if cfg is not None:
         raise StageError('tlp: operational configuration is not supported', EXIT_CONFIG)
     oracle = getattr(args, 'oracle', 'tlp')
-    if oracle not in ('tlp', 'norec'):
-        raise StageError('tlp: oracle must be tlp or norec', EXIT_CONFIG)
+    if oracle not in ('tlp', 'norec', 'eet'):
+        raise StageError('tlp: oracle must be tlp, norec or eet', EXIT_CONFIG)
     seed = _integer(args.seed, -(2**63), 2**63 - 1)
     maximum = _integer(args.max_examples, 1, 1000)
     timeout = _integer(args.statement_timeout_ms, 1, 120000)
@@ -488,9 +533,16 @@ def run(cfg, args, out):
         result.not_proven[2] = ('NoREC materializes the relation but independently evaluates the predicate in WHERE and '
                                 'CASE, with a separate diagnostic evaluation and a second statement for observable '
                                 'stability; this limits optimizer/index coverage and does not prove determinism.')
+    elif oracle == 'eet':
+        result.not_proven[0] = ('A bounded EET pass establishes only expression-equivalence consistency under the '
+                                '3-valued-logic-safe predicate rewrite; it proves neither business-query correctness '
+                                'nor operational V1-V5 coverage.')
+        result.not_proven[2] = ('EET materializes the relation and evaluates the original and transformed predicate '
+                                'independently, rechecked for observable stability; this does not prove function '
+                                'immutability or exclude every source of nondeterminism.')
     if shrink:
         result.not_proven.append('Reduction preserves only signed row-discrepancy support and aggregate relation '
-            '(TLP), or count-gap direction (NoREC), not the same optimizer bug. Structured search is bounded; '
+            '(TLP/EET), or count-gap direction (NoREC), not the same optimizer bug. Structured search is bounded; '
             'replay rechecks accepted steps but does not repeat rejected trials or prove deletion minimality.')
     conn = None
     checked = rows = 0
@@ -507,7 +559,7 @@ def run(cfg, args, out):
         reduction_detail = None
         for index in indices:
             case = replay if replay else make_replay(spec, seed, index, oracle=oracle)
-            extra = {'oracle': oracle} if oracle == 'norec' else {}
+            extra = {'oracle': oracle} if oracle in ('norec', 'eet') else {}
             if replay_v2:
                 answer = tlp_reduction.replay(case, evaluator)
                 reduction_detail = tlp_reduction.public(case['search'], replayed=True)
@@ -547,8 +599,9 @@ def run(cfg, args, out):
                    examples=checked, relation_rows=rows,
                    case_index=last['original']['case_index'] if last.get('schema_version') == 2 else last['case_index'],
                    fixture_sha256=last['tables_sha256'], spec_sha256=spec['spec_sha256'], **detail)
+        kind_label = {'norec': 'predicate-count', 'eet': 'expression-equivalence'}.get(oracle, 'partition')
         result.next_safe_action = ('Review bounded synthetic coverage and trusted SQL before treating this as evidence '
-                                   f'beyond {"predicate-count" if oracle == "norec" else "partition"} consistency.')
+                                   f'beyond {kind_label} consistency.')
         return result
     except Exception as error:
         artifact.unlink(missing_ok=True)

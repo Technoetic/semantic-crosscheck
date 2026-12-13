@@ -59,6 +59,8 @@ default.
 | `ontop` (since v0.48.0) | [xc-ontop.md](../../xc-ontop/SKILL.md) | `sxc.py ontop --config crosscheck.toml --properties ontop.properties` |
 | `robot` (since v0.50.0) | [xc-robot.md](../../xc-robot/SKILL.md) | `sxc.py robot --config crosscheck.toml --other-config crosscheck-alt.toml` |
 | `rdfunit` (since v0.50.0) | [xc-rdfunit.md](../../xc-rdfunit/SKILL.md) | `sxc.py rdfunit --config crosscheck.toml` |
+| `contracts` (since v0.52.0) | [xc-contracts.md](../../xc-contracts/SKILL.md) | `sxc.py contracts --config crosscheck.toml --snapshot contracts.lock.json` |
+| `self-audit` (since v0.52.0) | [xc-self-audit.md](../../xc-self-audit/SKILL.md) | `sxc.py self-audit --falsify` |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

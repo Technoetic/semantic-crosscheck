@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.52.0] - 2026-12-13
+
+- Add pure-stdlib specification-lock and statement-drift checking (`contracts.py`, `stage_contracts.py`, stage `contracts`, command `/xc-contracts`, plus opt-in `report --spec-lock FILE`) pinning comment-stripped, whitespace-normalized gold SQL digests and `crosscheck.toml` declarations with SHA-256 self-integrity and controlled `--move` relocation.
+- Add offline self-audit trust gates (`self_audit.py`, `stage_self_audit.py`, stage `self-audit`, command `/xc-self-audit`): `--falsify` negative-control tamper-rejection suite across eight adversarial tampers plus runtime AST zero-assert scan (`self_audit:ast_no_assert`), opt-in `--forbid-optimize` guard under `python -O`, comment/string-aware lexical SQL anti-cheat scanning with SHA-256-pinned allowlists (`sql_anti_cheat.py`), and cross-stage seam continuity and expected gate receipt verification (`seam_assembly.py`).
+- Extend `report --epistemic-audit` with closed-enum active TCB disclosure (`tcb_disclosure`) and register `contracts`, `self_audit`, `robot` and `rdfunit` in `KNOWN_OPTIONAL_DISK_STAGES`.
+- Extend standalone `tlp` with 3-valued-logic-verified Equivalent Expression Transformation (`eet.py`, `--oracle eet`, `eet:consistency`/`eet:engine`/`eet:execution`) including replay and `--shrink` reduction support (OSDI 2024 paper principle only; zero GPL code).
+- Rebuild the deterministic Antigravity CLI package (`antigravity/`) for `v0.52.0` (28 `/xc-*` command skills, 29 total skills). Zero new runtime dependencies; default `build` and `report` outputs remain byte-identical to `compat_v0_21_1`.
+- [Release notes and verification](docs/releases/v0.52.0.md)
+
 ## [0.51.0] - 2026-12-12
 
 - Match canonical SQL keys to RDF individuals for Astrea, retain defined-class targets with numeric IDs and validate inverse paths against the generated shape. Mixed descendants use the existential class constraint.
@@ -1403,6 +1412,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.52.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.52.0
 [0.50.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.50.0
 [0.49.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.49.0
 [0.48.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.48.0

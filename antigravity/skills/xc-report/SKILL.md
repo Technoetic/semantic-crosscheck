@@ -1,6 +1,6 @@
 ---
 name: xc-report
-description: "Summarise every stage result into report.md and report.json, with failed checks, missing or stale stages, not_proven items and the overall exit code Arguments: [--config crosscheck.toml] [--out DIR] [--require-doctor] [--permitted-assumptions LIST] [--epistemic-audit] [--quiet]"
+description: "Summarise every stage result into report.md and report.json, with failed checks, missing or stale stages, not_proven items and the overall exit code Arguments: [--config crosscheck.toml] [--out DIR] [--require-doctor] [--permitted-assumptions LIST] [--epistemic-audit] [--spec-lock FILE] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -58,10 +58,14 @@ python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" report --config
   and unknown codes fail with exit 2.
 - **Epistemic audit (opt-in, since v0.44.0):** pass `--epistemic-audit` to emit `epistemic_audit` in
   `report.json`, `## Epistemic audit` in `report.md`, and `epistemic:wiring` in `report/result.json`
-  (four-set wiring completeness, non-collapsing composite verdict basis, and 3-way discrepancy triage with
-  tri-state `all_checked_agree`). Unknown unwired stage directories or unregistered check IDs fail
-  `epistemic:wiring` (exit 1). Default outputs without `--epistemic-audit` are unchanged. See
-  [epistemic audit](../../docs/epistemic-audit.md).
+  (four-set wiring completeness, non-collapsing composite verdict basis, 3-way discrepancy triage with
+  tri-state `all_checked_agree`, and since v0.52.0 closed-enum active `tcb_disclosure`). Unknown unwired
+  stage directories or unregistered check IDs fail `epistemic:wiring` (exit 1). Default outputs without
+  `--epistemic-audit` are unchanged. See [epistemic audit](../../docs/epistemic-audit.md).
+- **Contract lock gate (opt-in, since v0.52.0):** pass `--spec-lock FILE` to verify `--config` and
+  gold SQL against a specification lock produced by `sxc.py contracts --snapshot FILE` before granting
+  `PASS` (`contracts:lock`). Any specification drift or lock integrity failure fails the report (exit 1).
+  Default outputs without `--spec-lock` are unchanged. See [trust gates](../../docs/trust-gates.md).
 - The exit code is the overall verdict: 0 only when every required stage ran, is current and passed.
 
 ## Success

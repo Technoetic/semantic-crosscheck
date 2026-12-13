@@ -1,4 +1,4 @@
-# 참고 문헌 (v0.50.0)
+# 참고 문헌 (v0.50.0–v0.52.0)
 
 v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·단계가
 무엇을 차용했는지, 라이선스가 무엇인지, 코드나 데이터를 가져왔는지
@@ -66,3 +66,13 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 - 유지보수 상태: 채택 전 다시 확인했다. 마지막 업데이트는 2025년
   9월로, 완전히 멈춘 프로젝트는 아니지만 활발하지도 않다. 그래서
   SXC는 RDFUnit에 런타임 의존성을 두지 않았다.
+
+## v0.52.0 — 신뢰 게이트·명세 잠금·EET 식 등가 오라클
+
+- **A Proof of the Symmetric q-Stability Conjecture for Boolean Functions on [1/2, 9]** (Adel Javanmard, Vahab Mirrokni, David P. Woodruff, [arXiv:2612.11578](https://arxiv.org/abs/2612.11578)) 및 [`google-research/symmetric-q-stability-lean`](https://github.com/google-research/symmetric-q-stability-lean) (`Apache-2.0`).
+  - **SXC가 채택한 원리:** `LOCKS/SPEC_GATE_DIGESTS.tsv` 및 `scripts/contracts.py`의 주석 박리·공백 정규화 명세 잠금·드리프트 감시(`contracts.py`, `stage_contracts.py`, `report --spec-lock`), `scripts/scan_forbidden.py`의 주석/문자열 박리 금지·제한 토큰 스캐너와 SHA-256 고정 allowlist(`sql_anti_cheat.py`), `BUILD/check_assembly.py`·`BUILD/check_gate_log.py`·`final/EXPECTED_GATE_LINES.tsv`의 단계 간 심볼 경계 연속성 및 기대 영수증 라인 검증(`seam_assembly.py`), `crosscheck/q9_audit_bundle/run_fast_adversarial_audit.py`·`cert_yu_gm_arb.py`의 오프라인 음의 대조군 자기 반증·AST `assert` 위생·선택적 `python -O` 거부 가드(`self_audit.py`, `stage_self_audit.py`), 그리고 Appendix L.3의 명시적 TCB 공시(`epistemic_audit.tcb_disclosure`).
+  - **배제 경계:** 부울 함수 $q$-안정성 수학 증명, Lean 4/Mathlib 커널, C/GMP·FLINT/Arb 네이티브 확장은 채택하지 않았다. 모든 구현은 Python 표준 라이브러리로 새로 작성했으며 외부 코드나 데이터를 포함하지 않는다.
+
+- **Detecting Logic Bugs in Database Engines via Equivalent Expression Transformation (EET)** (Zu-Ming Jiang, Zhendong Su, USENIX OSDI 2024, [USENIX OSDI '24](https://www.usenix.org/conference/osdi24/presentation/jiang)).
+  - **SXC가 채택한 원리:** 쿼리 전체 구조 대신 개별 SQL 식(expression)에 의미 보존 변환을 주입해 3값 논리(`TRUE`/`FALSE`/`UNKNOWN`) 불일치를 검출하는 오라클 원리(`eet.py`, `tlp.py --oracle eet`).
+  - **라이선스 경계:** 관련 외부 저장소(`GPL-3.0`)의 코드는 일절 복사·번들·호출하지 않으며, 논문 원리만 참고해 Python 표준 라이브러리로 독자 구현했다.

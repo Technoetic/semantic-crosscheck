@@ -28,7 +28,7 @@ from semantic_crosscheck import config, db, expect, report
 
 GOLDEN = pgfixture.ROOT / "tests" / "fixtures" / "compat_v0_21_1"
 STAGES = "static/stages.txt"
-NEW_DIAGNOSTICS = {"measure-oracle", "plan-compare", "ontop", "robot", "rdfunit"}
+NEW_DIAGNOSTICS = {"measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit"}
 NEW_STAGES = {"data-rules", *NEW_DIAGNOSTICS}
 
 

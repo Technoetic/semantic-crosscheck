@@ -248,7 +248,7 @@ jobs:
               raise SystemExit("ELK is not provisioned")
           if ontop.executable() is None:
               raise SystemExit("Ontop is not provisioned")
-          if shacl_engine.runner() is None:
+          if shacl_engine.executable() is None:
               raise SystemExit("the shacl-engine adapter is not installed")
           if not oxigraph_oracle.available():
               raise SystemExit("pyoxigraph is not installed")

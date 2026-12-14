@@ -491,6 +491,13 @@ def run(cfg, args, out):
     allow_unpinned = getattr(args, 'allow_unpinned_suite', False) is True
     if suite is None and allow_unpinned:
         raise StageError('--allow-unpinned-suite applies only with --w3c-suite', EXIT_CONFIG)
+    if getattr(args, 'shacl12', False):
+        if suite is not None or allow_unpinned:
+            raise StageError('--shacl12 cannot combine with --w3c-suite', EXIT_CONFIG)
+        # Draft support recording (shacl12_corpus): each engine is independently
+        # optional there, so the fixed corpus's component gate does not apply.
+        from . import shacl12_corpus
+        return shacl12_corpus.run_draft(args, timeout)
     home, java = _components(args)
     if suite is not None:
         suite = suite or os.environ.get('SXC_W3C_SHACL_SUITE')

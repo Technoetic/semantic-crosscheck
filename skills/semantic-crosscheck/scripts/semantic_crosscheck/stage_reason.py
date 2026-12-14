@@ -788,12 +788,15 @@ def _elk_crosscheck(cfg, graph, res: Result) -> None:
 
     Only an OWL 2 EL ontology is routed to ELK (owl_profile.route); a DL
     ontology leaves a not_proven line and no check, because ELK cannot
-    classify it. On an EL ontology the generated ontology is saved and ELK
-    classifies it: ``owl:elk`` passes when ELK runs, with the subsumptions
-    it inferred beyond the asserted subclass axioms in its detail. ELK
-    never changes a HermiT verdict: this check is a second opinion on the
-    class hierarchy, and a disagreement between ELK's inferred subsumptions
-    and the asserted ones is reported here for a human to look at.
+    classify it. On an EL ontology the generated ontology is exported in OWL
+    functional syntax (elk.functional_text, the same axioms HermiT reasons
+    over) and the real ELK CLI classifies it: ``owl:elk`` passes when ELK
+    runs and finds the ontology consistent, with the subsumptions it inferred
+    beyond the asserted subclass axioms in its detail; an ELK inconsistency
+    answer fails this check. ELK never changes a HermiT verdict: this check
+    is a second opinion on the class hierarchy, and a disagreement between
+    ELK's inferred subsumptions and the asserted ones is reported here for a
+    human to look at.
     """
     route = owl_profile.route(cfg)
     if not route["elk_applicable"]:
@@ -804,11 +807,9 @@ def _elk_crosscheck(cfg, graph, res: Result) -> None:
         res.not_proven.append("owl:elk did not run (no ELK executable: set SXC_ELK_JAR or put elk on PATH)")
         return
     try:
-        with tempfile.TemporaryDirectory(prefix="sxc_elk_") as tmp:
-            path = owl.save_ontology(cfg, graph, Path(tmp) / "ontology.owl")
-            got = elk.classify(path)
-    except Exception as e:  # noqa: BLE001 - saving the ontology is the only part that can raise here
-        res.add("owl:elk", "error", "ontology", reason="ontology_save_error", exception=type(e).__name__)
+        got = elk.classify_text(elk.functional_text(cfg, graph))
+    except Exception as e:  # noqa: BLE001 - exporting the ontology is the only part that can raise here
+        res.add("owl:elk", "error", "ontology", reason="ontology_export_error", exception=type(e).__name__)
         return
     if got["status"] != "pass":
         res.add("owl:elk", "error" if got["status"] == "error" else "not_run", "ontology",
@@ -819,9 +820,16 @@ def _elk_crosscheck(cfg, graph, res: Result) -> None:
     h = cfg.hierarchies[cfg.ontology.hierarchy]
     asserted = {(base + name, base + h.node) for name in cfg.ontology.classes.values()}
     inferred = sorted(f"{sub} -> {sup}" for sub, sup in got["subsumptions"] if (sub, sup) not in asserted)
-    res.add("owl:elk", "pass", "ontology", profile="EL", subsumptions=len(got["subsumptions"]),
+    res.add("owl:elk", "pass" if got["consistent"] else "fail", "ontology", profile="EL",
+            consistent=got["consistent"], unsatisfiable=got["unsatisfiable"][:MAX_LISTED],
+            unsatisfiable_total=len(got["unsatisfiable"]),
+            subsumptions=len(got["subsumptions"]),
             inferred=inferred[:MAX_LISTED], inferred_total=len(inferred))
-    if inferred:
+    if not got["consistent"]:
+        res.not_proven.append("owl:elk: ELK found the generated ontology inconsistent "
+                              "(owl:Thing equivalent to owl:Nothing); compare with the HermiT "
+                              "consistency answer before trusting either")
+    elif inferred:
         res.not_proven.append(f"owl:elk: ELK inferred {len(inferred)} subsumption(s) beyond the asserted subclass "
                               "axioms; compare them with the HermiT answers before trusting either")
 

@@ -41,7 +41,7 @@ jobs:
         run: python -O -B tools/portability_check.py --json
 
   integration:
-    name: integration / PostgreSQL 17, HermiT, Cube, Jena, demo end to end
+    name: integration / PostgreSQL 17, HermiT, Cube, Jena, ELK, Ontop, shacl-engine, demo end to end
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -170,6 +170,47 @@ jobs:
           EOF
       - name: Install the pinned Cube adapter
         run: python skills/semantic-crosscheck/scripts/sxc.py cube-install
+      # Real-tool oracles (v0.53.0): ELK, Ontop with the PostgreSQL JDBC driver, and the
+      # shacl-engine adapter, each pinned and checksum-verified like ROBOT and Jena.
+      - name: Install the verified ELK reasoner
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/elk-distribution-cli-0.6.0.zip"
+          curl --retry 3 -fsSL https://github.com/liveontologies/elk-reasoner/releases/download/v0.6.0/elk-distribution-cli-0.6.0.zip -o "$archive"
+          echo "6c505e1e6e0d67944a95a2106fc7d9e06cdfc6c2eea9dcf82f32946cec587cba  $archive" | sha256sum -c -
+          python -c "import os, zipfile; zipfile.ZipFile(os.path.join(os.environ['RUNNER_TEMP'], 'elk-distribution-cli-0.6.0.zip')).extractall(os.path.join(os.environ['RUNNER_TEMP'], 'sxc-elk'))"
+          jar="$RUNNER_TEMP/sxc-elk/elk-distribution-cli-0.6.0/elk.jar"
+          test -f "$jar"
+          echo "8340bc1421c28aa5f0affff3a5533ef3f24f6cf19b3df7bbe43e237f7633600c  $jar" | sha256sum -c -
+          echo "SXC_ELK_JAR=$jar" >> "$GITHUB_ENV"
+      - name: Install the verified Ontop CLI and PostgreSQL JDBC driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/ontop-cli-5.5.0.zip"
+          curl --retry 3 -fsSL https://github.com/ontop/ontop/releases/download/ontop-5.5.0/ontop-cli-5.5.0.zip -o "$archive"
+          echo "430dff312e68e8ad41d26e6113160ca2365c28c4fe911926193000a33299458f  $archive" | sha256sum -c -
+          python -c "import os, zipfile; zipfile.ZipFile(os.path.join(os.environ['RUNNER_TEMP'], 'ontop-cli-5.5.0.zip')).extractall(os.path.join(os.environ['RUNNER_TEMP'], 'sxc-ontop'))"
+          home="$RUNNER_TEMP/sxc-ontop"
+          test -f "$home/ontop"
+          chmod +x "$home/ontop"
+          # The CLI bundles no JDBC drivers; 42.7.15 is the first release fixing the
+          # December 2026 pgjdbc CVEs, so never pin an older driver here.
+          curl --retry 3 -fsSL https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar -o "$home/jdbc/postgresql-42.7.15.jar"
+          echo "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881  $home/jdbc/postgresql-42.7.15.jar" | sha256sum -c -
+          echo "SXC_ONTOP=$home/ontop" >> "$GITHUB_ENV"
+      - name: Install the pinned shacl-engine adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          home="$RUNNER_TEMP/sxc-shacl-engine"
+          mkdir -p "$home"
+          cp skills/semantic-crosscheck/adapters/shacl-engine/package.json \
+             skills/semantic-crosscheck/adapters/shacl-engine/package-lock.json \
+             skills/semantic-crosscheck/adapters/shacl-engine/runner.mjs "$home/"
+          npm ci --ignore-scripts --prefix "$home"
+          echo "SXC_SHACL_ENGINE_HOME=$home" >> "$GITHUB_ENV"
       # Fail here instead of letting the integration tests skip silently.
       - name: Integration prerequisites are live
         working-directory: tests
@@ -202,6 +243,15 @@ jobs:
           suite = shacl_corpus.load_w3c_suite(os.environ["SXC_W3C_SHACL_SUITE"])
           if suite.sha256 != shacl_corpus.W3C_SUITE_SHA256:
               raise SystemExit("the W3C suite is not the pinned content")
+          from semantic_crosscheck import elk, ontop, oxigraph_oracle, shacl_engine
+          if elk.executable() is None:
+              raise SystemExit("ELK is not provisioned")
+          if ontop.executable() is None:
+              raise SystemExit("Ontop is not provisioned")
+          if shacl_engine.executable() is None:
+              raise SystemExit("the shacl-engine adapter is not installed")
+          if not oxigraph_oracle.available():
+              raise SystemExit("pyoxigraph is not installed")
           print("integration prerequisites: ok")
           EOF
       # The roles template exactly as the README runs it: psql, a superuser, four psql variables. The two roles

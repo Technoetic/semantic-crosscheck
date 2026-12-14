@@ -320,6 +320,9 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                         "their expected reports; DIR is a w3c/data-shapes checkout (without DIR: SXC_W3C_SHACL_SUITE)")
     s.add_argument("--allow-unpinned-suite", action="store_true",
                    help="with --w3c-suite: run a suite whose content digest differs from the pinned commit")
+    s.add_argument("--shacl12", action="store_true",
+                   help="instead of the fixed corpus, record per-engine (pySHACL, Jena, shacl-engine) support "
+                        "for SHACL 1.2 Working Draft features against hand-written draft expectations")
 
     s = sub.add_parser("shacl-repair", parents=[common], allow_abbrev=False,
                        help="validate authored synthetic before/after SHACL repair and retention fixtures")

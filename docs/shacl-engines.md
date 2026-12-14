@@ -1,4 +1,4 @@
-# SHACL gold 실행과 두 번째 엔진 (v0.48.0, v0.50.0에서 Jena 추가)
+# SHACL gold 실행과 두 번째 엔진 (v0.48.0, v0.50.0 Jena, v0.53.0 shacl-engine 실도구)
 
 reason 단계는 pySHACL로 생성한 shape을 검증한다. 이 문서는 그 검증을
 두 갈래로 강화하는 v0.48.0의 추가 기능과, v0.50.0에서 Jena를 두 번째
@@ -22,13 +22,26 @@ shacl-engine(https://github.com/rdf-ext/shacl-engine, MIT)은 pySHACL과
 15–26배 빠르다고 보고돼, 두 가지 용도로 쓴다. 같은 shape·데이터에 대한
 두 번째 의견과, SHACL 부분의 속도 비교다.
 
-어댑터는 엔진 CLI와 주고받는 계약을 정한다.
+shacl-engine은 CLI가 없는 JavaScript 라이브러리다. v0.48.0의 어댑터가
+가정한 `shacl-engine validate` 명령은 존재하지 않았다. v0.53.0부터
+SXC는 자체 Node 러너를 배포한다
+(`skills/semantic-crosscheck/adapters/shacl-engine/runner.mjs`,
+shacl-engine 1.1.6과 RDF/JS 패키지 고정, `npm ci --ignore-scripts`로
+설치). CI integration 잡이 어댑터를 설치하고 실제 검증 테스트를
+skip 없이 돌린다.
 
-- 실행 파일: `SXC_SHACL_ENGINE` 또는 PATH의 `shacl-engine` 명령.
-- 호출: `<exe> validate --shapes <shapes.ttl> --data <data.ttl>`.
-  엔진은 `{"conforms": bool, "results": [{"focusNode": iri,
-  "sourceShape": iri}]}` 형태의 JSON 보고서를 stdout에 찍고 종료 코드
-  0으로 끝나야 한다.
+- 러너 탐색: `SXC_SHACL_ENGINE`(러너 경로), `SXC_SHACL_ENGINE_HOME`
+  아래의 `runner.mjs`, 또는 배포된 어댑터의 `node_modules`가 설치돼
+  있을 때 그 러너. `.mjs`/`.js` 러너는 Node(`SXC_NODE`나 PATH)로
+  실행한다.
+- 호출: `node runner.mjs validate --shapes <shapes.ttl> --data
+  <data.ttl>`. 러너는 `{"conforms": bool, "results": [{"focusNode",
+  "sourceShape", "severity", "component", "path", "value",
+  "valueDatatype"}]}` JSON 한 줄을 stdout에 찍는다.
+- shacl-engine 1.1.6은 `conforms`를 "결과가 하나도 없음"으로
+  계산한다. Warning만 있는 보고서도 non-conforming이 되는데, SHACL과
+  pySHACL·Jena는 `conforms=true`를 유지한다. 그래서 비교는
+  conforms 플래그가 아니라 결과 튜플과 severity로 한다.
 - 없거나, 0이 아닌 종료 코드, 타임아웃, 파싱 실패는 `not_run`/`error`다.
 
 `shacl_engine.compare_with_pyshacl`은 두 엔진의 shape별 focus 키를
@@ -54,9 +67,8 @@ Apache Jena(https://jena.apache.org/, Apache-2.0)는 SHACL 검증을
 - Jena 검증은 두 번째 스냅샷에서 다시 읽으므로, 그 사이 데이터가
   바뀌면 그 차이도 보고된다. Jena 불일치는 `shacl:<id>` 판정을
   바꾸지 않는다.
-- Jena CLI가 이 VM에 없어, 어댑터와 단계는 `shacl-corpus`의
-  기존 Jena 경로와 스텁 테스트로만 검증했다. 실제 Jena로 돌리는
-  검증은 아직 남아 있다.
+- CI integration 잡이 Jena 6.2.0 배포판을 SHA-512 검증 후 설치해
+  실제 Jena로 검증한다.
 
 ## Trav-SHACL 순서 (`shacl_order.py`)
 

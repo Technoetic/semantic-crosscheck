@@ -1,4 +1,4 @@
-# 참고 문헌 (v0.50.0–v0.52.0)
+# 참고 문헌 (v0.50.0–v0.53.0)
 
 v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·단계가
 무엇을 차용했는지, 라이선스가 무엇인지, 코드나 데이터를 가져왔는지
@@ -40,8 +40,8 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
   써서, 값 그룹마다 Jena 보고서와 pySHACL 보고서를 (focus, path,
   component, severity) 튜플로 대조한다(`shacl_corpus.validate_jena`,
   `shacl_corpus.violation_tuples`). Jena·TopBraid 코드는 가져오지
-  않으며, Jena를 번들로 제공하지도 않는다. Jena CLI가 이 VM에
-  없어 실제 도구 검증은 남아 있다.
+  않으며, Jena를 번들로 제공하지도 않는다. CI integration 잡이
+  Jena 6.2.0을 SHA-512 검증 후 설치해 실제 도구로 검증한다.
 
 ## owlrl
 
@@ -76,3 +76,32 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 - **Detecting Logic Bugs in Database Engines via Equivalent Expression Transformation (EET)** (Zu-Ming Jiang, Zhendong Su, USENIX OSDI 2024, [USENIX OSDI '24](https://www.usenix.org/conference/osdi24/presentation/jiang)).
   - **SXC가 채택한 원리:** 쿼리 전체 구조 대신 개별 SQL 식(expression)에 의미 보존 변환을 주입해 3값 논리(`TRUE`/`FALSE`/`UNKNOWN`) 불일치를 검출하는 오라클 원리(`eet.py`, `tlp.py --oracle eet`).
   - **라이선스 경계:** 관련 외부 저장소(`GPL-3.0`)의 코드는 일절 복사·번들·호출하지 않으며, 논문 원리만 참고해 Python 표준 라이브러리로 독자 구현했다.
+
+## v0.53.0 — 실도구 오라클·SHACL 1.2 draft 코퍼스·Oxigraph
+
+- **ELK** (liveontologies/elk-reasoner, Apache-2.0): `elk.py`가 실제
+  ELK 0.6.0 CLI로 생성 온톨로지(functional syntax)를 분류한다.
+  v0.48.0의 가짜 래퍼 계약을 실제 CLI 계약으로 교체했다. ELK 코드는
+  가져오지 않으며 번들로 제공하지도 않는다. CI가 공식 릴리스 zip을
+  SHA-256 검증 후 설치한다.
+- **Ontop** (ontop/ontop, Apache-2.0): `ontop.py`와 `ontop` 단계가
+  실제 Ontop 5.5.0으로 멤버십 SPARQL을 PostgreSQL JDBC 연결 위에서
+  실행한다. 실제 파서 동작(주석 거부, 접두사 꺾쇠괄호 리터럴, 실패 시
+  종료 코드 0)에 맞춰 매핑 생성과 fail-closed 판정을 고쳤다.
+  PostgreSQL JDBC 드라이버 42.7.15(BSD-2-Clause)는 사용자가 Ontop의
+  `jdbc/`에 두며, CI가 SHA-256 검증 후 설치한다.
+- **shacl-engine** (rdf-ext/shacl-engine, MIT): CLI가 없는 라이브러리라
+  SXC 자체 Node 러너(`adapters/shacl-engine/runner.mjs`)를 배포한다.
+  shacl-engine 1.1.6과 RDF/JS 패키지를 고정하고 `npm ci
+  --ignore-scripts`로 설치한다. Warning만 있는 보고서의 conforms
+  계산 차이는 문서화해 비교에서 제외했다.
+- **SHACL 1.2 Working Drafts** (W3C Data Shapes WG: Core WD
+  2026-10-14, Node Expressions, Inference Rules): `shacl12_corpus.py`가
+  draft 기능 케이스(targetWhere, derived values, 추론 규칙, 명시적
+  shape 타깃)와 엔진별 지원 현황 기록만 제공한다. draft 의미론을
+  구현했다고 주장하지 않는다.
+- **Oxigraph / pyoxigraph** (oxigraph/oxigraph, MIT OR Apache-2.0):
+  `oxigraph_oracle.py`가 임베디드 SPARQL 평가와 RDFC-1.0 그래프
+  canonicalization 다이제스트를 제공한다. `contracts` 단계의
+  `contracts:graph_digest` 검사가 명세 잠금 선언 그래프의 다이제스트를
+  기록한다. 잠금 v1 형식은 바뀌지 않는다.

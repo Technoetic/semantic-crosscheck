@@ -29,6 +29,10 @@ sxc's exporter, so it complements the fixed corpus: run both, each with its own
 `--out`; see [W3C core subset](#w3c-core-subset). Without the option the fixed
 corpus runs exactly as described here, even when `SXC_W3C_SHACL_SUITE` is set.
 
+The optional `--shacl12` mode (since 0.53.0) instead records per-engine
+support for SHACL 1.2 Working Draft features; see
+[SHACL 1.2 draft corpus](#shacl-12-draft-corpus---shacl12-since-0530).
+
 ## Corpus and independent expectations
 
 The corpus uses only synthetic `part`, `bom_line` and `stock` identities.
@@ -275,6 +279,43 @@ keeps its line endings), `SXC_JENA_HOME` and `SXC_JAVA` are set:
 ```console
 python -m unittest discover -s tests -p "test_shacl_w3c.py" -v
 ```
+
+## SHACL 1.2 draft corpus (`--shacl12`, since 0.53.0)
+
+SHACL 1.2 is a Working Draft family (Core WD 2026-10-14, Node
+Expressions, Inference Rules), not a Recommendation. This mode is
+preparation, not implementation: a small fixed corpus of draft-feature
+cases with hand-written expected reports under the draft semantics, run
+through pySHACL, Apache Jena and shacl-engine, recording per engine
+whether it already matches the draft expectation (`supported`), runs but
+answers differently (`unsupported`), errors, or is unavailable
+(`not_run`). An unsupported draft feature is a recorded fact, never a
+conformance failure. Each engine is independently optional in this mode;
+a missing engine is `not_run`, not a stage error. `--shacl12` cannot
+combine with `--w3c-suite`.
+
+```console
+python skills/semantic-crosscheck/scripts/sxc.py shacl-corpus --shacl12
+```
+
+Checks are `shacl12:<engine>:<case>` with `support`, `feature` and
+`spec` in the detail. Comparison is over (focus, path, component,
+severity) tuples; the conforms flag is recorded but does not decide
+support (shacl-engine 1.1.6 reports conforms=false for Warning-only
+reports).
+
+| Case | Draft feature | Draft expectation | SHACL 1.0 answer |
+|---|---|---|---|
+| `target_where` | `sh:targetWhere` (Core 3.1.3.6) | the adult without `ex:votedFor` violates minCount | no target, conforms |
+| `derived_values` | `sh:values` + `shnex:pathValues` derived property | only the childless part violates minCount | both parts violate |
+| `sparql_rule` | `sh:rule` / `sh:SPARQLRule` inference | inferred `ex:childOf` satisfies minCount, conforms | minCount violation |
+| `explicit_shape_target` | `sh:shape` in the data graph (Core 3.1.3.7) | the named node violates minCount | no target, conforms |
+
+As measured in v0.53.0, pySHACL 0.40.1, Apache Jena 6.2.0 and
+shacl-engine 1.1.6 are all `unsupported` on all four cases: none of the
+three engines implements these draft features yet. Re-check the matrix
+when the drafts or an engine release moves; do not build on draft
+semantics until they stabilize.
 
 ## Runtime verification
 

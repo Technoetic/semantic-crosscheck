@@ -29,7 +29,7 @@ table is reported, never silently dropped.
 
 from pathlib import Path
 
-from . import db, ident, naming, ontop, shapes
+from . import canon, db, ident, ontop, shapes
 from .result import EXIT_CONFIG, Result, StageError
 
 
@@ -62,11 +62,24 @@ def _entities(cfg, wanted):
 
 
 def _direct_keys(conn, cfg, entity: str) -> set:
-    """The row IRIs of an entity's table, from one direct SQL read."""
+    """The key text of an entity's table, from one direct SQL read: text keys
+    exact, other types in canonical lexical form (canon.key), booleans as
+    true/false -- the same text ontop.answer_keys recovers from the answer
+    IRIs. A NULL key stays a distinct marker: Ontop's IRI template produces
+    no triple for it, so it disagrees instead of vanishing."""
     ent = cfg.entities[entity]
     key = ident.quote(ent.key[0])
     rows = conn.run(f"SELECT t.{key} FROM {ident.qualified(ent.table)} t") or []
-    return {naming.rdf_node(cfg, entity, [r[0]]) for r in rows}
+    keys = set()
+    for row in rows:
+        value = canon.key(row[0])
+        if value is None:
+            keys.add("<NULL>")
+        elif isinstance(value, bool):
+            keys.add("true" if value else "false")
+        else:
+            keys.add(str(value))
+    return keys
 
 
 def run(cfg, args, out: Path) -> Result:
@@ -125,7 +138,7 @@ def run(cfg, args, out: Path) -> Result:
                         reason="ontop_error" if got["status"] == "error" else "ontop_unavailable",
                         exception=got["reason"])
                 continue
-            compared = ontop.compare_answers(got["rows"], direct)
+            compared = ontop.compare_answers(ontop.answer_keys(cfg, entity, got["rows"]), direct)
             res.add(f"ontop:{entity}", "pass" if compared["agree"] else "fail", ref,
                     ontop_rows=len(got["rows"]), sxc_rows=len(direct),
                     ontop_only=len(compared["ontop_only"]), sxc_only=len(compared["sxc_only"]))

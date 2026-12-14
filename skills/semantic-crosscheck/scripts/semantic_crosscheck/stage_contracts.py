@@ -80,6 +80,26 @@ def _check_snapshot_aliases(cfg, lock_path: Path) -> None:
             raise contracts.ContractLockError("lock file cannot overwrite configuration or source SQL")
 
 
+def _graph_digest_check(res: Result, cfg) -> None:
+    """The RDFC-1.0 canonical digest of the declaration graph (v0.53.0,
+    contracts.graph_digest through the Oxigraph oracle). Recorded beside
+    lock_sha256 for cross-tool comparison; not_run without pyoxigraph, and
+    never part of the lock file or the drift verdict."""
+    try:
+        digest = contracts.graph_digest(cfg)
+    except Exception as e:  # noqa: BLE001 - the digest is an oracle extra, never a stage failure
+        res.add("contracts:graph_digest", "error", "", reason=type(e).__name__)
+        return
+    if digest is None:
+        res.add("contracts:graph_digest", "not_run", "", reason="pyoxigraph_unavailable")
+        res.not_proven.append(
+            "contracts:graph_digest did not run (pyoxigraph is not installed; "
+            "install requirements/reason.txt for the RDFC-1.0 declaration-graph digest)"
+        )
+        return
+    res.add("contracts:graph_digest", "pass", "", algorithm="RDFC-1.0", graph_sha256=digest)
+
+
 def run(cfg, args, _out) -> Result:
     """Execute snapshot, drift check, or controlled gold-path move."""
     if cfg is None:
@@ -109,6 +129,7 @@ def run(cfg, args, _out) -> Result:
             gold_files=len(lock_doc["gold_paths"]),
             lock_sha256=lock_doc["lock_sha256"],
         )
+        _graph_digest_check(res, cfg)
         res.not_proven.append(
             "contracts: a lock pins specification digests against later drift; it does not establish that the locked "
             "business rules or gold SQL are correct"
@@ -144,6 +165,7 @@ def run(cfg, args, _out) -> Result:
             )
         else:
             res.add("contracts:drift", "not_run", "", reason="lock_integrity_failed")
+        _graph_digest_check(res, cfg)
         if not report["passed"]:
             res.next_safe_action = (
                 "Inspect drifted, removed, added or relocated declarations against the approved specification lock, "

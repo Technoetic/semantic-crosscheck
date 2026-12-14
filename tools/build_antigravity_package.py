@@ -7,7 +7,7 @@ separate plugin layout, so this script generates ``antigravity/`` containing:
 - ``README.md`` with tag-pinned ``agy plugin install`` instructions,
 - ``skills/semantic-crosscheck/`` (with optional stage sections split into
   ``references/optional-stages.md`` to stay within Antigravity's 24,000-byte
-  skill body budget, plus copies of ``scripts/`` and ``adapters/cube/``),
+  skill body budget, plus copies of ``scripts/``, ``adapters/cube/`` and ``adapters/shacl-engine/``),
 - one ``skills/xc-*/SKILL.md`` per ``commands/xc-*.md`` (``disable-model-invocation: true``),
 - copies of ``requirements/``, ``demo/``, ``examples/``, ``docs/setup-roles.sql``,
   and the transitive ``docs/`` markdown files linked from skills and commands.
@@ -560,7 +560,7 @@ def _build_readme(version: str, command_count: int) -> str:
         "",
         f"This folder is the Antigravity CLI (`agy`) plugin package of [semantic-crosscheck]({REPO_URL}). "
         f"It ships the shared `semantic-crosscheck` skill, {command_count} `xc-*` command skills, the Python "
-        "engine scripts, the Cube adapter, pinned requirement files, demo/example fixtures, and linked docs.",
+        "engine scripts, the Cube and shacl-engine adapters, pinned requirement files, demo/example fixtures, and linked docs.",
         "",
         f"Install (pinned to the v{version} tag):",
         "",
@@ -598,6 +598,7 @@ def _collect_verbatim_copies(repo: Path) -> tuple[dict[str, bytes], dict[str, st
     for top in (
         f"skills/{PACKAGE_NAME}/scripts",
         f"skills/{PACKAGE_NAME}/adapters/cube",
+        f"skills/{PACKAGE_NAME}/adapters/shacl-engine",
         "requirements",
         "demo",
         "examples",

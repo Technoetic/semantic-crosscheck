@@ -513,6 +513,20 @@ class LicenseAndRequirementsTest(unittest.TestCase):
                 self.assertTrue(any(r[0] == name and version in r for r in rows),
                                 f"THIRD_PARTY.md has no row for {name} {version}")
 
+    def test_shacl_engine_pins_agree(self):
+        adapter = SKILL_DIR / "adapters" / "shacl-engine"
+        package = adapter / "package.json"
+        self.assertTrue(package.is_file(), "shacl-engine adapter package.json missing")
+        deps = json.loads(read(package))["dependencies"]
+        self.assertEqual(deps["shacl-engine"], "1.1.6")
+        lock = json.loads(read(adapter / "package-lock.json"))
+        self.assertEqual(lock["packages"][""]["dependencies"], deps)
+        rows = table_rows(read(THIRD_PARTY))
+        for name, version in deps.items():
+            with self.subTest(package=name):
+                self.assertTrue(any(r[0] == name and version in r for r in rows),
+                                f"THIRD_PARTY.md has no row for {name} {version}")
+
 
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
@@ -537,6 +551,20 @@ class WorkflowTest(unittest.TestCase):
         integration = workflow_jobs["integration"]
         self.assertIn("SXC_TEST_FULLSTACK: '1'", integration)
         self.assertIn("- name: Integration prerequisites are live", integration)
+        # Real-tool oracles are provisioned pinned and checksum-verified, never floating.
+        for marker in ("elk-distribution-cli-0.6.0.zip",
+                       "6c505e1e6e0d67944a95a2106fc7d9e06cdfc6c2eea9dcf82f32946cec587cba",
+                       "SXC_ELK_JAR=",
+                       "ontop-cli-5.5.0.zip",
+                       "430dff312e68e8ad41d26e6113160ca2365c28c4fe911926193000a33299458f",
+                       "postgresql-42.7.15.jar",
+                       "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881",
+                       "SXC_ONTOP=",
+                       "adapters/shacl-engine/package-lock.json",
+                       "npm ci --ignore-scripts",
+                       "SXC_SHACL_ENGINE_HOME="):
+            with self.subTest(provisioning=marker):
+                self.assertIn(marker, integration)
         self.assertIn("result.wasSuccessful() and result.testsRun > 0 and not result.skipped", integration)
         self.assertIn("python tools/leak_scan.py --worktree --history", workflow_jobs["hygiene"])
         self.assertIn("python tools/check_bom.py --tracked", workflow_jobs["hygiene"])

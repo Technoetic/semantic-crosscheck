@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.53.0] - 2026-12-14
+
+- Complete real-tool CI for the three v0.48.0 external oracles that were previously stub-validated only. The integration job now provisions ELK 0.6.0, Ontop 5.5.0 with the PostgreSQL JDBC driver 42.7.15, and the shacl-engine adapter, each pinned and SHA-256-verified like ROBOT and Jena, and the real-tool tests fail instead of skipping there.
+- ELK: replace the invented wrapper contract with the real ELK 0.6.0 CLI. `elk.functional_text` exports the generated ontology (TBox and ABox) in OWL functional syntax, `elk.classify_text` runs `java -jar elk.jar -i ... -c -q -o taxonomy.ofn`, and `elk.parse_taxonomy` closes the direct-parent taxonomy and reports unsatisfiable classes and inconsistency. `reason --elk` now fails `owl:elk` when ELK reports the ontology inconsistent.
+- Ontop: fix the adapter against real Ontop 5.5.0 — no comment lines in the generated `.obda` (the real parser rejects them), prefix declarations without angle brackets, fail-closed query handling (`ontop query` exits 0 even on failure, so the `-o` output file and stderr are checked), and key-text comparison of the IRI-template answers instead of the unproducible JSON-array IRIs. The integration test answers membership SPARQL over a live PostgreSQL JDBC connection against the demo database.
+- shacl-engine: ship a real Node runner (`adapters/shacl-engine/runner.mjs`, shacl-engine 1.1.6 with pinned RDF/JS packages, `npm ci --ignore-scripts`) since the library has no CLI; the adapter resolves `SXC_SHACL_ENGINE`, `SXC_SHACL_ENGINE_HOME`, or the shipped adapter when installed. Document and work around the engine's conforms quirk (Warning-only reports are non-conforming there).
+- Add the SHACL 1.2 Working Draft corpus (`shacl-corpus --shacl12`, `shacl12_corpus.py`): draft cases for `sh:targetWhere`, derived properties (`sh:values` + `shnex:pathValues`), inference rules (`sh:rule`/`sh:SPARQLRule`) and explicit `sh:shape` targets with hand-written draft expectations, recording per-engine (pySHACL, Jena, shacl-engine) support as `supported`/`unsupported`/`error`/`not_run`. All three engines are currently unsupported on all four cases; this is draft tracking, not implementation.
+- Add the embedded Oxigraph SPARQL oracle (`oxigraph_oracle.py`, optional `pyoxigraph==0.5.14` in `requirements/reason.txt`): independent SPARQL evaluation and RDFC-1.0 graph canonicalization digests. `contracts` snapshot/check record `contracts:graph_digest` over the lock declaration graph; the lock v1 format is unchanged and byte-identical with or without pyoxigraph.
+- Rebuild the deterministic Antigravity package including the shacl-engine adapter. Default `build` and `report` outputs remain byte-identical to `compat_v0_21_1`.
+- [Release notes and verification](docs/releases/v0.53.0.md)
+
 ## [0.52.0] - 2026-12-13
 
 - Add pure-stdlib specification-lock and statement-drift checking (`contracts.py`, `stage_contracts.py`, stage `contracts`, command `/xc-contracts`, plus opt-in `report --spec-lock FILE`) pinning comment-stripped, whitespace-normalized gold SQL digests and `crosscheck.toml` declarations with SHA-256 self-integrity and controlled `--move` relocation.
@@ -1412,6 +1423,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.53.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.53.0
 [0.52.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.52.0
 [0.50.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.50.0
 [0.49.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.49.0

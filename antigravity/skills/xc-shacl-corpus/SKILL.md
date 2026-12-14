@@ -1,6 +1,6 @@
 ---
 name: xc-shacl-corpus
-description: "Compare pySHACL and Apache Jena reports with independently specified nonrecursive synthetic class and bounds cases, or (since 0.9.0) with W3C SHACL core expected reports Arguments: [--jena-home DIR] [--timeout-ms 30000] [--w3c-suite [DIR]] [--allow-unpinned-suite] [--out DIR] [--quiet]"
+description: "Compare pySHACL and Apache Jena reports with independently specified nonrecursive synthetic class and bounds cases, or (since 0.9.0) with W3C SHACL core expected reports Arguments: [--jena-home DIR] [--timeout-ms 30000] [--w3c-suite [DIR]] [--allow-unpinned-suite] [--shacl12] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -18,6 +18,7 @@ python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" shacl-corpus --
 - `--jena-home DIR` selects a separately installed Apache Jena distribution. Without it, `SXC_JENA_HOME` supplies the directory.
 - `--timeout-ms` defaults to 30000 and bounds an engine process.
 - `--w3c-suite [DIR]` (since 0.9.0) replaces the fixed corpus with the W3C SHACL test suite's core cases that stay inside the sxc profile, compared with the suite's own expected reports. `DIR` is a w3c/data-shapes checkout; without `DIR`, `SXC_W3C_SHACL_SUITE` supplies it (exit 3 when neither names one). The variable alone never switches the mode. The engines validate the suite's own graphs, so this mode does not exercise sxc's exporter: run the fixed corpus as well, each with its own `--out`.
+- `--shacl12` (since 0.53.0) replaces the fixed corpus with SHACL 1.2 Working Draft cases (targetWhere, derived values, inference rules, explicit shape targets) and records per-engine (pySHACL, Jena, shacl-engine) support against hand-written draft expectations. Unsupported draft features are recorded facts, not conformance failures; each engine is independently optional. It cannot combine with `--w3c-suite`.
 - `--allow-unpinned-suite` runs a W3C suite whose content digest differs from the pinned commit, adding a `w3c:suite` check that is `not_run` (`suite_not_pinned`), so the stage cannot pass; without it such a suite runs no engine and every case is `not_run` (`suite_not_pinned`). It is exit 2 without `--w3c-suite`.
 - `--out DIR` defaults to `.sxc` in the working directory; `--quiet` prints only the summary.
 - `--config` is rejected. The stage never reads a default operational configuration.

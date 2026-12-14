@@ -26,6 +26,13 @@ catch quiet weakening of an approved specification.
   unchanged (`contracts:move`).
 - `sxc.py report --config crosscheck.toml --spec-lock contracts.lock.json`
   gates the operational `report` verdict with `contracts:lock`.
+- Since v0.53.0, snapshot and check also record `contracts:graph_digest`:
+  the RDFC-1.0 canonical SHA-256 of the lock's declaration graph
+  (declarations and gold paths as Turtle, digests and paths only, no SQL
+  text or row values), computed by the embedded Oxigraph oracle
+  (`pyoxigraph`, `requirements/reason.txt`). The lock v1 format is
+  unchanged and byte-identical with or without pyoxigraph; without it the
+  check is `not_run` (`pyoxigraph_unavailable`) and never fails the stage.
 
 ## 2. Offline negative-control falsification and AST assert hygiene (`self-audit --falsify`)
 

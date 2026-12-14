@@ -363,6 +363,45 @@ def build_lock(cfg: Any) -> dict[str, Any]:
     return {**body, "lock_sha256": _sha256_json(body)}
 
 
+# The declaration graph is the RDF form of a lock's declarations: one triple
+# per declaration (its digest) plus one per gold path. Its RDFC-1.0
+# canonical digest (oxigraph_oracle, v0.53.0) is an extension beside the v1
+# lock format, not a field of it: the lock file stays byte-identical whether
+# or not pyoxigraph is installed, and the graph digest is recorded in stage
+# results for cross-tool comparison instead.
+GRAPH_IRI = "https://example.org/sxc-contracts#"
+
+
+def declaration_graph_ttl(lock_doc: dict[str, Any]) -> str:
+    """A lock document's declarations and gold paths as a Turtle graph.
+    Declaration ids and paths are percent-encoded into IRIs; digests and
+    paths are string literals. No SQL text or row values appear."""
+    import urllib.parse
+
+    def iri(kind: str, name: str) -> str:
+        return f"<{GRAPH_IRI}{kind}/{urllib.parse.quote(name, safe='')}>"
+
+    def literal(text: str) -> str:
+        return json.dumps(text, ensure_ascii=False)
+
+    lines = [f"@prefix sxc: <{GRAPH_IRI}> .", ""]
+    for name, digest in sorted(lock_doc["declarations"].items()):
+        lines.append(f"{iri('declaration', name)} sxc:digest {literal(digest)} .")
+    for name, path in sorted(lock_doc["gold_paths"].items()):
+        lines.append(f"{iri('gold', name)} sxc:path {literal(path)} .")
+    return "\n".join(lines) + "\n"
+
+
+def graph_digest(cfg: Any) -> str | None:
+    """The RDFC-1.0 canonical SHA-256 of cfg's declaration graph, or None
+    when pyoxigraph is unavailable. Deterministic for a given configuration
+    and independent of declaration order; a changed declaration or gold
+    path changes the digest, exactly as it changes lock_sha256."""
+    from . import oxigraph_oracle
+
+    return oxigraph_oracle.canonical_digest(declaration_graph_ttl(build_lock(cfg)))
+
+
 def _strict_object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k, v in pairs:

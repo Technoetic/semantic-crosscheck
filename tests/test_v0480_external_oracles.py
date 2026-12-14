@@ -71,30 +71,92 @@ class ElkTest(unittest.TestCase):
         with mock.patch.dict("os.environ", {}, clear=True):
             self.assertIsNone(elk.executable())
 
-    def test_parse_subsumptions_ignores_progress_lines(self):
-        text = "loading ontology\nsubclass ex:A ex:B\nsubclass ex:B ex:C\nfinished\n"
-        self.assertEqual(elk.parse_subsumptions(text), {("ex:A", "ex:B"), ("ex:B", "ex:C")})
+    def test_parse_taxonomy_closes_direct_parents_and_equivalences(self):
+        # The real ELK taxonomy lists direct parents only; equivalence groups
+        # are mutual, unsatisfiable classes are equivalent to owl:Nothing.
+        text = (
+            "Ontology(\n"
+            "Declaration(Class(<https://example.org/e#A>))\n"
+            "EquivalentClasses(<https://example.org/e#A> <https://example.org/e#B>)\n"
+            "SubClassOf(<https://example.org/e#B> <https://example.org/e#C>)\n"
+            "EquivalentClasses(<http://www.w3.org/2002/07/owl#Nothing> <https://example.org/e#D>)\n"
+            ")\n"
+        )
+        got = elk.parse_taxonomy(text)
+        self.assertEqual(got["subsumptions"], {
+            ("https://example.org/e#A", "https://example.org/e#B"),
+            ("https://example.org/e#B", "https://example.org/e#A"),
+            ("https://example.org/e#A", "https://example.org/e#C"),
+            ("https://example.org/e#B", "https://example.org/e#C"),
+        })
+        self.assertEqual(got["unsatisfiable"], ["https://example.org/e#D"])
+        self.assertTrue(got["consistent"])
 
-    def test_classify_with_stub_reports_subsumptions(self):
-        runner = stub_runner("subclass ex:A ex:B\n")
-        got = elk.classify("/tmp/onto.owl", exe=["elk"], runner=runner)
+    def test_parse_taxonomy_rejects_unknown_lines_and_reads_inconsistency(self):
+        with self.assertRaises(ValueError):
+            elk.parse_taxonomy("Ontology(\nSubClassOf(ex:A ex:B)\n)\n")
+        text = ("Ontology(\nEquivalentClasses(<http://www.w3.org/2002/07/owl#Nothing> "
+                "<http://www.w3.org/2002/07/owl#Thing> <https://example.org/e#A>)\n)\n")
+        got = elk.parse_taxonomy(text)
+        self.assertFalse(got["consistent"])
+        self.assertEqual(got["unsatisfiable"], ["https://example.org/e#A"])
+
+    def test_functional_text_exports_the_el_fragment_with_abox(self):
+        from semantic_crosscheck import owl
+        cfg = el_cfg()
+        graph = owl.Graph({1: {"product"}, 2: {"raw"}}, [(1, 2)])
+        text = elk.functional_text(cfg, graph)
+        self.assertIn("SubClassOf(<https://example.org/sxc-demo#Product> "
+                      "<https://example.org/sxc-demo#part>)", text)
+        self.assertIn("DisjointClasses(", text)
+        self.assertIn("EquivalentClasses(<https://example.org/sxc-demo#Composite> "
+                      "ObjectIntersectionOf(", text)
+        self.assertIn("ClassAssertion(<https://example.org/sxc-demo#Product> "
+                      "<https://example.org/sxc-demo#node/n0>)", text)
+        self.assertIn("ObjectPropertyAssertion(<https://example.org/sxc-demo#has_component> "
+                      "<https://example.org/sxc-demo#node/n0> "
+                      "<https://example.org/sxc-demo#node/n1>)", text)
+        with self.assertRaises(ValueError):
+            elk.functional_text(demo_cfg(), graph)  # DL: no_children + inverse kinds
+
+    def test_classify_with_stub_reads_the_taxonomy_file(self):
+        def run(command, **_kwargs):
+            taxonomy = command[command.index("-o") + 1]
+            with open(taxonomy, "w", encoding="utf-8") as stream:
+                stream.write("Ontology(\nSubClassOf(<https://example.org/e#A> "
+                             "<https://example.org/e#B>)\n)\n")
+            return FakeCompleted(0, "")
+
+        calls = []
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return run(command, **kwargs)
+
+        got = elk.classify("/tmp/onto.ofn", exe=["elk"], runner=runner)
         self.assertEqual(got["status"], "pass")
-        self.assertEqual(got["subsumptions"], {("ex:A", "ex:B")})
-        self.assertEqual(runner.calls[0][:2], ["elk", "classify"])
+        self.assertEqual(got["subsumptions"],
+                         {("https://example.org/e#A", "https://example.org/e#B")})
+        self.assertEqual(calls[0][:4], ["elk", "-i", "/tmp/onto.ofn", "-c"])
+
+    def test_classify_without_taxonomy_file_is_error(self):
+        got = elk.classify("/tmp/onto.ofn", exe=["elk"], runner=stub_runner())
+        self.assertEqual(got["status"], "error")
 
     def test_classify_without_executable_is_not_run(self):
-        got = elk.classify("/tmp/onto.owl", exe=None, runner=stub_runner())
+        with mock.patch.dict("os.environ", {}, clear=True):
+            got = elk.classify("/tmp/onto.ofn", exe=None, runner=stub_runner())
         self.assertEqual(got["status"], "not_run")
 
     def test_classify_nonzero_exit_is_error(self):
-        got = elk.classify("/tmp/onto.owl", exe=["elk"], runner=stub_runner(returncode=2))
+        got = elk.classify("/tmp/onto.ofn", exe=["elk"], runner=stub_runner(returncode=2))
         self.assertEqual(got["status"], "error")
 
     def test_classify_timeout_is_not_run(self):
         def run(_command, **_kwargs):
             raise subprocess.TimeoutExpired("elk", 120)
 
-        got = elk.classify("/tmp/onto.owl", exe=["elk"], runner=run)
+        got = elk.classify("/tmp/onto.ofn", exe=["elk"], runner=run)
         self.assertEqual(got["status"], "not_run")
 
     def test_crosscheck_names_both_directions(self):
@@ -108,12 +170,16 @@ class OntopTest(unittest.TestCase):
     def test_mapping_covers_entities_and_edges(self):
         text = ontop.build_obda_mapping(demo_cfg())
         self.assertIn("[MappingDeclaration]", text)
+        # The real 5.5.0 parser: prefix without angle brackets, no comment lines.
+        self.assertIn("ex:\thttps://example.org/sxc-demo#", text)
+        self.assertNotIn("#", "\n".join(line for line in text.splitlines()
+                                         if not line.startswith("ex:")))
         for entity in ("part", "sales_order"):
             self.assertIn(f"mappingId\tentity-{entity}", text)
-        # bom_line and stock have multi-column keys: skipped, with a comment.
+        # bom_line and stock have multi-column keys: not mapped, reported apart.
         for entity in ("bom_line", "stock"):
-            self.assertIn(f"# entity {entity}: skipped, multi-column key", text)
             self.assertNotIn(f"mappingId\tentity-{entity}", text)
+        self.assertEqual(ontop.skipped_entities(demo_cfg()), ["bom_line", "stock"])
         self.assertIn("mappingId\tedge-has_component", text)
         self.assertIn("ex:part/{part_id} a ex:part .", text)
 
@@ -121,8 +187,15 @@ class OntopTest(unittest.TestCase):
         cfg = demo_cfg()
         cfg.entities["wide"] = config.Entity(name="wide", table="sxc_demo.wide", key=["a", "b"])
         text = ontop.build_obda_mapping(cfg)
-        self.assertIn("multi-column key", text)
         self.assertNotIn("mappingId\tentity-wide", text)
+        self.assertIn("wide", ontop.skipped_entities(cfg))
+
+    def test_answer_keys_decode_the_iri_template_suffix(self):
+        cfg = demo_cfg()
+        rows = ["https://example.org/sxc-demo#part/p1",
+                "https://example.org/sxc-demo#part/a%20b",
+                "urn:unrelated"]
+        self.assertEqual(ontop.answer_keys(cfg, "part", rows), {"p1", "a b", "urn:unrelated"})
 
     def test_sparql_membership_asks_for_the_class(self):
         sparql = ontop.sparql_membership(demo_cfg(), "part")
@@ -134,12 +207,30 @@ class OntopTest(unittest.TestCase):
         self.assertTrue(got["equal"])
 
     def test_run_query_with_stub_returns_rows(self):
-        runner = stub_runner("x\nhttps://example.org/sxc-demo#part/%5B%22p1%22%5D\n")
+        calls = []
+
+        def runner(command, **_kwargs):
+            calls.append(command)
+            output = command[command.index("-o") + 1]
+            with open(output, "w", encoding="utf-8") as stream:
+                stream.write("x\nhttps://example.org/sxc-demo#part/p1\n")
+            return FakeCompleted(0, "")
+
         got = ontop.run_query("SELECT ?x WHERE { ?x a <c> . }", "mapping", "ontology",
                               exe="ontop", runner=runner)
         self.assertEqual(got["status"], "pass")
-        self.assertEqual(len(got["rows"]), 1)
-        self.assertEqual(runner.calls[0][:2], ["ontop", "query"])
+        self.assertEqual(got["rows"], ["https://example.org/sxc-demo#part/p1"])
+        self.assertEqual(calls[0][:2], ["ontop", "query"])
+
+    def test_run_query_fails_closed_on_exit_zero_with_exception(self):
+        # The real CLI exits 0 even when it fails with a stack trace.
+        runner = stub_runner("", returncode=0)
+        runner_result = FakeCompleted(0, "", "java.lang.Exception: boom\n")
+        got = ontop.run_query("SELECT ?x WHERE {}", "m", "o", exe="ontop",
+                              runner=lambda *a, **k: runner_result)
+        self.assertEqual(got["status"], "error")
+        got = ontop.run_query("SELECT ?x WHERE {}", "m", "o", exe="ontop", runner=runner)
+        self.assertEqual(got["status"], "error")  # no output file written
 
     def test_run_query_without_executable_is_not_run(self):
         with mock.patch.dict("os.environ", {}, clear=True):
@@ -337,16 +428,14 @@ class StageOntopTest(unittest.TestCase):
 
     def test_agreement_passes(self):
         keys = {"sxc_demo.part": ["p1", "p2"]}
-        from semantic_crosscheck import naming
-        iris = [naming.rdf_node(self.cfg, "part", [k]) for k in ("p1", "p2")]
+        iris = [self.cfg.ontology.iri + "part/" + k for k in ("p1", "p2")]
         res = self.run_stage(keys, iris)
         check = next(c for c in res.checks if c.id == "ontop:part")
         self.assertEqual(check.status, "pass")
 
     def test_disagreement_fails_and_counts(self):
         keys = {"sxc_demo.part": ["p1", "p2"]}
-        from semantic_crosscheck import naming
-        iris = [naming.rdf_node(self.cfg, "part", [k]) for k in ("p1",)]
+        iris = [self.cfg.ontology.iri + "part/" + k for k in ("p1",)]
         res = self.run_stage(keys, iris)
         check = next(c for c in res.checks if c.id == "ontop:part")
         self.assertEqual(check.status, "fail")

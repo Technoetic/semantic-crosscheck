@@ -29,7 +29,8 @@
 | robot | `robot:profile` | 0.50.0부터: 만든 온톨로지가 판정된 OWL 2 프로파일(기본값 `auto`, `--profile`으로 변경)에 맞으면 pass, 아니면 fail. ROBOT이 없으면 not_run |
 | robot | `robot:verify` | 0.50.0부터, `--verify-queries`를 줄 때만: SPARQL 규칙이 모두 통과하면 pass, 하나라도 실패하면 fail. ROBOT이 없으면 not_run |
 | rdfunit | `rdfunit:<entity>` | 0.50.0부터: 엔터티 테이블 행 수가 최소 개수(`--minimum`, 기본 1)에 닿으면 pass, 못 미치면 fail. 빈 레이어는 fail이며 not_proven에 공허 통과 경고를 남김 |
-| contracts | `contracts:snapshot`, `contracts:integrity`, `contracts:drift`, `contracts:move` | 0.52.0부터: `crosscheck.toml`과 gold SQL 선언의 SHA-256 명세 잠금 생성·무결성·드리프트 0건·동일 다이제스트 경로 이동 |
+| contracts | `contracts:snapshot`, `contracts:integrity`, `contracts:drift`, `contracts:move`, `contracts:graph_digest` | 0.52.0부터: `crosscheck.toml`과 gold SQL 선언의 SHA-256 명세 잠금 생성·무결성·드리프트 0건·동일 다이제스트 경로 이동 |
+| shacl_corpus | `shacl12:<engine>:<case>` | 0.53.0부터: SHACL 1.2 Working Draft 기능(targetWhere, derived values, 추론 규칙, 명시적 shape 타깃)에 대한 엔진별(pySHACL/Jena/shacl-engine) 지원 현황 기록. unsupported는 적합성 실패가 아님 |
 | self-audit | `self_audit:falsify`, `self_audit:ast_no_assert`, `self_audit:optimize_guard`, `self_audit:sql_anti_cheat`, `self_audit:seam_assembly` | 0.52.0부터: 오프라인 음의 대조군 변조 거부, 런타임 패키지 bare `assert` 0건, 선택적 `python -O` 거부, 어휘 SQL 금지·제한 토큰 검사, 단계 간 심볼 경계 연속성 |
 | tlp | `eet:consistency`, `eet:engine`, `eet:execution` | 0.52.0부터, `--oracle eet`: 3값 논리(TRUE/FALSE/UNKNOWN) 보존 식 등가 변환의 행 다중집합·정확 집계 일치 |
 | reason | `owl:consistency`, `v5:closure:<h>`, `v5:defined:<name>` | OWL 일관성, OWL의 폐포·정의 클래스가 SQL과 일치 |

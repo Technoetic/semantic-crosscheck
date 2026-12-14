@@ -6,7 +6,7 @@ and how to report a vulnerability.
 
 ## Supported versions
 
-Security fixes are made for the latest release (currently 0.52.x). Older releases are not patched. Pre-release security audits follow the [structured adversarial security audit protocol](docs/security-audit-protocol.md) (`docs/security-audit-protocol.md`, validated by `tools/check_doc_parity.py`).
+Security fixes are made for the latest release (currently 0.53.x). Older releases are not patched. Pre-release security audits follow the [structured adversarial security audit protocol](docs/security-audit-protocol.md) (`docs/security-audit-protocol.md`, validated by `tools/check_doc_parity.py`).
 
 ## Reporting a vulnerability
 

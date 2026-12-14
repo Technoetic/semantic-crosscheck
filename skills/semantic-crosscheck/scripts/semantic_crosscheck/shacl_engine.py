@@ -1,25 +1,34 @@
-"""shacl-engine (rdf-ext) as a second SHACL engine (v0.48.0).
+"""shacl-engine (rdf-ext) as a third SHACL engine (v0.48.0, real runner since v0.53.0).
 
-Why: pySHACL is the SHACL oracle SXC already uses, but a single engine can
-share a mistake with the code under test. shacl-engine
-(https://github.com/rdf-ext/shacl-engine, MIT) is an independent JavaScript
-implementation whose authors benchmark it 15-26x faster than pySHACL, so it
-serves two purposes at once: a second opinion on the same shapes and data,
-and a speed comparison for the SHACL part of the reason stage.
+Why: pySHACL is the SHACL oracle SXC already uses and Apache Jena is the
+second engine, but two engines can still share a mistake with the code under
+test. shacl-engine (https://github.com/rdf-ext/shacl-engine, MIT) is an
+independent JavaScript implementation whose authors benchmark it 15-26x
+faster than pySHACL, so it serves two purposes at once: another opinion on
+the same shapes and data, and a speed comparison for the SHACL part of the
+reason stage.
 
-shacl-engine is Node.js and is NOT bundled. The adapter speaks to it through
-a documented contract, because the package's CLI surface has changed between
-releases:
+The real package is a library without a CLI, so SXC ships a thin Node runner
+(``adapters/shacl-engine/runner.mjs``, dependencies pinned in its
+package.json/package-lock.json, installed with ``npm ci --ignore-scripts``)
+and the adapter speaks to it:
 
-  - the executable is ``SXC_SHACL_ENGINE`` (a path to the engine's CLI
-    entrypoint, e.g. a local ``shacl-engine`` install) or ``shacl-engine``
-    on PATH; Node.js itself is found on PATH;
-  - it is invoked as ``<exe> validate --shapes <shapes.ttl> --data
-    <data.ttl>`` and must print a JSON validation report to stdout with
+  - the runner is ``SXC_SHACL_ENGINE`` (an absolute path to a runner script
+    or a command name), else ``$SXC_SHACL_ENGINE_HOME/runner.mjs``, else the
+    shipped adapter's runner when its ``node_modules`` are installed;
+  - it is invoked as ``node runner.mjs validate --shapes <shapes.ttl>
+    --data <data.ttl>`` and prints one JSON report:
     ``{"conforms": bool, "results": [{"focusNode": iri, "sourceShape": iri,
-    ...}]}`` and exit 0;
-  - anything else (missing executable, nonzero exit, timeout, unparsable
-    output) is ``not_run``/``error``: it never changes a verdict.
+    "severity": iri, "component": iri, "path": iri|null,
+    "value": lexical|null, "valueDatatype": iri|null}]}``;
+  - anything else (missing runner or Node, nonzero exit, timeout,
+    unparsable output) is ``not_run``/``error``: it never changes a verdict.
+
+One engine quirk is recorded, not papered over: shacl-engine 1.1.6 computes
+``conforms`` as "no results at all", so a Warning-only report is
+non-conforming there while SHACL (and pySHACL/Jena) keep ``conforms`` true.
+Callers comparing engines should compare result tuples and severities, not
+the conforms flag alone.
 
 ``compare_with_pyshacl`` turns both engines' focus keys into the same
 per-shape agreement a reader can act on (the same shape as
@@ -37,25 +46,52 @@ from pathlib import Path
 from . import procutil
 
 ENGINE_ENV = "SXC_SHACL_ENGINE"
+ENGINE_HOME_ENV = "SXC_SHACL_ENGINE_HOME"
+NODE_ENV = "SXC_NODE"
 TIMEOUT_S = 120
+
+_ADAPTER_RUNNER = Path(__file__).resolve().parents[2] / "adapters" / "shacl-engine" / "runner.mjs"
+_RESULT_FIELDS = ("focusNode", "sourceShape", "severity", "component", "path", "value", "valueDatatype")
 
 
 def executable(env=None) -> str | None:
-    """The shacl-engine CLI: ``SXC_SHACL_ENGINE`` when set (an absolute
-    file, or a command name looked up on PATH), else ``shacl-engine`` on
-    PATH. Lookups never search the current directory."""
+    """The shacl-engine runner: ``SXC_SHACL_ENGINE`` when set (an absolute
+    file, or a command name looked up on PATH), else
+    ``$SXC_SHACL_ENGINE_HOME/runner.mjs``, else the shipped adapter runner
+    when its dependencies are installed next to it. Lookups never search
+    the current directory."""
     env = os.environ if env is None else env
     configured = env.get(ENGINE_ENV)
     if configured:
         return configured if os.path.isabs(configured) and os.path.isfile(configured) else procutil.which(configured)
-    return procutil.which("shacl-engine")
+    home = env.get(ENGINE_HOME_ENV)
+    if home:
+        runner = Path(home) / "runner.mjs"
+        return str(runner) if runner.is_file() else None
+    if _ADAPTER_RUNNER.is_file() and (_ADAPTER_RUNNER.parent / "node_modules").is_dir():
+        return str(_ADAPTER_RUNNER)
+    return None
+
+
+def _command(exe: str, shapes: Path, data: Path, env=None) -> list[str] | None:
+    """The argv for one validation, or None when the runner is a script but
+    no Node.js can be found to run it."""
+    args = ["validate", "--shapes", str(shapes), "--data", str(data)]
+    if exe.endswith((".mjs", ".js")):
+        env = os.environ if env is None else env
+        node = env.get(NODE_ENV)
+        if not (node and os.path.isfile(node)):
+            node = procutil.which("node")
+        return [node, exe, *args] if node else None
+    return [exe, *args]
 
 
 def parse_report(text: str) -> dict:
-    """The JSON validation report of shacl-engine: {"conforms": bool,
-    "results": [{"focusNode": str, "sourceShape": str}]}. A report that is
-    not a JSON object, or whose ``results`` is not a list of objects with
-    string focus nodes and source shapes, raises ValueError."""
+    """The JSON validation report of the runner: {"conforms": bool,
+    "results": [{"focusNode": str, "sourceShape": str, ...}]}. A report
+    that is not a JSON object, or whose ``results`` is not a list of
+    objects with string focus nodes and source shapes (and string-or-null
+    severity/component/path/value fields when present), raises ValueError."""
     try:
         report = json.loads(text)
     except json.JSONDecodeError as e:
@@ -66,9 +102,15 @@ def parse_report(text: str) -> dict:
     if not isinstance(results, list):
         raise ValueError("missing results")
     for item in results:
-        if (not isinstance(item, dict) or not isinstance(item.get("focusNode"), str)
-                or not isinstance(item.get("sourceShape"), str)):
+        if not isinstance(item, dict):
             raise ValueError("malformed result")
+        for field in _RESULT_FIELDS:
+            value = item.get(field)
+            if field in ("focusNode", "sourceShape"):
+                if not isinstance(value, str):
+                    raise ValueError("malformed result")
+            elif value is not None and not isinstance(value, str):
+                raise ValueError("malformed result")
     return report
 
 
@@ -99,13 +141,18 @@ def validate(data_ttl: str, shapes_ttl: str, exe=None, *, timeout: int = TIMEOUT
     exe = executable() if exe is None else exe
     if not exe:
         return {"status": "not_run", "report": None,
-                "reason": "no shacl-engine executable: set SXC_SHACL_ENGINE or put shacl-engine on PATH",
+                "reason": "no shacl-engine runner: install adapters/shacl-engine (npm ci) "
+                          "or set SXC_SHACL_ENGINE / SXC_SHACL_ENGINE_HOME",
                 "command": None}
     with tempfile.TemporaryDirectory(prefix="sxc_shacl_engine_") as tmp:
         data, shapes = Path(tmp) / "data.ttl", Path(tmp) / "shapes.ttl"
         data.write_text(data_ttl, encoding="utf-8")
         shapes.write_text(shapes_ttl, encoding="utf-8")
-        command = [exe, "validate", "--shapes", str(shapes), "--data", str(data)]
+        command = _command(exe, shapes, data)
+        if command is None:
+            return {"status": "not_run", "report": None,
+                    "reason": "no Node.js executable: set SXC_NODE or put node on PATH",
+                    "command": None}
         try:
             completed = runner(command, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -114,8 +161,9 @@ def validate(data_ttl: str, shapes_ttl: str, exe=None, *, timeout: int = TIMEOUT
         except OSError as e:
             return {"status": "error", "report": None, "reason": type(e).__name__, "command": command}
     if completed.returncode != 0:
-        return {"status": "error", "report": None,
-                "reason": f"shacl-engine exited with status {completed.returncode}", "command": command}
+        stderr = (completed.stderr or "").strip().splitlines()
+        detail = stderr[0][:200] if stderr else f"exit status {completed.returncode}"
+        return {"status": "error", "report": None, "reason": detail, "command": command}
     try:
         report = parse_report(completed.stdout or "")
     except ValueError as e:
@@ -126,7 +174,7 @@ def validate(data_ttl: str, shapes_ttl: str, exe=None, *, timeout: int = TIMEOUT
 def compare_with_pyshacl(engine_keys: dict, pyshacl_keys: dict) -> dict[str, dict]:
     """Per shape, the agreement between shacl-engine's focus keys and
     pySHACL's: {"agree": bool, "engine_keys": set, "pyshacl_keys": set,
-    "engine_only": [...], "pyshacl_only": [...]}. Shapes present on only
+    "engine_only": [...], "pyshacl_only": [...] }. Shapes present on only
     one side are reported with the missing side as None and ``agree`` False,
     so a missing answer is never read as agreement."""
     out = {}

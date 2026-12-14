@@ -10,6 +10,10 @@ semantic-crosscheck vendors no third-party code. Its dependencies are installed 
 - the Cube native module, downloaded by `cube-install` from the Cube GitHub release and accepted only
   when its size and SHA-256 match `native-sha256.json`;
 - optional Apache Jena SHACL, supplied as a separately installed distribution for `shacl-corpus`;
+- the shacl-engine adapter's npm packages, installed with `npm ci --ignore-scripts` from the committed
+  `package-lock.json` in `skills/semantic-crosscheck/adapters/shacl-engine/`;
+- optional ELK and Ontop distributions (with the PostgreSQL JDBC driver for Ontop), supplied separately
+  and never bundled; CI downloads the pinned archives and verifies their SHA-256 before use;
 - the optional W3C SHACL test suite for `shacl-corpus --w3c-suite` (since 0.9.0), read at test time
   from a separately downloaded w3c/data-shapes checkout (below) and never copied into this repository;
 - the runtimes (Java for HermiT, Node.js for Cube, the PostgreSQL server).
@@ -96,6 +100,7 @@ background. See [fixture scope](docs/provenance-fixtures.md).
 | owlready2 | 0.51 | LGPL-3.0-or-later | OWL ontology and the HermiT reasoner (`reason`) |
 | pySHACL | 0.40.1 | Apache-2.0 | SHACL validation (`reason`) |
 | rdflib | 7.6.0 | BSD-3-Clause | RDF graphs for SHACL (`reason`) |
+| pyoxigraph | 0.5.14 | MIT OR Apache-2.0 | Embedded Oxigraph SPARQL oracle and RDFC-1.0 canonicalization (`contracts` graph digest) |
 | z3-solver | 4.15.3.0 | MIT | Optional finite-domain integrity-valid synthetic inputs (`--witness-schema`) |
 | pglast | 7.22 | GPL-3.0-or-later | Optional offline PostgreSQL 17 SQL AST check (`sql-structure`, imported only by that stage) |
 
@@ -179,6 +184,21 @@ added, is-in-ssh and powershell-utils, are MIT; the Cube packages stay at 1.8.3.
 On Linux the pinned modules need glibc 2.34 or later (x64) and 2.30 or later (arm64), the highest
 `GLIBC_` symbol versions they reference.
 
+## shacl-engine adapter (npm)
+
+Direct dependencies pinned in `skills/semantic-crosscheck/adapters/shacl-engine/package.json`:
+
+| Package | Version | Licence |
+|---|---|---|
+| shacl-engine | 1.1.6 | MIT |
+| @rdfjs/parser-n3 | 2.1.0 | MIT |
+| @rdfjs/data-model | 2.1.1 | MIT |
+| @rdfjs/dataset | 2.0.2 | MIT |
+
+The lockfile pins the complete transitive tree (the Comunica SPARQL stack shacl-engine builds on) with
+each package's licence field; `npm ci --ignore-scripts` skips every install script. The adapter is a
+library, not a CLI: SXC ships its own `runner.mjs` and runs it with Node.js 22 or later.
+
 ## Runtimes
 
 | Runtime | Needed for | Licence |
@@ -187,6 +207,9 @@ On Linux the pinned modules need glibc 2.34 or later (x64) and 2.30 or later (ar
 | A Java runtime, 11 or later (CI uses Eclipse Temurin 21) | HermiT in `reason` | GPL-2.0 with the Classpath Exception (OpenJDK builds) |
 | Node.js 22 or later | `cube-install`, `cube`, `verify` | MIT, with bundled third-party components |
 | Apache Jena SHACL 6.2.0 (optional external distribution) | `shacl-corpus`; selected distribution uses a Java 21-compatible runtime | Apache-2.0; the binary distribution also carries its own dependency notices |
+| ELK 0.6.0 (optional external distribution) | EL profile classification cross-check in `reason` (`SXC_ELK_JAR`) | Apache-2.0 |
+| Ontop 5.5.0 (optional external distribution) | OBDA/SPARQL membership cross-check (`ontop`, `SXC_ONTOP`) | Apache-2.0; the CLI distribution also carries its own dependency notices |
+| PostgreSQL JDBC driver 42.7.15 (optional, supplied by the user) | Ontop's database connection; placed in Ontop's `jdbc/` directory | BSD-2-Clause |
 
 These licence names for the runtimes come from their publishers, not from local metadata.
 Apache Jena's licence was also checked in the verified distribution's `LICENSE`; Jena and its Java

@@ -21,27 +21,37 @@ HermiT의 답과 대조하는 용도다.
 `owl_profile.route`는 EL이면 주 추론기를 ELK, 대조를 HermiT로 정하고,
 DL이면 HermiT만 쓴다.
 
-## ELK 어댑터
+## ELK 어댑터 (실도구, v0.53.0)
 
-ELK 프로젝트는 안정된 분류 CLI를 제공하지 않으므로, 어댑터(`elk.py`)는
-얇은 래퍼와 주고받는 계약을 정한다.
+v0.48.0의 어댑터는 존재하지 않는 래퍼 계약(`classify <file>` +
+`subclass` 줄)을 가정했고 스텁으로만 검증됐다. v0.53.0부터는 실제
+ELK 0.6.0 CLI를 쓴다. CI integration 잡이 공식 릴리스 zip을 받아
+SHA-256을 검증한 뒤 `SXC_ELK_JAR`로 가리키고, 실제 분류 테스트가
+skip 없이 돈다.
 
-- 실행 파일: `SXC_ELK_JAR`(절대 경로의 jar, `java -jar <jar>`) 또는 PATH의
-  `elk` 명령.
-- 호출: `<exe> classify <ontology.owl>`. 래퍼는 추론한 subsumption마다
-  `subclass <sub> <super>` 한 줄을 stdout에 찍고 종료 코드 0으로
-  끝나야 한다. 다른 출력(진행 로그 등)은 무시한다.
-- 없거나, 0이 아닌 종료 코드, 타임아웃, 파싱 실패는 `not_run`/`error`다.
-  판정을 바꾸지 않는다.
-
-래퍼를 직접 만들 때는 ELK의 OWL API를 써서 온톨로지를 읽고 분류한 뒤
-위 형식으로 찍으면 된다. ELK jar 자체는 사용자가 공식 릴리스에서 받아
-체크섬을 확인한 뒤 둔다.
+- 실행 파일: `SXC_ELK_JAR`(절대 경로의 `elk.jar`, `java -jar <jar>`,
+  Java는 `SXC_JAVA`나 PATH) 또는 ELK CLI 인자를 받는 PATH의 `elk`.
+  상대 경로 jar는 거부한다.
+- 입력: ELK CLI는 OWL functional syntax만 읽는다(RDF/XML 불가).
+  `elk.functional_text`가 HermiT용으로 만드는 것과 같은 공리(subclass,
+  서로소, 추이적 폐포 프로퍼티와 edge 하위 프로퍼티, domain/range,
+  EL 정의 클래스, 전체 ABox)를 전체 IRI functional syntax로 내보낸다.
+  접두사 이름은 `node/` 네임스페이스를 담을 수 없어 쓰지 않는다.
+- 호출: `java -jar elk.jar -i ontology.ofn -c -q -o taxonomy.ofn`.
+  분류 결과 파일은 직접 부모만 나열하므로, 어댑터가 `SubClassOf`와
+  `EquivalentClasses` 그룹의 도달 가능성 폐포를 계산한다.
+  `owl:Nothing`과 동등한 클래스는 unsatisfiable로, `owl:Thing`과
+  `owl:Nothing`이 동등하면 온톨로지 자체가 inconsistent로 보고한다.
+  파싱할 수 없는 줄은 fail-closed로 error다.
+- 없거나, 0이 아닌 종료 코드, 타임아웃, 결과 파일 없음은
+  `not_run`/`error`다.
 
 ## reason 단계 배선
 
 `sxc.py reason --elk`로 켠다. EL 온톨로지일 때만 `owl:elk` 검사가
-생긴다. 검사는 ELK가 돌았을 때 pass이며, 주장한 subclass 공리 밖에
-ELK가 추론한 subsumption을 detail에 적는다. DL 온톨로지에서는 검사
-없이 not_proven 한 줄만 남는다. ELK가 없어도 `owl:elk`는 `not_run`이다.
+생긴다. 검사는 ELK가 돌고 온톨로지가 consistent하다고 판정하면
+pass이며, 주장한 subclass 공리 밖에 ELK가 추론한 subsumption과
+unsatisfiable 클래스 수를 detail에 적는다. ELK가 inconsistent라고
+판정하면 검사는 fail이다. DL 온톨로지에서는 검사 없이 not_proven
+한 줄만 남는다. ELK가 없어도 `owl:elk`는 `not_run`이다.
 HermiT 판정은 ELK 때문에 바뀌지 않는다.

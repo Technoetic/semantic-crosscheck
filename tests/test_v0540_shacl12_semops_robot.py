@@ -105,6 +105,17 @@ class SemopsOracleTest(unittest.TestCase):
 
 
 class Shacl12SuiteLoaderTest(unittest.TestCase):
+    def setUp(self):
+        # Manifest parsing is pyoxigraph's (RDF 1.2 reifier syntax); the unit
+        # job installs no reason requirements, so these skip there and fail
+        # under FULLSTACK, where pyoxigraph is provisioned.
+        try:
+            import pyoxigraph  # noqa: F401
+        except ImportError:
+            if FULLSTACK:
+                self.fail("pyoxigraph must be installed in the integration job")
+            self.skipTest("pyoxigraph not installed")
+
     def test_mini_suite_classification_and_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_mini_suite(tmp)

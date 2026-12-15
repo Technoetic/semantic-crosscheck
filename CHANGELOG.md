@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.54.0] - 2026-12-15
+
+- Add the SemOps Rust SHACL engine as a third SHACL oracle (`semops_shacl.py`, optional `shacl==0.34.2` in `requirements/reason.txt`, MIT OR Apache-2.0), lazily imported with `not_run` when absent. It is the SHACL 1.2 positive control: measured 2026-12-15, `supported` on the draft corpus's `target_where`, `derived_values` and `explicit_shape_target` cases and `unsupported` on `sparql_rule`, where pySHACL, Jena and shacl-engine are unsupported on all four. Documented divergences: Warning-only reports are non-conforming, `sh:resultPath` is filled on node-level constraints, and both decimal bounds are reported on the fixed corpus.
+- Add the official SHACL 1.2 test suite lane (`shacl-corpus --shacl12-suite`, `shacl12_corpus.load_shacl12_suite`/`run_suite`): approved Core cases of `shacl12-test-suite/tests/core` in the same digest-pinned w3c/data-shapes checkout as `--w3c-suite` (pin moved to `6c5ff04`; SHACL 1.0 core content unchanged), read in place under the W3C Software and Document License, manifests parsed with pyoxigraph (RDF 1.2 reifier syntax), SemOps recorded per case as `shacl12_suite:semops:<case>`. Measured on the pinned suite: 137 supported, 24 unsupported, 1 engine error of 162 approved cases; 11 proposed entries are `not_run`.
+- Extend ROBOT with `robot extract` and `robot report` (`robot:extract` with `--extract-method BOT|TOP|STAR`, `robot:report` with `--report-fail-on ERROR|WARN|INFO|none`); `validate-profile` was already wired as `robot:profile`. Extract evidence is module existence and size; report records OBO QC level and rule counts.
+- Move Apache Jena to 6.3.0 in CI (SHA-512 verified) and refuse shapes graphs mentioning SPARQL `SERVICE` before Jena validation (`sparql_service_blocked`): Jena executes SPARQL targets/constraints and the 6.3.0 CLI still performs the SERVICE HTTP call behind CVE-2026-86155 (measured 2026-12-15; no CLI switch disables it).
+- Rebuild the deterministic Antigravity package. Default `build` and `report` outputs remain byte-identical to `compat_v0_21_1`.
+- [Release notes and verification](docs/releases/v0.54.0.md)
+
 ## [0.53.0] - 2026-12-14
 
 - Complete real-tool CI for the three v0.48.0 external oracles that were previously stub-validated only. The integration job now provisions ELK 0.6.0, Ontop 5.5.0 with the PostgreSQL JDBC driver 42.7.15, and the shacl-engine adapter, each pinned and SHA-256-verified like ROBOT and Jena, and the real-tool tests fail instead of skipping there.
@@ -1423,6 +1432,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.54.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.54.0
 [0.53.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.53.0
 [0.52.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.52.0
 [0.50.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.50.0

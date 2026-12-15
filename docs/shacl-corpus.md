@@ -11,7 +11,7 @@ python skills/semantic-crosscheck/scripts/sxc.py shacl-corpus --jena-home /opt/a
 Install the Python packages in `requirements/reason.txt`. Set `SXC_JENA_HOME` or
 pass `--jena-home` for an extracted Apache Jena distribution. Java is selected
 with `SXC_JAVA` or an absolute PATH entry. Choose a Java version supported by the
-selected Jena release; Apache Jena 6.2.0 requires Java 21 or later. This optional
+selected Jena release; Apache Jena 6.3.0 requires Java 21 or later. This optional
 command needs no operational config, database, Cube or HermiT.
 
 The stage returns `Result('shacl_corpus')`, with one `pyshacl:<case>` and one
@@ -286,13 +286,14 @@ SHACL 1.2 is a Working Draft family (Core WD 2026-10-14, Node
 Expressions, Inference Rules), not a Recommendation. This mode is
 preparation, not implementation: a small fixed corpus of draft-feature
 cases with hand-written expected reports under the draft semantics, run
-through pySHACL, Apache Jena and shacl-engine, recording per engine
+through pySHACL, Apache Jena, shacl-engine and (since 0.54.0) the
+SemOps Rust engine, recording per engine
 whether it already matches the draft expectation (`supported`), runs but
 answers differently (`unsupported`), errors, or is unavailable
 (`not_run`). An unsupported draft feature is a recorded fact, never a
 conformance failure. Each engine is independently optional in this mode;
 a missing engine is `not_run`, not a stage error. `--shacl12` cannot
-combine with `--w3c-suite`.
+combine with `--w3c-suite` or `--shacl12-suite`.
 
 ```console
 python skills/semantic-crosscheck/scripts/sxc.py shacl-corpus --shacl12
@@ -313,9 +314,49 @@ reports).
 
 As measured in v0.53.0, pySHACL 0.40.1, Apache Jena 6.2.0 and
 shacl-engine 1.1.6 are all `unsupported` on all four cases: none of the
-three engines implements these draft features yet. Re-check the matrix
-when the drafts or an engine release moves; do not build on draft
-semantics until they stabilize.
+three engines implements these draft features yet. Since v0.54.0 the
+SemOps engine (`shacl` 0.34.2, `semops_shacl.py`) is the positive
+control: measured 2026-12-15 it is `supported` on `target_where`,
+`derived_values` and `explicit_shape_target`, which proves the
+hand-written expectations are attainable, and `unsupported` on
+`sparql_rule` (rules do not run under its default inference, and its
+rule runner rejects the draft rule's prefix declaration). Re-check the
+matrix when the drafts or an engine release moves; do not build on
+draft semantics until they stabilize.
+
+## SHACL 1.2 official suite, approved Core lane (`--shacl12-suite`, since 0.54.0)
+
+`--shacl12-suite [DIR]` runs the SemOps engine over the approved Core
+lane of the official SHACL 1.2 test suite (`shacl12-test-suite/tests/core`
+in the same pinned w3c/data-shapes checkout as `--w3c-suite`; without
+`DIR`, `SXC_W3C_SHACL_SUITE` supplies it). The suite is read in place
+under the W3C Software and Document License and never copied into this
+repository; a digest over every Turtle file in the lane decides
+"pinned", exactly like the SHACL 1.0 suite, and an unpinned suite runs
+nothing unless `--allow-unpinned-suite` is given, in which case
+`shacl12_suite:suite` is `not_run` and the stage cannot pass. Manifests
+are parsed with pyoxigraph, because suite files use RDF 1.2 reifier
+syntax rdflib rejects.
+
+Checks are `shacl12_suite:semops:<case>` with `support`
+(`supported`/`unsupported`/`error`) in the detail; a case passes when
+its outcome was classified. Only the SemOps engine runs this lane: it
+is in-process, while the subprocess engines would make 162 cases a
+process-per-case matrix; they keep the four-case draft matrix above.
+A result whose expected path is a blank node (complex paths) is
+compared on (focus, component, severity) only, and the conforms flag
+is recorded but does not decide support (SemOps reports conforms=false
+for Warning-only reports).
+
+```console
+python skills/semantic-crosscheck/scripts/sxc.py shacl-corpus --shacl12-suite
+```
+
+Measured 2026-12-15 on the pinned suite with `shacl` 0.34.2: of 162
+approved Core cases, 137 `supported`, 24 `unsupported` and 1 engine
+error (`property/nodeKind-002`, an unknown node kind the engine
+rejects); 11 proposed entries are `not_run`. This is draft tracking
+against a moving suite, not SHACL 1.2 conformance.
 
 ## Runtime verification
 

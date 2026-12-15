@@ -98,7 +98,8 @@ class Shacl12CorpusTest(unittest.TestCase):
     def test_run_draft_records_every_engine_and_case(self):
         args = types.SimpleNamespace(jena_home=None)
         result = shacl12_corpus.run_draft(args, 30000)
-        self.assertEqual(len(result.checks), 12)
+        # Four engines (SemOps joined in v0.54.0) over the four draft cases.
+        self.assertEqual(len(result.checks), 16)
         for check in result.checks:
             self.assertIn(check.detail["support"], ("supported", "unsupported", "error", "not_run"))
             if FULLSTACK:

@@ -8,9 +8,13 @@ rules in the pipeline are SXC's own. ROBOT (ROBOT is an OBO Tool,
 https://github.com/ontodev/robot, BSD 3-Clause) is the reference CLI for
 OWL ontology development: ``robot diff`` compares two ontologies at the OWL
 level, ``robot validate-profile`` checks OWL 2 EL/QL/RL/DL conformance, and
-``robot verify`` runs SPARQL rules against an ontology. This adapter calls
-ROBOT as an external oracle, exactly like the Ontop adapter (ontop.py):
-ROBOT is Java and is NOT bundled.
+``robot verify`` runs SPARQL rules against an ontology. Since v0.54.0 the
+adapter also wraps ``robot extract`` (SLME module extraction around seed
+terms) and ``robot report`` (the OBO QC query suite), so the generated
+ontology can be checked for module self-containment and for the label,
+definition and metadata violations ROBOT's report names. This adapter
+calls ROBOT as an external oracle, exactly like the Ontop adapter
+(ontop.py): ROBOT is Java and is NOT bundled.
 
 Adapter contract (ROBOT 1.9.x, https://robot.obolibrary.org):
 
@@ -34,7 +38,18 @@ Adapter contract (ROBOT 1.9.x, https://robot.obolibrary.org):
     --output-dir <dir>`` exits 0 when every SPARQL rule passes. The
     per-query result files in the output directory are recorded by name
     only; their contents are not interpreted here, so a failing run names
-    the queries it ran, not the axioms that failed them.
+    the queries it ran, not the axioms that failed them;
+  - ``robot extract --method <BOT|TOP|STAR> --input <ont.owl>
+    --term <iri>... --output <module.owl>`` writes the SLME module around
+    the seed terms and exits 0. The module is evidence by existence and
+    size only here; whether it still entails what the full ontology does
+    is not interpreted. MIREOT is not wrapped: it needs lower/upper term
+    pairs the generated ontology does not declare;
+  - ``robot report --input <ont.owl> --output <report.tsv>
+    --fail-on <ERROR|WARN|INFO|none>`` runs the OBO QC queries, writes a
+    TSV (Level, Rule Name, Subject, Property, Value) and exits 1 when a
+    violation at or above the fail-on level exists. The TSV is parsed for
+    level and rule counts; subjects are ontology IRIs, never row values.
 
 Availability is fail-closed: no ROBOT executable means ``not_run``, a
 nonzero exit where 0 is required (or an unparsable report) means
@@ -53,6 +68,8 @@ from . import procutil
 ROBOT_ENV = "SXC_ROBOT"
 TIMEOUT_S = 300
 PROFILES = ("EL", "QL", "RL", "DL")
+EXTRACT_METHODS = ("BOT", "TOP", "STAR")
+REPORT_LEVELS = ("ERROR", "WARN", "INFO", "none")
 _MAX_AXIOMS = 10
 
 
@@ -223,3 +240,98 @@ def summarize_diff(parsed: dict, limit: int = _MAX_AXIOMS) -> dict:
     text, never row values."""
     return {"left_only": len(parsed["left_only"]), "right_only": len(parsed["right_only"]),
             "left_axioms": parsed["left_only"][:limit], "right_axioms": parsed["right_only"][:limit]}
+
+
+def extract(ontology: str, method: str, terms, exe=None, *, timeout: int = TIMEOUT_S,
+            runner=subprocess.run) -> dict:
+    """Extract an SLME module around seed terms with ``robot extract``.
+
+    {"status": "pass" | "not_run" | "error", "method": str, "terms": int,
+    "module_bytes": int, "reason": str, "command": [...]}. ``pass`` means
+    ROBOT ran and wrote a non-empty module; the module's entailments are
+    not interpreted here. A seed term absent from the ontology is ROBOT's
+    error, recorded as ``error`` with its exit status.
+    """
+    if method not in EXTRACT_METHODS:
+        raise ValueError(f"method must be one of {', '.join(EXTRACT_METHODS)} (got {method!r})")
+    terms = list(terms)
+    if not terms:
+        raise ValueError("extract needs at least one seed term")
+    exe = executable() if exe is None else exe
+    if not exe:
+        return {"status": "not_run", "method": method, "terms": len(terms), "module_bytes": 0,
+                "reason": "no ROBOT executable: set SXC_ROBOT or put robot on PATH", "command": None}
+    with tempfile.TemporaryDirectory(prefix="sxc_robot_extract_") as tmp:
+        module_path = Path(tmp) / "module.owl"
+        command = [exe, "extract", "--method", method, "--input", str(ontology)]
+        for term in terms:
+            command += ["--term", str(term)]
+        command += ["--output", str(module_path)]
+        try:
+            completed = _run(command, timeout, runner)
+        except (TimeoutError, RuntimeError) as e:
+            return {"status": "not_run" if isinstance(e, TimeoutError) else "error",
+                    "method": method, "terms": len(terms), "module_bytes": 0,
+                    "reason": str(e), "command": command}
+        size = module_path.stat().st_size if module_path.is_file() else 0
+        if completed.returncode != 0 or size == 0:
+            return {"status": "error", "method": method, "terms": len(terms), "module_bytes": size,
+                    "reason": f"ROBOT exited with status {completed.returncode}"
+                              + ("" if size else " without writing a module"),
+                    "command": command}
+        return {"status": "pass", "method": method, "terms": len(terms), "module_bytes": size,
+                "reason": "", "command": command}
+
+
+def parse_report(text: str) -> dict:
+    """Level and rule counts of a ROBOT report TSV. The header must be the
+    documented one; a malformed line is insufficient evidence."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines or lines[0].split("\t")[:2] != ["Level", "Rule Name"]:
+        raise ValueError("invalid_report")
+    levels, rules = {}, {}
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if len(fields) < 2 or fields[0] not in ("ERROR", "WARN", "INFO"):
+            raise ValueError("invalid_report")
+        levels[fields[0]] = levels.get(fields[0], 0) + 1
+        rules[fields[1]] = rules.get(fields[1], 0) + 1
+    return {"levels": levels, "rules": rules, "violations": sum(levels.values())}
+
+
+def report(ontology: str, fail_on: str = "ERROR", exe=None, *, timeout: int = TIMEOUT_S,
+           runner=subprocess.run) -> dict:
+    """Run the OBO QC queries with ``robot report``.
+
+    {"status": "pass" | "not_run" | "error", "passed": bool,
+    "levels": {...}, "rules": {...}, "violations": int, "reason": str,
+    "command": [...]}. ``pass`` means ROBOT ran and its TSV parsed;
+    ``passed`` is the answer (exit 0 under the fail-on level). A non-zero
+    exit with a parseable report is still ``pass``: the run answered.
+    """
+    if fail_on not in REPORT_LEVELS:
+        raise ValueError(f"fail_on must be one of {', '.join(REPORT_LEVELS)} (got {fail_on!r})")
+    exe = executable() if exe is None else exe
+    if not exe:
+        return {"status": "not_run", "passed": False, "levels": {}, "rules": {}, "violations": 0,
+                "reason": "no ROBOT executable: set SXC_ROBOT or put robot on PATH", "command": None}
+    with tempfile.TemporaryDirectory(prefix="sxc_robot_report_") as tmp:
+        report_path = Path(tmp) / "report.tsv"
+        command = [exe, "report", "--input", str(ontology), "--output", str(report_path),
+                   "--fail-on", fail_on]
+        try:
+            completed = _run(command, timeout, runner)
+        except (TimeoutError, RuntimeError) as e:
+            return {"status": "not_run" if isinstance(e, TimeoutError) else "error",
+                    "passed": False, "levels": {}, "rules": {}, "violations": 0,
+                    "reason": str(e), "command": command}
+        try:
+            parsed = parse_report(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"status": "error", "passed": False, "levels": {}, "rules": {}, "violations": 0,
+                    "reason": f"ROBOT exited with status {completed.returncode} without a parseable report",
+                    "command": command}
+        return {"status": "pass", "passed": completed.returncode == 0, **parsed,
+                "reason": "" if completed.returncode == 0
+                else f"ROBOT exited with status {completed.returncode}",
+                "command": command}

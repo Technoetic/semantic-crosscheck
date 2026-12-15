@@ -31,6 +31,16 @@ SPARQL 규칙 검사도 수행한다.
   하나라도 실패하면 fail이다. 규칙별 결과 파일은 이름만 기록한다.
   그 파일의 내용은 해석하지 않으므로, 실패한 실행은 어떤 공리가
   규칙을 어겼는지가 아니라 종료 상태만 보고한다.
+- `robot:extract` — `--extract-method BOT|TOP|STAR`를 주면 만든
+  온톨로지의 클래스와 정의 클래스를 seed로 `robot extract` SLME
+  모듈을 추출한다(0.54.0부터). 모듈이 비어 있지 않게 써지면 pass다.
+  모듈의 entailment가 전체 온톨로지와 같은지는 해석하지 않는다.
+  MIREOT는 lower/upper term 쌍이 필요해 감싸지 않는다.
+- `robot:report` — `--report-fail-on ERROR|WARN|INFO|none`을 주면
+  `robot report` OBO QC 쿼리를 실행한다(0.54.0부터). TSV를 파싱해
+  레벨·규칙별 건수를 보고하고, 기준 레벨 이상의 위반이 있으면
+  fail이다. 주어진 온톨로지에는 라벨·제목·라이선스가 없을 수 있어
+  `missing_label` 같은 ERROR가 흔하다. 그 자체가 SXC 판정은 아니다.
 
 ## 필요한 것
 

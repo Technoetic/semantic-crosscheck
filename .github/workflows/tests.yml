@@ -106,10 +106,10 @@ jobs:
           import urllib.request
           import zipfile
 
-          url = "https://archive.apache.org/dist/jena/binaries/apache-jena-6.2.0.zip"
+          url = "https://archive.apache.org/dist/jena/binaries/apache-jena-6.3.0.zip"
           # Published Apache SHA-512, independently verified before pinning.
-          expected = ("fb97634215b4667124bdbe4f42efc25d4dc4e9046b70bfa702d7a71e1a8aed049"
-                      "ec79a38eb469cf0e13b18724cc024adec3cc35113a24e8fa62aa66091d7431e")
+          expected = ("05b2bef8bbb89db277ab3132973314fdfe473e1c454637b6e712f7412f4f1e4a6e2a"
+                      "261769affb030d521326d4e8459b416df680beb229f0358fc1d9b78a2cbc")
           with urllib.request.urlopen(url, timeout=60) as response:
               archive = response.read(64 * 1024 * 1024 + 1)
           # Not assert: python -O would strip the checks and extract an unverified archive.
@@ -121,12 +121,12 @@ jobs:
           destination.mkdir()
           with zipfile.ZipFile(io.BytesIO(archive)) as package:
               package.extractall(destination)
-          home = destination / "apache-jena-6.2.0"
-          if not (home / "lib" / "jena-shacl-6.2.0.jar").is_file():
+          home = destination / "apache-jena-6.3.0"
+          if not (home / "lib" / "jena-shacl-6.3.0.jar").is_file():
               raise SystemExit("Jena SHACL is missing")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as environment:
               environment.write(f"SXC_JENA_HOME={home}\n")
-          print("Apache Jena 6.2.0: archive checksum verified")
+          print("Apache Jena 6.3.0: archive checksum verified")
           EOF
       # Test-time only: the W3C Software and Document License suite is read in place, never committed.
       - name: Fetch the pinned W3C SHACL test suite
@@ -139,13 +139,13 @@ jobs:
           import tarfile
           import urllib.request
 
-          commit = "1dfcd9f30cab70ac02b049611eeba451fa1308e7"
+          commit = "6c5ff04017834bc6db71dec88bdbbb02402a4e5c"
           url = f"https://codeload.github.com/w3c/data-shapes/legacy.tar.gz/{commit}"
           # SHA-256 of this commit's GitHub source tarball, verified before pinning. Should GitHub ever
           # regenerate the bytes, this fails closed; shacl-corpus separately checks the extracted content.
           # To re-pin: download the archive, check that load_w3c_suite on its extract still gives
           # shacl_corpus.W3C_SUITE_SHA256, and only then replace this archive checksum.
-          expected = "6213a0a58b9fd812b9659d9c0ceba67448f449fc4ebe22a459f1fe3e778c3646"
+          expected = "dfa8c181d671910d4d069f5839c6947d93ffde962525f970be4efde8d05388cb"
           with urllib.request.urlopen(url, timeout=60) as response:
               archive = response.read(32 * 1024 * 1024 + 1)
           if len(archive) > 32 * 1024 * 1024:
@@ -160,7 +160,8 @@ jobs:
                   parts = member.name.split("/", 1)
                   if len(parts) != 2 or not (member.isfile() or member.isdir()):
                       continue
-                  if parts[1] == "LICENSE.md" or parts[1].startswith("data-shapes-test-suite/"):
+                  if parts[1] == "LICENSE.md" or parts[1].startswith("data-shapes-test-suite/") \
+                            or parts[1].startswith("shacl12-test-suite/"):
                       member.name = parts[1]
                       members.append(member)
               package.extractall(destination, members=members, filter="data")
@@ -238,12 +239,16 @@ jobs:
           version = subprocess.run([os.environ["SXC_JAVA"], "-cp", str(jena / "lib" / "*"),
                                     "shacl.shacl", "version"], check=True, capture_output=True,
                                    text=True, timeout=30)
-          if "Apache Jena SHACL version 6.2.0" not in version.stdout + version.stderr:
+          if "Apache Jena SHACL version 6.3.0" not in version.stdout + version.stderr:
               raise SystemExit("Jena cannot execute")
           suite = shacl_corpus.load_w3c_suite(os.environ["SXC_W3C_SHACL_SUITE"])
           if suite.sha256 != shacl_corpus.W3C_SUITE_SHA256:
               raise SystemExit("the W3C suite is not the pinned content")
-          from semantic_crosscheck import elk, ontop, oxigraph_oracle, shacl_engine
+          from semantic_crosscheck import shacl12_corpus
+          _cases, _files, sha256 = shacl12_corpus.load_shacl12_suite(os.environ["SXC_W3C_SHACL_SUITE"])
+          if sha256 != shacl12_corpus.SHACL12_SUITE_SHA256:
+              raise SystemExit("the SHACL 1.2 suite is not the pinned content")
+          from semantic_crosscheck import elk, ontop, oxigraph_oracle, semops_shacl, shacl_engine
           if elk.executable() is None:
               raise SystemExit("ELK is not provisioned")
           if ontop.executable() is None:
@@ -252,6 +257,8 @@ jobs:
               raise SystemExit("the shacl-engine adapter is not installed")
           if not oxigraph_oracle.available():
               raise SystemExit("pyoxigraph is not installed")
+          if not semops_shacl.available():
+              raise SystemExit("the SemOps shacl engine is not installed")
           print("integration prerequisites: ok")
           EOF
       # The roles template exactly as the README runs it: psql, a superuser, four psql variables. The two roles

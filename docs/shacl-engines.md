@@ -67,8 +67,16 @@ Apache Jena(https://jena.apache.org/, Apache-2.0)는 SHACL 검증을
 - Jena 검증은 두 번째 스냅샷에서 다시 읽으므로, 그 사이 데이터가
   바뀌면 그 차이도 보고된다. Jena 불일치는 `shacl:<id>` 판정을
   바꾸지 않는다.
-- CI integration 잡이 Jena 6.2.0 배포판을 SHA-512 검증 후 설치해
+- CI integration 잡이 Jena 6.3.0 배포판을 SHA-512 검증 후 설치해
   실제 Jena로 검증한다.
+- shapes 그래프가 SPARQL `SERVICE`를 언급하면 Jena에 넘기지 않고
+  거부한다(`sparql_service_blocked`, 0.54.0부터). Jena는 SPARQL
+  타깃·제약을 실행하므로 `SERVICE` 절이 검증기를 외부 엔드포인트
+  호출자로 만든다(Fuseki SHACL SSRF, CVE-2026-86155). 6.3.0에서
+  Fuseki 쪽은 막혔지만 CLI는 여전히 호출함을 실측했고(2026-12-15),
+  `--set`이나 시스템 속성으로도 CLI에서 끌 수 없었다. 검사는
+  문서 전체의 토큰 단위라 주석·메시지 리터럴의 `SERVICE`도 거부하는
+  보수적 선택이다.
 
 ## Trav-SHACL 순서 (`shacl_order.py`)
 
@@ -83,3 +91,21 @@ pySHACL은 데이터 그래프 전체를 한 번에 검증하므로, shape 순�
 답은 이미 손에 들어 있고, 행 상한에 걸려도 싼 답은 남는다. 그룹
 나눔(`shacl_check.groups`)은 그대로이며, 결과는 shape id로 key를
 잡으므로 순서는 답을 바꾸지 않는다.
+
+## SemOps 대조 (`semops_shacl.py`, v0.54.0)
+
+SemOps Rust SHACL 엔진(PyPI `shacl` 0.34.2, MIT OR Apache-2.0)은
+선택 의존성(`requirements/reason.txt`)으로 격리된 세 번째 독립
+엔진이다. pySHACL·Jena·shacl-engine 중 어느 것도 SHACL 1.2 초안
+기능을 구현하지 않아 초안 코퍼스가 전부 `unsupported`였는데,
+SemOps는 `sh:targetWhere`, `sh:values` 파생값, 명시적 `sh:shape`
+타깃을 이미 지원해 양성 대조가 된다. 공식 SHACL 1.2 시험 모음
+approved Core 레인도 이 엔진으로 기록한다
+(`shacl-corpus --shacl12-suite`, [코퍼스 계약](shacl-corpus.md)).
+
+측정된 차이(0.34.2)를 게이트로 오인하지 않게 기록한다.
+Warning만 있는 보고서도 `conforms=false`다(shacl-engine과 같은
+특성). 노드 수준 제약에도 `sh:resultPath`를 채우고, 고정 코퍼스의
+십진 구간에서는 양쪽 경계를 모두 보고해 기대 보고서와 다르다.
+그래서 비교는 (focus, path, component, severity) 튜플로 하고
+conforms 플래그는 기록만 한다. 엔진이 없으면 `not_run`이다.

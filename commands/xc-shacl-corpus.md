@@ -1,6 +1,6 @@
 ---
 description: "Compare pySHACL and Apache Jena reports with independently specified nonrecursive synthetic class and bounds cases, or (since 0.9.0) with W3C SHACL core expected reports"
-argument-hint: "[--jena-home DIR] [--timeout-ms 30000] [--w3c-suite [DIR]] [--allow-unpinned-suite] [--shacl12] [--out DIR] [--quiet]"
+argument-hint: "[--jena-home DIR] [--timeout-ms 30000] [--w3c-suite [DIR]] [--allow-unpinned-suite] [--shacl12] [--shacl12-suite [DIR]] [--out DIR] [--quiet]"
 ---
 
 Run the optional standalone `shacl-corpus` stage. It uses only a fixed synthetic RDF corpus, or with `--w3c-suite` (since 0.9.0) the W3C SHACL test suite, and never connects to a production database.
@@ -12,12 +12,13 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" shacl-c
 - `--jena-home DIR` selects a separately installed Apache Jena distribution. Without it, `SXC_JENA_HOME` supplies the directory.
 - `--timeout-ms` defaults to 30000 and bounds an engine process.
 - `--w3c-suite [DIR]` (since 0.9.0) replaces the fixed corpus with the W3C SHACL test suite's core cases that stay inside the sxc profile, compared with the suite's own expected reports. `DIR` is a w3c/data-shapes checkout; without `DIR`, `SXC_W3C_SHACL_SUITE` supplies it (exit 3 when neither names one). The variable alone never switches the mode. The engines validate the suite's own graphs, so this mode does not exercise sxc's exporter: run the fixed corpus as well, each with its own `--out`.
-- `--shacl12` (since 0.53.0) replaces the fixed corpus with SHACL 1.2 Working Draft cases (targetWhere, derived values, inference rules, explicit shape targets) and records per-engine (pySHACL, Jena, shacl-engine) support against hand-written draft expectations. Unsupported draft features are recorded facts, not conformance failures; each engine is independently optional. It cannot combine with `--w3c-suite`.
-- `--allow-unpinned-suite` runs a W3C suite whose content digest differs from the pinned commit, adding a `w3c:suite` check that is `not_run` (`suite_not_pinned`), so the stage cannot pass; without it such a suite runs no engine and every case is `not_run` (`suite_not_pinned`). It is exit 2 without `--w3c-suite`.
+- `--shacl12` (since 0.53.0) replaces the fixed corpus with SHACL 1.2 Working Draft cases (targetWhere, derived values, inference rules, explicit shape targets) and records per-engine (pySHACL, Jena, shacl-engine, and since 0.54.0 the SemOps Rust engine as positive control) support against hand-written draft expectations. Unsupported draft features are recorded facts, not conformance failures; each engine is independently optional. It cannot combine with `--w3c-suite` or `--shacl12-suite`.
+- `--shacl12-suite [DIR]` (since 0.54.0) records the SemOps engine per approved Core case of the official SHACL 1.2 test suite in the same pinned w3c/data-shapes checkout, against the suite's own expected reports (`shacl12_suite:semops:<case>`). Without `DIR`, `SXC_W3C_SHACL_SUITE` supplies it. Draft tracking, not conformance.
+- `--allow-unpinned-suite` runs a W3C suite whose content digest differs from the pinned commit, adding a `w3c:suite` (or `shacl12_suite:suite`) check that is `not_run` (`suite_not_pinned`), so the stage cannot pass; without it such a suite runs no engine and every case is `not_run` (`suite_not_pinned`). It is exit 2 without `--w3c-suite` or `--shacl12-suite`.
 - `--out DIR` defaults to `.sxc` in the working directory; `--quiet` prints only the summary.
 - `--config` is rejected. The stage never reads a default operational configuration.
 
-Install the existing reason requirements for rdflib and pySHACL. Set `SXC_JAVA` to the chosen Java executable if it is not on PATH. The tested optional distribution is Apache Jena 6.2.0, running on a Java 21 runtime; the main pipeline's HermiT requirements are unchanged. Download tools only from the official distribution and verify its checksum before use.
+Install the existing reason requirements for rdflib and pySHACL. Set `SXC_JAVA` to the chosen Java executable if it is not on PATH. The tested optional distribution is Apache Jena 6.3.0, running on a Java 21 runtime; the main pipeline's HermiT requirements are unchanged. Download tools only from the official distribution and verify its checksum before use.
 
 Class references, bounds, missing triples, decimal boundaries and combined/value-group cases each have independently specified expected reports. Both engines must agree with these expectations. Normalization ignores blank-node labels and message text while preserving constraint-level differences. Valid empty reports are distinguished from absent or malformed output. Missing engines, nonzero exit, timeout, invalid RDF and invalid reports cannot pass.
 

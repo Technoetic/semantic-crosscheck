@@ -101,6 +101,7 @@ background. See [fixture scope](docs/provenance-fixtures.md).
 | pySHACL | 0.40.1 | Apache-2.0 | SHACL validation (`reason`) |
 | rdflib | 7.6.0 | BSD-3-Clause | RDF graphs for SHACL (`reason`) |
 | pyoxigraph | 0.5.14 | MIT OR Apache-2.0 | Embedded Oxigraph SPARQL oracle and RDFC-1.0 canonicalization (`contracts` graph digest) |
+| shacl | 0.34.2 | MIT OR Apache-2.0 | SemOps Rust SHACL engine, SHACL 1.2 positive-control oracle (`shacl-corpus --shacl12`, `--shacl12-suite`) |
 | z3-solver | 4.15.3.0 | MIT | Optional finite-domain integrity-valid synthetic inputs (`--witness-schema`) |
 | pglast | 7.22 | GPL-3.0-or-later | Optional offline PostgreSQL 17 SQL AST check (`sql-structure`, imported only by that stage) |
 
@@ -206,7 +207,7 @@ library, not a CLI: SXC ships its own `runner.mjs` and runs it with Node.js 22 o
 | PostgreSQL 17 or later | every database stage | PostgreSQL License |
 | A Java runtime, 11 or later (CI uses Eclipse Temurin 21) | HermiT in `reason` | GPL-2.0 with the Classpath Exception (OpenJDK builds) |
 | Node.js 22 or later | `cube-install`, `cube`, `verify` | MIT, with bundled third-party components |
-| Apache Jena SHACL 6.2.0 (optional external distribution) | `shacl-corpus`; selected distribution uses a Java 21-compatible runtime | Apache-2.0; the binary distribution also carries its own dependency notices |
+| Apache Jena SHACL 6.3.0 (optional external distribution) | `shacl-corpus`; selected distribution uses a Java 21-compatible runtime | Apache-2.0; the binary distribution also carries its own dependency notices |
 | ELK 0.6.0 (optional external distribution) | EL profile classification cross-check in `reason` (`SXC_ELK_JAR`) | Apache-2.0 |
 | Ontop 5.5.0 (optional external distribution) | OBDA/SPARQL membership cross-check (`ontop`, `SXC_ONTOP`) | Apache-2.0; the CLI distribution also carries its own dependency notices |
 | PostgreSQL JDBC driver 42.7.15 (optional, supplied by the user) | Ontop's database connection; placed in Ontop's `jdbc/` directory | BSD-2-Clause |
@@ -219,11 +220,12 @@ runtime are not bundled with this repository. CI verifies the pinned archive's S
 
 | Data | Version | Licence | Used for |
 |---|---|---|---|
-| [W3C SHACL test suite](https://github.com/w3c/data-shapes) (`data-shapes-test-suite/tests/core`) | commit `1dfcd9f30cab70ac02b049611eeba451fa1308e7` | W3C Software and Document License | Expected reports for `shacl-corpus --w3c-suite` (test time only; since 0.9.0) |
+| [W3C SHACL test suite](https://github.com/w3c/data-shapes) (`data-shapes-test-suite/tests/core`) | commit `6c5ff04017834bc6db71dec88bdbbb02402a4e5c` | W3C Software and Document License | Expected reports for `shacl-corpus --w3c-suite` (test time only; since 0.9.0) |
+| [W3C SHACL 1.2 test suite](https://github.com/w3c/data-shapes) (`shacl12-test-suite/tests/core`) | commit `6c5ff04017834bc6db71dec88bdbbb02402a4e5c` | W3C Software and Document License | Expected reports for `shacl-corpus --shacl12-suite` (test time only; since 0.54.0) |
 
 The suite is not redistributed: no file of it is in this repository or its release archives. The unit tests use
 original synthetic manifests in the suite's Turtle format, and CI downloads the pinned commit's source tarball,
-verifies its SHA-256 and extracts only `data-shapes-test-suite/` and `LICENSE.md`. The licence name comes from the
+verifies its SHA-256 and extracts only `data-shapes-test-suite/`, `shacl12-test-suite/` and `LICENSE.md`. The licence name comes from the
 suite's `LICENSE.md`. Under the licence's 2023 text, copying suite files into a distribution would require the full
 licence notice, the existing notices and a note of changes, and such copies would remain under that licence.
 

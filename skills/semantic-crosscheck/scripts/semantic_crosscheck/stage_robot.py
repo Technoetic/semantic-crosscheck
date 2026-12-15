@@ -16,6 +16,12 @@ independent implementation (limitation (e)). This stage asks ROBOT
   robot:verify    every SPARQL rule in --verify-queries passes against
                   the generated ontology (``robot verify``; only when the
                   option is given)
+  robot:extract   an SLME module around the generated ontology's classes
+                  extracts cleanly (``robot extract``; only with
+                  --extract-method BOT|TOP|STAR)
+  robot:report    the OBO QC report has no violation at or above
+                  --report-fail-on (``robot report``; only when the
+                  option is given)
 
 The stage is diagnostic: its checks are not part of the default report
 verdict. Without a ROBOT executable every check is ``not_run``
@@ -46,11 +52,31 @@ def prepare_run(args, out):
     queries = getattr(args, "verify_queries", None)
     if queries and not Path(queries).exists():
         raise StageError("robot: --verify-queries must name a file or directory", EXIT_CONFIG)
+    method = getattr(args, "extract_method", None)
+    if method and method not in robot.EXTRACT_METHODS:
+        raise StageError(f"robot: --extract-method must be one of {', '.join(robot.EXTRACT_METHODS)}",
+                         EXIT_CONFIG)
+    fail_on = getattr(args, "report_fail_on", None)
+    if fail_on and fail_on not in robot.REPORT_LEVELS:
+        raise StageError(f"robot: --report-fail-on must be one of {', '.join(robot.REPORT_LEVELS)}",
+                         EXIT_CONFIG)
+
+
+def _optional_ids(args):
+    """Check IDs the given options add beyond robot:diff and robot:profile."""
+    ids = []
+    if getattr(args, "verify_queries", None):
+        ids.append("robot:verify")
+    if getattr(args, "extract_method", None):
+        ids.append("robot:extract")
+    if getattr(args, "report_fail_on", None):
+        ids.append("robot:report")
+    return ids
 
 
 def run(cfg, args, out) -> Result:
-    """One robot:diff check, one robot:profile check, and one
-    robot:verify check when --verify-queries is given."""
+    """One robot:diff check, one robot:profile check, and one check per
+    option given (--verify-queries, --extract-method, --report-fail-on)."""
     res = Result("robot")
     other_cfg = config.load(getattr(args, "other_config"))
     if not cfg.ontology.hierarchy:
@@ -63,10 +89,8 @@ def run(cfg, args, out) -> Result:
         return res
     exe = robot.executable()
     if not exe:
-        for cid in ("robot:diff", "robot:profile"):
+        for cid in ("robot:diff", "robot:profile", *_optional_ids(args)):
             res.add(cid, "not_run", "ontology", reason="robot_unavailable")
-        if getattr(args, "verify_queries", None):
-            res.add("robot:verify", "not_run", "ontology", reason="robot_unavailable")
         res.not_proven.append("robot did not run (no ROBOT executable: set SXC_ROBOT or put robot on PATH)")
         return res
     try:
@@ -76,10 +100,8 @@ def run(cfg, args, out) -> Result:
         code = shapes.sqlstate(e)
         if not code:
             raise e
-        for cid in ("robot:diff", "robot:profile"):
+        for cid in ("robot:diff", "robot:profile", *_optional_ids(args)):
             res.add(cid, "error", "ontology", sqlstate=code)
-        if getattr(args, "verify_queries", None):
-            res.add("robot:verify", "error", "ontology", sqlstate=code)
         return res
     try:
         with tempfile.TemporaryDirectory(prefix="sxc_robot_") as tmp:
@@ -129,6 +151,33 @@ def run(cfg, args, out) -> Result:
                     res.add("robot:verify", "pass" if verified["passed"] else "fail", "ontology",
                             result_files=len(verified["result_files"]),
                             result_file_names=verified["result_files"][:MAX_LISTED])
+            method = getattr(args, "extract_method", None)
+            if method:
+                from . import naming
+                base = cfg.ontology.iri or naming.DEFAULT_IRI
+                terms = [base + name for name in cfg.ontology.classes.values()]
+                terms += [base + d.name for d in cfg.ontology.defined]
+                if not terms:
+                    res.add("robot:extract", "not_run", "ontology", reason="no_seed_terms")
+                else:
+                    extracted = robot.extract(str(left), method, terms, exe=exe)
+                    if extracted["status"] != "pass":
+                        res.add("robot:extract", extracted["status"], "ontology", method=method,
+                                reason="robot_error", exception=extracted["reason"])
+                    else:
+                        res.add("robot:extract", "pass", "ontology", method=method,
+                                terms=extracted["terms"], module_bytes=extracted["module_bytes"])
+            fail_on = getattr(args, "report_fail_on", None)
+            if fail_on:
+                reported = robot.report(str(left), fail_on, exe=exe)
+                if reported["status"] != "pass":
+                    res.add("robot:report", reported["status"], "ontology", fail_on=fail_on,
+                            reason="robot_error", exception=reported["reason"])
+                else:
+                    res.add("robot:report", "pass" if reported["passed"] else "fail", "ontology",
+                            fail_on=fail_on, violations=reported["violations"],
+                            levels=reported["levels"],
+                            rules=dict(sorted(reported["rules"].items())[:MAX_LISTED]))
     finally:
         conn.close()
     res.not_proven.append("robot:diff compares the generated ontologies (TBox and individual typing) of two "

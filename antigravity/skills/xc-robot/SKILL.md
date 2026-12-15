@@ -1,6 +1,6 @@
 ---
 name: xc-robot
-description: "Compare the ontologies two configuration files generate with ROBOT diff, profile check and SPARQL rules Arguments: [--other-config FILE] [--profile auto|EL|QL|RL|DL] [--verify-queries FILE|DIR] [--out DIR] [--quiet]"
+description: "Compare the ontologies two configuration files generate with ROBOT diff, profile check and SPARQL rules Arguments: [--other-config FILE] [--profile auto|EL|QL|RL|DL] [--verify-queries FILE|DIR] [--extract-method BOT|TOP|STAR] [--report-fail-on ERROR|WARN|INFO|none] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -18,6 +18,8 @@ python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" robot --config 
 - `robot:diff` compares the two generated ontologies axiom for axiom (`robot diff --format plain`). A disagreement names the axioms only one side has (at most the first 10 in the detail); identical files do not prove the configurations right, only that they agree.
 - `robot:profile` checks the generated ontology against its detected OWL 2 profile (`robot validate-profile`). `--profile EL|QL|RL|DL` overrides the detected profile; the default `auto` uses `owl_profile.detect_profile` (EL, RL or DL).
 - `robot:verify` runs every SPARQL rule in `--verify-queries` (a file or a directory) against the generated ontology (`robot verify`). The result files are recorded by name only; their per-query contents are not interpreted.
+- `robot:extract` (since 0.54.0, `--extract-method BOT|TOP|STAR`) extracts an SLME module around the generated ontology's classes and defined classes (`robot extract`); pass means a non-empty module was written. Its entailments are not interpreted.
+- `robot:report` (since 0.54.0, `--report-fail-on ERROR|WARN|INFO|none`) runs the OBO QC queries (`robot report`) and records level and rule counts; a violation at or above the threshold fails. Generated ontologies often lack labels and metadata, so `missing_label` ERRORs are expected, not an SXC verdict.
 - `--other-config FILE` is required and must name a file. Either configuration without an `[ontology]` section leaves `robot:diff` `not_run`.
 - Set `SXC_ROBOT` to the external `robot` command or put it on PATH. Without it every check is `not_run` (`robot_unavailable`). An empty, incomplete or unrecognized diff report yields `error` (`invalid_diff_report`) even if the command exits successfully.
 - `--out DIR` defaults to `.sxc` next to the configuration; `--quiet` prints only the summary.

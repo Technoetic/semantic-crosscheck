@@ -47,10 +47,13 @@ MF = 'http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#'
 SHT = 'http://www.w3.org/ns/shacl-test#'
 RDFS_CLASS = 'http://www.w3.org/2000/01/rdf-schema#Class'
 OWL_CLASS = 'http://www.w3.org/2002/07/owl#Class'
-# w3c/data-shapes at this commit (2026-10-09). The digest covers the sorted suite-relative paths and bytes of
-# every core manifest and graph file load_w3c_suite reads; it alone decides "pinned", and only a pinned suite
-# is recorded with this commit (no commit label in the checkout is trusted).
-W3C_SUITE_COMMIT = '1dfcd9f30cab70ac02b049611eeba451fa1308e7'
+# w3c/data-shapes at this commit (2026-12-15; the SHACL 1.0 core content is unchanged
+# from the previous pin 1dfcd9f, so W3C_SUITE_SHA256 did not move, but the same checkout
+# now also carries the SHACL 1.2 suite shacl12_corpus pins). The digest covers the sorted
+# suite-relative paths and bytes of every core manifest and graph file load_w3c_suite
+# reads; it alone decides "pinned", and only a pinned suite is recorded with this commit
+# (no commit label in the checkout is trusted).
+W3C_SUITE_COMMIT = '6c5ff04017834bc6db71dec88bdbbb02402a4e5c'
 W3C_SUITE_SHA256 = '27d212e662936162ed5707f57ab927e1a6a33e7e487844c71d2e0b704e53725b'
 W3C_TESTS = 'data-shapes-test-suite/tests/'
 W3C_CORE = W3C_TESTS + 'core/'
@@ -462,7 +465,25 @@ def _jena_command(home, java, data, shape_graph):
             '--shapes', Path(shape_graph).resolve().as_uri(), '--data', Path(data).resolve().as_uri()]
 
 
+# Jena executes SPARQL targets and constraints from the shapes graph, and a
+# SERVICE clause in one makes the validator itself call the named endpoint:
+# that is the Fuseki SHACL SSRF of CVE-2026-86155 (fixed in Jena 6.3.0 for
+# Fuseki; the 6.3.0 CLI still performs the call, measured 2026-12-15, and
+# neither --set nor a system property disables it there). SXC therefore
+# refuses a shapes graph that mentions SERVICE before Jena ever sees it.
+# The scan is deliberately blunt (the token anywhere in the document, even
+# a comment or a message literal): a false refusal is a recorded error, a
+# missed SERVICE is a network call from a verification stage.
+_SERVICE = re.compile(r'\bSERVICE\b', re.IGNORECASE)
+
+
 def validate_jena(home, java, data, shape_graph, timeout_ms, parse=parse_report):
+    try:
+        shapes_text = Path(shape_graph).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        shapes_text = ''
+    if _SERVICE.search(shapes_text):
+        raise CorpusError('sparql_service_blocked')
     raw = _capture(_jena_command(home, java, data, shape_graph), timeout_ms)
     return _decoded(raw, parse)
 
@@ -488,16 +509,26 @@ def run(cfg, args, out):
         raise StageError('--timeout-ms must be an integer from 1 to 600000', EXIT_CONFIG)
     # The W3C mode is opt-in by the option only: SXC_W3C_SHACL_SUITE alone never replaces the fixed corpus.
     suite = getattr(args, 'w3c_suite', None)
+    suite12 = getattr(args, 'shacl12_suite', None)
     allow_unpinned = getattr(args, 'allow_unpinned_suite', False) is True
-    if suite is None and allow_unpinned:
-        raise StageError('--allow-unpinned-suite applies only with --w3c-suite', EXIT_CONFIG)
+    if suite is None and suite12 is None and allow_unpinned:
+        raise StageError('--allow-unpinned-suite applies only with --w3c-suite or --shacl12-suite', EXIT_CONFIG)
     if getattr(args, 'shacl12', False):
-        if suite is not None or allow_unpinned:
-            raise StageError('--shacl12 cannot combine with --w3c-suite', EXIT_CONFIG)
+        if suite is not None or suite12 is not None or allow_unpinned:
+            raise StageError('--shacl12 cannot combine with --w3c-suite or --shacl12-suite', EXIT_CONFIG)
         # Draft support recording (shacl12_corpus): each engine is independently
         # optional there, so the fixed corpus's component gate does not apply.
         from . import shacl12_corpus
         return shacl12_corpus.run_draft(args, timeout)
+    if suite12 is not None:
+        if suite is not None:
+            raise StageError('--shacl12-suite cannot combine with --w3c-suite', EXIT_CONFIG)
+        from . import shacl12_corpus
+        root = suite12 or os.environ.get('SXC_W3C_SHACL_SUITE')
+        if not root:
+            raise StageError('--shacl12-suite needs DIR or SXC_W3C_SHACL_SUITE naming a w3c/data-shapes checkout',
+                             EXIT_ENV)
+        return shacl12_corpus.run_suite(root, allow_unpinned, timeout)
     home, java = _components(args)
     if suite is not None:
         suite = suite or os.environ.get('SXC_W3C_SHACL_SUITE')

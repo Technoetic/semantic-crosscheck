@@ -166,6 +166,10 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="OWL 2 profile for robot:profile (default: auto, the detected profile)")
     s.add_argument("--verify-queries", default=None,
                    help="SPARQL rule file or directory for robot:verify (optional)")
+    s.add_argument("--extract-method", default=None, choices=["BOT", "TOP", "STAR"],
+                   help="SLME module extraction around the ontology classes for robot:extract (optional)")
+    s.add_argument("--report-fail-on", default=None, choices=["ERROR", "WARN", "INFO", "none"],
+                   help="OBO QC report threshold for robot:report (optional)")
 
     s = sub.add_parser("rdfunit", parents=[common], help="schema-derived minimum-count tests (diagnostic)")
     s.add_argument("--minimum", type=int, default=1,
@@ -319,10 +323,15 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="instead of the fixed corpus, run the W3C data-shapes core cases inside the sxc profile against "
                         "their expected reports; DIR is a w3c/data-shapes checkout (without DIR: SXC_W3C_SHACL_SUITE)")
     s.add_argument("--allow-unpinned-suite", action="store_true",
-                   help="with --w3c-suite: run a suite whose content digest differs from the pinned commit")
+                   help="with --w3c-suite or --shacl12_suite: run a suite whose content digest differs "
+                        "from the pinned commit")
     s.add_argument("--shacl12", action="store_true",
-                   help="instead of the fixed corpus, record per-engine (pySHACL, Jena, shacl-engine) support "
+                   help="instead of the fixed corpus, record per-engine (pySHACL, Jena, shacl-engine, SemOps) support "
                         "for SHACL 1.2 Working Draft features against hand-written draft expectations")
+    s.add_argument("--shacl12-suite", nargs="?", const="", default=None, metavar="DIR",
+                   help="instead of the fixed corpus, record the SemOps engine per approved Core case of the "
+                        "official SHACL 1.2 test suite against its expected reports; DIR is a w3c/data-shapes "
+                        "checkout (without DIR: SXC_W3C_SHACL_SUITE)")
 
     s = sub.add_parser("shacl-repair", parents=[common], allow_abbrev=False,
                        help="validate authored synthetic before/after SHACL repair and retention fixtures")

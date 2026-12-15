@@ -41,7 +41,7 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
   component, severity) 튜플로 대조한다(`shacl_corpus.validate_jena`,
   `shacl_corpus.violation_tuples`). Jena·TopBraid 코드는 가져오지
   않으며, Jena를 번들로 제공하지도 않는다. CI integration 잡이
-  Jena 6.2.0을 SHA-512 검증 후 설치해 실제 도구로 검증한다.
+  Jena 6.3.0을 SHA-512 검증 후 설치해 실제 도구로 검증한다.
 
 ## owlrl
 

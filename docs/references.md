@@ -1,4 +1,4 @@
-# 참고 문헌 (v0.50.0–v0.53.0)
+# 참고 문헌 (v0.50.0–v0.55.0)
 
 v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·단계가
 무엇을 차용했는지, 라이선스가 무엇인지, 코드나 데이터를 가져왔는지
@@ -105,3 +105,68 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
   canonicalization 다이제스트를 제공한다. `contracts` 단계의
   `contracts:graph_digest` 검사가 명세 잠금 선언 그래프의 다이제스트를
   기록한다. 잠금 v1 형식은 바뀌지 않는다.
+
+## v0.54.0 — SemOps SHACL 1.2 양성 대조·공식 suite·ROBOT 확장
+
+- **SemOps Rust SHACL (`shacl` 0.34.2)** (PyPI `shacl`, MIT OR Apache-2.0):
+  `semops_shacl.py`가 Rust 휠을 지연 임포트해 SHACL 1.2 Working Draft
+  케이스의 양성 대조 및 공식 Core suite(`shacl-corpus --shacl12-suite`)
+  추적 오라클로 사용한다.
+- **W3C SHACL 1.2 Working Drafts & Test Suite**
+  ([SHACL 1.2 Core](https://www.w3.org/TR/shacl12-core/),
+  [Node Expressions](https://www.w3.org/TR/shacl12-node-expr/),
+  [Inference Rules](https://www.w3.org/TR/shacl12-inference-rules/),
+  [SPARQL Extensions](https://www.w3.org/TR/shacl12-sparql/)): 공식
+  `w3c/data-shapes` 체크아웃을 다이제스트 고정해 현장 읽기만 수행하며
+  저장소에 복사하지 않는다.
+
+## v0.55.0 — SQL 값·캐시·메타데이터·동률 오라클, SHACL/OWL 보강, BioQ·AstroQ 계약
+
+- **ValScope** (Lin Li et al., USENIX OSDI 2026 Best Paper,
+  [OSDI '26](https://www.usenix.org/conference/osdi26/presentation/lin-li),
+  [ValScope](https://github.com/linli1724647576/ValScope), Apache-2.0):
+  값 의미론 보존 메타모픽 오라클 원리를 참고해 `valscope.py`와
+  `tlp --oracle valscope`를 Python 표준 라이브러리로 독자 구현했다.
+  외부 코드는 복사·번들하지 않았다.
+- **EPSC** (ACM SIGMOD 2026,
+  [doi:10.1145/3802053](https://doi.org/10.1145/3802053)): 준비 구문
+  계획 캐시 차분 검증 원리를 참고해 `plan-compare --prepared-cache`
+  (`force_generic_plan` 대 `force_custom_plan`)를 구현했다.
+- **Radar** (PVLDB 2024,
+  [doi:10.14778/3659437.3659445](https://doi.org/10.14778/3659437.3659445)):
+  인덱스·통계 메타데이터를 제거한 원시 테이블 참조 오라클 원리를 참고해
+  `plan-compare --raw-metadata`를 구현했다. 논문 원리만 사용하며 외부
+  코드는 복사하지 않았다.
+- **Logos** ([arXiv:2608.15709](https://arxiv.org/abs/2608.15709)): 동률
+  민감 `ORDER BY`/`LIMIT` 비결정성 검출 원리를 참고해
+  `population_scope.tie_sensitive_order_scope`를 구현했다.
+- **SHACL2FOL & SHACL Validation under Graph Updates**
+  ([arXiv:2406.08018](https://arxiv.org/abs/2406.08018),
+  [SHACL2FOL](https://github.com/paolo7/SHACL2FOL) Apache-2.0;
+  [arXiv:2508.00137](https://arxiv.org/abs/2508.00137)): 정적 만족가능성·포함
+  관계·그래프 갱신 영향 분석 원리를 참고해 외부 정리 증명기 없이
+  `shacl_preflight.py`와 `self-audit --shacl-preflight`를 표준
+  라이브러리로 독자 구현했다.
+- **Evee** ([de-tu-dresden-inf-lat/evee](https://github.com/de-tu-dresden-inf-lat/evee),
+  MIT) 및 SLME 보존성 원리: `robot.extract_and_verify`·`robot --verify-extract`
+  (`robot:extract_entailments`)가 추출 모듈의 시드 시그니처 함의 보존을
+  원본 온톨로지와 대조한다.
+- **rudof** ([rudof-project/rudof](https://github.com/rudof-project/rudof),
+  Apache-2.0 OR MIT): `rudof_shacl.py`와 `shacl-corpus --shacl12 --include-rudof`가
+  외부 Rust CLI(`SXC_RUDOF` 또는 PATH의 `rudof`, 미설치 시 `not_run`)를
+  제5 SHACL 오라클로 연결한다. 번들하지 않는다.
+- **PostgreSQL 18 공식 문서**
+  ([`pg_export_snapshot` / 행정 함수](https://www.postgresql.org/docs/18/functions-admin.html),
+  [`SET TRANSACTION SNAPSHOT`](https://www.postgresql.org/docs/18/sql-set-transaction.html),
+  [`CREATE TABLE` / `WITHOUT OVERLAPS`](https://www.postgresql.org/docs/18/sql-createtable.html)):
+  `doctor.py`의 버전 분기 `pg_constraint.conperiod` 점검과
+  `runtime_provenance.py`의 읽기 전용 스냅샷 워터마크 비교에 반영했다.
+- **BioQ & AstroQ 오프라인 계약** ([BioQ Docs](https://bioq.bio/docs),
+  [AstroQ Docs](https://astroq.ai3discovery.com/docs)): v0.45–v0.49의 기존
+  계약과 중복되지 않는 5개 오프라인 계약 — 비대칭 판정 전이성
+  (`epistemic_audit.verdict_transferability`), 직접 근거 대 간접 근거
+  분해(`epistemic_audit.evidence_basis_breakdown`), 미등록 층 라벨 거부
+  (`disagreement.validate_stratum_labels`), 군집·자기상관 귀무가설 가드
+  (`disagreement.clustered_null_guard`), 세대별 재방문 diff
+  (`disagreement.revisit_diff`, `self-audit --revisit-before/--revisit-after`) —
+  을 네트워크 호출 없이 표준 라이브러리로 구현했다.

@@ -71,6 +71,13 @@ PROFILES = ("EL", "QL", "RL", "DL")
 EXTRACT_METHODS = ("BOT", "TOP", "STAR")
 REPORT_LEVELS = ("ERROR", "WARN", "INFO", "none")
 _MAX_AXIOMS = 10
+REASONERS = ("hermit", "elk")
+_IRI_RE = re.compile(r"<([^<>\s]+)>")
+_ENTAILMENT_PREFIXES = ("SubClassOf(", "EquivalentClasses(", "DisjointClasses(")
+_TAUTOLOGY_IRIS = frozenset({
+    "http://www.w3.org/2002/07/owl#Thing",
+    "http://www.w3.org/2002/07/owl#Nothing",
+})
 
 
 def executable(env=None) -> str | None:
@@ -281,6 +288,198 @@ def extract(ontology: str, method: str, terms, exe=None, *, timeout: int = TIMEO
                     "command": command}
         return {"status": "pass", "method": method, "terms": len(terms), "module_bytes": size,
                 "reason": "", "command": command}
+
+
+def _is_trivial_tautology(axiom: str, iris: set[str]) -> bool:
+    if axiom.startswith("SubClassOf(") and iris & _TAUTOLOGY_IRIS:
+        return True
+    return False
+
+
+def seed_entailment_diff(parsed_diff: dict, seed_terms) -> dict:
+    """Classify ROBOT diff axioms over the seed signature (conservativity check).
+
+    Informed by Evee (de-tu-dresden-inf-lat/evee, MIT) and SLME conservativity:
+    an extracted module must preserve every non-tautological SubClassOf /
+    EquivalentClasses / DisjointClasses entailment whose IRIs lie wholly inside
+    `seed_terms`, and must introduce zero non-tautological spurious logical
+    entailments in `right_only`.
+    """
+    seeds = {str(t) for t in seed_terms if isinstance(t, str) and t}
+    lost: list[str] = []
+    for axiom in parsed_diff.get("left_only", ()):
+        if not isinstance(axiom, str) or not axiom.startswith(_ENTAILMENT_PREFIXES):
+            continue
+        iris = set(_IRI_RE.findall(axiom))
+        if iris and iris <= seeds and not _is_trivial_tautology(axiom, iris):
+            lost.append(axiom)
+    spurious: list[str] = []
+    for axiom in parsed_diff.get("right_only", ()):
+        if not isinstance(axiom, str) or not axiom.startswith(_ENTAILMENT_PREFIXES):
+            continue
+        iris = set(_IRI_RE.findall(axiom))
+        if not _is_trivial_tautology(axiom, iris):
+            spurious.append(axiom)
+    preserved = (not lost) and (not spurious)
+    return {
+        "entailments_preserved": preserved,
+        "seed_entailments_lost": len(lost),
+        "spurious_entailments": len(spurious),
+        "lost_axioms": lost[:_MAX_AXIOMS],
+        "spurious_axioms": spurious[:_MAX_AXIOMS],
+    }
+
+
+def extract_and_verify(
+    ontology: str,
+    method: str,
+    terms,
+    *,
+    reasoner: str = "hermit",
+    exe=None,
+    timeout: int = TIMEOUT_S,
+    runner=subprocess.run,
+) -> dict:
+    """Extract an SLME module and verify seed-signature entailment preservation (v0.55.0).
+
+    Closes the v0.54.0 limitation where ``robot:extract`` checked only module
+    existence and byte size: classifies both the full ontology and the extracted
+    module with ``robot reason --reasoner <reasoner>`` and compares inferred
+    seed-signature axioms via ``robot diff``.
+    """
+    if method not in EXTRACT_METHODS:
+        raise ValueError(f"method must be one of {', '.join(EXTRACT_METHODS)} (got {method!r})")
+    if reasoner not in REASONERS:
+        raise ValueError(f"reasoner must be one of {', '.join(REASONERS)} (got {reasoner!r})")
+    terms = list(terms)
+    if not terms:
+        raise ValueError("extract needs at least one seed term")
+    exe = executable() if exe is None else exe
+    if not exe:
+        return {
+            "status": "not_run",
+            "method": method,
+            "reasoner": reasoner,
+            "terms": len(terms),
+            "module_bytes": 0,
+            "entailments_preserved": False,
+            "seed_entailments_lost": 0,
+            "spurious_entailments": 0,
+            "lost_axioms": [],
+            "spurious_axioms": [],
+            "reason": "no ROBOT executable: set SXC_ROBOT or put robot on PATH",
+            "command": None,
+        }
+    with tempfile.TemporaryDirectory(prefix="sxc_robot_extract_verify_") as tmp:
+        root = Path(tmp)
+        module_path = root / "module.owl"
+        full_inf = root / "full_inferred.owl"
+        mod_inf = root / "module_inferred.owl"
+        extract_cmd = [exe, "extract", "--method", method, "--input", str(ontology)]
+        for term in terms:
+            extract_cmd += ["--term", str(term)]
+        extract_cmd += ["--output", str(module_path)]
+        try:
+            ext_done = _run(extract_cmd, timeout, runner)
+        except (TimeoutError, RuntimeError) as e:
+            return {
+                "status": "not_run" if isinstance(e, TimeoutError) else "error",
+                "method": method,
+                "reasoner": reasoner,
+                "terms": len(terms),
+                "module_bytes": 0,
+                "entailments_preserved": False,
+                "seed_entailments_lost": 0,
+                "spurious_entailments": 0,
+                "lost_axioms": [],
+                "spurious_axioms": [],
+                "reason": str(e),
+                "command": extract_cmd,
+            }
+        size = module_path.stat().st_size if module_path.is_file() else 0
+        if ext_done.returncode != 0 or size == 0:
+            return {
+                "status": "error",
+                "method": method,
+                "reasoner": reasoner,
+                "terms": len(terms),
+                "module_bytes": size,
+                "entailments_preserved": False,
+                "seed_entailments_lost": 0,
+                "spurious_entailments": 0,
+                "lost_axioms": [],
+                "spurious_axioms": [],
+                "reason": f"ROBOT extract exited with status {ext_done.returncode}"
+                          + ("" if size else " without writing a module"),
+                "command": extract_cmd,
+            }
+        for label, src, dst in (("full", str(ontology), full_inf), ("module", str(module_path), mod_inf)):
+            reason_cmd = [
+                exe, "reason", "--reasoner", reasoner,
+                "--axiom-generators", "SubClass EquivalentClass",
+                "--exclude-tautologies", "structural",
+                "--equivalent-classes-allowed", "all",
+                "--input", src, "--output", str(dst),
+            ]
+            try:
+                r_done = _run(reason_cmd, timeout, runner)
+            except (TimeoutError, RuntimeError) as e:
+                return {
+                    "status": "not_run" if isinstance(e, TimeoutError) else "error",
+                    "method": method,
+                    "reasoner": reasoner,
+                    "terms": len(terms),
+                    "module_bytes": size,
+                    "entailments_preserved": False,
+                    "seed_entailments_lost": 0,
+                    "spurious_entailments": 0,
+                    "lost_axioms": [],
+                    "spurious_axioms": [],
+                    "reason": str(e),
+                    "command": reason_cmd,
+                }
+            if r_done.returncode != 0 or not dst.is_file():
+                return {
+                    "status": "error",
+                    "method": method,
+                    "reasoner": reasoner,
+                    "terms": len(terms),
+                    "module_bytes": size,
+                    "entailments_preserved": False,
+                    "seed_entailments_lost": 0,
+                    "spurious_entailments": 0,
+                    "lost_axioms": [],
+                    "spurious_axioms": [],
+                    "reason": f"ROBOT reason ({label}) exited with status {r_done.returncode}",
+                    "command": reason_cmd,
+                }
+        diff_res = diff(str(full_inf), str(mod_inf), exe=exe, timeout=timeout, runner=runner)
+        if diff_res["status"] != "pass":
+            return {
+                "status": diff_res["status"],
+                "method": method,
+                "reasoner": reasoner,
+                "terms": len(terms),
+                "module_bytes": size,
+                "entailments_preserved": False,
+                "seed_entailments_lost": 0,
+                "spurious_entailments": 0,
+                "lost_axioms": [],
+                "spurious_axioms": [],
+                "reason": diff_res["reason"],
+                "command": diff_res["command"],
+            }
+        summary = seed_entailment_diff(diff_res, terms)
+        return {
+            "status": "pass",
+            "method": method,
+            "reasoner": reasoner,
+            "terms": len(terms),
+            "module_bytes": size,
+            **summary,
+            "reason": "",
+            "command": extract_cmd,
+        }
 
 
 def parse_report(text: str) -> dict:

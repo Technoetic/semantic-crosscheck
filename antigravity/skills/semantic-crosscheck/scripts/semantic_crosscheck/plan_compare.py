@@ -25,11 +25,13 @@ IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}\Z')
 ENVIRONMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
 ZONE = re.compile(r'[A-Za-z0-9_+./:-]{1,128}\Z')
 TABLE = 'sxc_plan_compare_data'
+RAW_TABLE = 'sxc_plan_compare_raw'
 INDEX = 'sxc_plan_compare_index'
 SEQUENTIAL = {'enable_seqscan': 'on', 'enable_indexscan': 'off',
               'enable_indexonlyscan': 'off', 'enable_bitmapscan': 'off'}
 INDEXED = {'enable_seqscan': 'off', 'enable_indexscan': 'on',
            'enable_indexonlyscan': 'on', 'enable_bitmapscan': 'off'}
+PLAN_CACHE_MODES = ('force_generic_plan', 'force_custom_plan')
 OPS = {'eq': '=', 'ne': '<>', 'lt': '<', 'le': '<=', 'gt': '>', 'ge': '>='}
 
 
@@ -272,7 +274,7 @@ def _quote(name):
     return '"' + name.replace('"', '""') + '"'
 
 
-def _query(spec):
+def _query(spec, *, table=TABLE):
     expressions, values = [], {'row_limit': spec['max_rows'] + 1}
     for index, term in enumerate(spec['predicate']):
         column = _quote(term['column'])
@@ -285,30 +287,38 @@ def _query(spec):
             kind = 'bigint' if typed['type'] == 'integer' else typed['type']
             expressions.append(f'{column} {OPS[term["op"]]} CAST(:{key} AS {kind})')
     # The cap+1 limit bounds materialization; partial answers are never compared.
-    sql = (f'SELECT {", ".join(map(_quote, spec["projection"]))} FROM pg_temp.{_quote(TABLE)} '
+    sql = (f'SELECT {", ".join(map(_quote, spec["projection"]))} FROM pg_temp.{_quote(table)} '
            f'WHERE {" AND ".join(expressions)} LIMIT :row_limit')
     return sql, values
 
 
-def _setup(conn, spec, timeout):
+def _insert_rows(conn, spec, table_name):
+    # At most twenty insert statements; cells are always parameters, including text.
+    for offset in range(0, len(spec['rows']), 100):
+        bindings, tuples = {}, []
+        for r, row in enumerate(spec['rows'][offset:offset + 100]):
+            placeholders = []
+            for c, (cell, kind) in enumerate(zip(row, spec['columns'].values())):
+                key = f'cell_{r}_{c}'
+                bindings[key] = cell
+                placeholders.append(f'CAST(:{key} AS {"bigint" if kind == "integer" else kind})')
+            tuples.append('(' + ', '.join(placeholders) + ')')
+        conn.run(f'INSERT INTO pg_temp.{_quote(table_name)} VALUES ' + ', '.join(tuples), **bindings)
+
+
+def _setup(conn, spec, timeout, *, create_raw=False):
     conn.run('BEGIN')
     try:
         conn.run(f'SET LOCAL statement_timeout = {timeout}')
         definitions = ', '.join(f'{_quote(name)} {"bigint" if kind == "integer" else kind}' for name, kind in spec['columns'].items())
         conn.run(f'CREATE TEMP TABLE {_quote(TABLE)} ({definitions}) ON COMMIT PRESERVE ROWS')
-        # At most twenty insert statements; cells are always parameters, including text.
-        for offset in range(0, len(spec['rows']), 100):
-            bindings, tuples = {}, []
-            for r, row in enumerate(spec['rows'][offset:offset + 100]):
-                placeholders = []
-                for c, (cell, kind) in enumerate(zip(row, spec['columns'].values())):
-                    key = f'cell_{r}_{c}'
-                    bindings[key] = cell
-                    placeholders.append(f'CAST(:{key} AS {"bigint" if kind == "integer" else kind})')
-                tuples.append('(' + ', '.join(placeholders) + ')')
-            conn.run(f'INSERT INTO pg_temp.{_quote(TABLE)} VALUES ' + ', '.join(tuples), **bindings)
+        _insert_rows(conn, spec, TABLE)
         conn.run(f'CREATE INDEX {_quote(INDEX)} ON pg_temp.{_quote(TABLE)} ({_quote(spec["index"])})')
         conn.run(f'ANALYZE pg_temp.{_quote(TABLE)}')
+        if create_raw:
+            # Metadata-stripped raw reference table (Radar, PVLDB 2024): no indexes and no ANALYZE statistics.
+            conn.run(f'CREATE TEMP TABLE {_quote(RAW_TABLE)} ({definitions}) ON COMMIT PRESERVE ROWS')
+            _insert_rows(conn, spec, RAW_TABLE)
         conn.run('COMMIT')
     except Exception:
         conn.run('ROLLBACK')
@@ -378,9 +388,50 @@ def _cost(spec):
     return len(spec['rows']) * (len(spec['columns']) + 2 * len(spec['predicate']) + 2 * len(spec['projection'])) + 64
 
 
-def evaluate(conn, spec, timeout):
+def _generic_query_sql(spec, *, table=TABLE):
+    """Build positional `$1..$N` SQL for PostgreSQL `EXPLAIN (GENERIC_PLAN, FORMAT JSON)`."""
+    expressions = []
+    pos = 1
+    for term in spec['predicate']:
+        column = _quote(term['column'])
+        if term['op'] in ('is_null', 'is_not_null'):
+            expressions.append(column + (' IS NULL' if term['op'] == 'is_null' else ' IS NOT NULL'))
+        else:
+            typed = term['value']
+            kind = 'bigint' if typed['type'] == 'integer' else typed['type']
+            expressions.append(f'{column} {OPS[term["op"]]} CAST(${pos} AS {kind})')
+            pos += 1
+    return (f'SELECT {", ".join(map(_quote, spec["projection"]))} FROM pg_temp.{_quote(table)} '
+            f'WHERE {" AND ".join(expressions)} LIMIT ${pos}')
+
+
+def _explain_generic(conn, generic_sql):
+    payload = conn.run('EXPLAIN (GENERIC_PLAN, FORMAT JSON) ' + generic_sql)[0][0]
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+    if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
+        raise ValueError('invalid plan')
+    plan = payload[0]['Plan']
+    _structure(plan)
+    return plan
+
+
+def _run_prepared(conn, query, bindings):
+    """Execute through PostgreSQL protocol-level prepared statement when available."""
+    prepare = getattr(conn, 'prepare', None)
+    if callable(prepare):
+        stmt = prepare(query)
+        try:
+            return stmt.run(**bindings)
+        finally:
+            stmt.close()
+    return conn.run(query, **bindings)
+
+
+def evaluate(conn, spec, timeout, *, setup=True):
     """Own setup/transaction only; returns sanitized evidence, never fetched rows."""
-    _setup(conn, spec, timeout)
+    if setup:
+        _setup(conn, spec, timeout)
     query, bindings = _query(spec)
     plans, answers = [], []
     conn.run('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
@@ -416,6 +467,83 @@ def evaluate(conn, spec, timeout):
         conn.run('ROLLBACK')
 
 
+def evaluate_prepared_cache(conn, spec, timeout, *, setup=True):
+    """Opt-in EPSC (SIGMOD 2026) differential check: force_generic_plan vs force_custom_plan."""
+    if setup:
+        _setup(conn, spec, timeout)
+    query, bindings = _query(spec)
+    generic_sql = _generic_query_sql(spec)
+    plans, answers = [], []
+    conn.run('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    try:
+        conn.run(f'SET LOCAL statement_timeout = {timeout}')
+        conn.run("SELECT set_config('TimeZone', :timezone, true)", timezone=spec['timezone'])
+        for mode in PLAN_CACHE_MODES:
+            conn.run(f'SET LOCAL plan_cache_mode = {mode}')
+            if mode == 'force_generic_plan':
+                plans.append(_explain_generic(conn, generic_sql))
+            else:
+                plans.append(_explain(conn, query, bindings))
+            rows = _run_prepared(conn, query, bindings)
+            if not isinstance(rows, list) or any(not isinstance(row, (list, tuple)) or len(row) != len(spec['projection']) for row in rows):
+                raise ValueError('invalid rows')
+            answers.append(rows)
+        hashes = [plan_fingerprint(plan) for plan in plans]
+        detail = dict(
+            generic_plan_sha256=hashes[0],
+            custom_plan_sha256=hashes[1],
+            plan_diverged=hashes[0] != hashes[1],
+            generic_rows=len(answers[0]),
+            custom_rows=len(answers[1]),
+            plan_cache_modes=list(PLAN_CACHE_MODES),
+            bounded=True,
+        )
+        if any(len(rows) > spec['max_rows'] for rows in answers):
+            return 'not_run', dict(detail, reason='row_cap_exceeded')
+        if not any(answers):
+            return 'not_run', dict(detail, reason='empty_answer')
+        equal = bags_equal(*answers)
+        return ('pass' if equal else 'fail'), dict(detail, multiset_equal=equal)
+    finally:
+        conn.run('ROLLBACK')
+
+
+def evaluate_raw_metadata(conn, spec, timeout, *, setup=True):
+    """Opt-in Radar (PVLDB 2024) differential check: indexed/analyzed table vs metadata-stripped raw copy."""
+    if setup:
+        _setup(conn, spec, timeout, create_raw=True)
+    indexed_sql, indexed_bindings = _query(spec, table=TABLE)
+    raw_sql, raw_bindings = _query(spec, table=RAW_TABLE)
+    plans, answers = [], []
+    conn.run('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    try:
+        conn.run(f'SET LOCAL statement_timeout = {timeout}')
+        conn.run("SELECT set_config('TimeZone', :timezone, true)", timezone=spec['timezone'])
+        for sql, bindings in ((indexed_sql, indexed_bindings), (raw_sql, raw_bindings)):
+            plans.append(_explain(conn, sql, bindings))
+            rows = conn.run(sql, **bindings)
+            if not isinstance(rows, list) or any(not isinstance(row, (list, tuple)) or len(row) != len(spec['projection']) for row in rows):
+                raise ValueError('invalid rows')
+            answers.append(rows)
+        hashes = [plan_fingerprint(plan) for plan in plans]
+        detail = dict(
+            indexed_plan_sha256=hashes[0],
+            raw_plan_sha256=hashes[1],
+            plan_diverged=hashes[0] != hashes[1],
+            indexed_rows=len(answers[0]),
+            raw_rows=len(answers[1]),
+            bounded=True,
+        )
+        if any(len(rows) > spec['max_rows'] for rows in answers):
+            return 'not_run', dict(detail, reason='row_cap_exceeded')
+        if not any(answers):
+            return 'not_run', dict(detail, reason='empty_answer')
+        equal = bags_equal(*answers)
+        return ('pass' if equal else 'fail'), dict(detail, multiset_equal=equal)
+    finally:
+        conn.run('ROLLBACK')
+
+
 def run(cfg, args, out: Path):
     """Standalone diagnostic: no operational configuration or DSN fallback."""
     prepare_run(args, out, protected_paths=(getattr(cfg, 'path', None),))
@@ -425,10 +553,16 @@ def run(cfg, args, out: Path):
     if not isinstance(name, str) or not ENVIRONMENT.fullmatch(name):
         _invalid()
     timeout = _bounded_integer(getattr(args, 'statement_timeout_ms', 1000), 1, 120000)
+    prepared_cache = bool(getattr(args, 'prepared_cache', False))
+    raw_metadata = bool(getattr(args, 'raw_metadata', False))
     spec = load_spec(args.spec)
     result = Result('plan_compare')
     result._suppress_paths = True
     result.inputs = {'spec_sha256': spec['spec_sha256']}
+    if prepared_cache:
+        result.inputs['prepared_cache'] = True
+    if raw_metadata:
+        result.inputs['raw_metadata'] = True
     result.not_proven = [
         'A pass means the same full typed row bag under two observed physical plans for this synthetic case only; it does not establish global query correctness or business correctness.',
         'A mismatch identifies a disagreement, not which answer is true. This bounded optional experiment admits no free SQL, joins, aggregates, subqueries or other query classes.',
@@ -448,11 +582,23 @@ def run(cfg, args, out: Path):
         except StageError:
             result.add('plan_compare.consistency', 'not_run', reason='postgresql_unavailable')
             return result
-        status, detail = evaluate(conn, spec, timeout)
+        if prepared_cache or raw_metadata:
+            _setup(conn, spec, timeout, create_raw=raw_metadata)
+            status, detail = evaluate(conn, spec, timeout, setup=False)
+            pc_out = evaluate_prepared_cache(conn, spec, timeout, setup=False) if prepared_cache else None
+            rm_out = evaluate_raw_metadata(conn, spec, timeout, setup=False) if raw_metadata else None
+        else:
+            status, detail = evaluate(conn, spec, timeout)
+            pc_out = None
+            rm_out = None
         if hashlib.sha256(_read(args.spec)).hexdigest() != spec['spec_sha256']:
             result.add('plan_compare.consistency', 'error', reason='input_changed')
         else:
             result.add('plan_compare.consistency', status, **detail)
+            if pc_out is not None:
+                result.add('plan_compare.prepared_cache', pc_out[0], **pc_out[1])
+            if rm_out is not None:
+                result.add('plan_compare.raw_metadata', rm_out[0], **rm_out[1])
         return result
     except Exception as error:
         payload = error.args[0] if getattr(error, 'args', None) else None

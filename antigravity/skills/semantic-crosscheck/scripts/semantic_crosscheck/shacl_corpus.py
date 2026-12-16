@@ -511,8 +511,11 @@ def run(cfg, args, out):
     suite = getattr(args, 'w3c_suite', None)
     suite12 = getattr(args, 'shacl12_suite', None)
     allow_unpinned = getattr(args, 'allow_unpinned_suite', False) is True
+    include_rudof = getattr(args, 'include_rudof', False) is True
     if suite is None and suite12 is None and allow_unpinned:
         raise StageError('--allow-unpinned-suite applies only with --w3c-suite or --shacl12-suite', EXIT_CONFIG)
+    if include_rudof and not getattr(args, 'shacl12', False):
+        raise StageError('--include-rudof applies only with --shacl12', EXIT_CONFIG)
     if getattr(args, 'shacl12', False):
         if suite is not None or suite12 is not None or allow_unpinned:
             raise StageError('--shacl12 cannot combine with --w3c-suite or --shacl12-suite', EXIT_CONFIG)

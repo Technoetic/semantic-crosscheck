@@ -65,6 +65,10 @@ def _arguments(argv, stage):
                             help='environment variable naming the dedicated synthetic connection (default: SXC_TEST_ADMIN_DSN)')
         parser.add_argument('--statement-timeout-ms', action='append', type=int, metavar='N',
                             help='per-statement time limit (default: 1000)')
+        parser.add_argument('--prepared-cache', action='count', default=0,
+                            help='opt-in EPSC check comparing force_generic_plan vs force_custom_plan on prepared execution')
+        parser.add_argument('--raw-metadata', action='count', default=0,
+                            help='opt-in Radar check comparing indexed/analyzed table vs metadata-stripped raw copy')
     args = parser.parse_args(argv[1:])
     args.stage = stage
     setattr(args, '_' + STAGES[stage] + '_inputs',
@@ -78,10 +82,12 @@ def _arguments(argv, stage):
     if args.quiet > 1:
         raise _Invalid()
     if stage == 'plan-compare':
-        if args.config is not None:
+        if args.config is not None or args.prepared_cache > 1 or args.raw_metadata > 1:
             raise _Invalid()
         args.dsn_env = args.dsn_env or 'SXC_TEST_ADMIN_DSN'
         args.statement_timeout_ms = 1000 if args.statement_timeout_ms is None else args.statement_timeout_ms
+        args.prepared_cache = bool(args.prepared_cache)
+        args.raw_metadata = bool(args.raw_metadata)
     return args
 
 

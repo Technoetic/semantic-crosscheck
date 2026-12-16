@@ -547,6 +547,79 @@ def tcb_disclosure(
     }
 
 
+def _nonneg_count(mapping: dict[str, Any], key: str) -> int:
+    val = mapping.get(key, 0)
+    return val if type(val) is int and val >= 0 else 0
+
+
+def verdict_transferability(basis: dict[str, Any], triage: dict[str, Any]) -> dict[str, Any]:
+    """Asymmetric verdict transferability (v0.55.0, informed by BioQ `/abag_reliability`).
+
+    A confirmed failure or unexplained mismatch transfers across snapshots
+    (`information_value = "high"`); a passing result on a finite data snapshot
+    is strictly `snapshot_specific` and never comparable to external benchmarks.
+    """
+    basis_map = _as_dict(basis)
+    triage_map = _as_dict(triage)
+    st = str(basis_map.get("status", ""))
+    counts = _as_dict(triage_map.get("counts"))
+    unexplained = counts.get("unexplained_mismatch")
+    has_mismatch = type(unexplained) is int and unexplained > 0
+    if st == "fail" or has_mismatch:
+        info_value = "high"
+        transfers = True
+        reason = "falsification_transfers"
+    elif st == "pass" and triage_map.get("all_checked_agree") is True:
+        info_value = "snapshot_specific"
+        transfers = False
+        reason = "finite_snapshot_pass_does_not_transfer"
+    else:
+        info_value = "undetermined"
+        transfers = False
+        reason = "incomplete_or_unconfirmed_outcome"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "information_value": info_value,
+        "transfers_across_snapshots": transfers,
+        "comparable_to_external_benchmarks": False,
+        "reason": reason,
+    }
+
+
+def evidence_basis_breakdown(basis: dict[str, Any]) -> dict[str, Any]:
+    """Decompose passing checks into `own_basis` vs `via_basis` and `generated_only_share` (v0.55.0).
+
+    Informed by BioQ `/ot_stage_basis` (`own_basis` vs `via`) and BioQ `/go`
+    (`iea_only` share): distinguishes directly observed independent evidence
+    (authored non-empty + recomputed) from generated-vs-generated, structural,
+    or vacuous paths so high pass counts do not mask generated-only coverage.
+    """
+    basis_map = _as_dict(basis)
+    authored_non_empty = _nonneg_count(basis_map, "authored_non_empty_pass")
+    authored_zero_row = _nonneg_count(basis_map, "authored_zero_row_pass")
+    recomputed = _nonneg_count(basis_map, "recomputed_pass")
+    generated = _nonneg_count(basis_map, "generated_pass")
+    structural = _nonneg_count(basis_map, "structural_pass")
+    mutation = _nonneg_count(basis_map, "mutation_pass")
+
+    own_basis = authored_non_empty + recomputed
+    via_basis = generated + structural + authored_zero_row
+    total = own_basis + via_basis + mutation
+    generated_only_share = round(generated / total, 6) if total > 0 else None
+    independent_share = round(own_basis / total, 6) if total > 0 else None
+    generated_majority_warning = generated_only_share is not None and generated_only_share > 0.5
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "own_basis": own_basis,
+        "via_basis": via_basis,
+        "mutation_basis": mutation,
+        "total_pass_checks": total,
+        "generated_only_share": generated_only_share,
+        "independent_share": independent_share,
+        "generated_majority_warning": generated_majority_warning,
+    }
+
+
 def audit(
     out: Path,
     status: str,
@@ -579,12 +652,16 @@ def audit(
         effective_status=effective_status,
     )
     tcb = tcb_disclosure(summary, results, counted, stale, checks_with_wiring)
+    transferability = verdict_transferability(basis, triage)
+    basis_breakdown = evidence_basis_breakdown(basis)
     return {
         "schema_version": SCHEMA_VERSION,
         "wiring_completeness": wiring,
         "verdict_basis": basis,
         "discrepancy_triage": triage,
         "tcb_disclosure": tcb,
+        "verdict_transferability": transferability,
+        "evidence_basis_breakdown": basis_breakdown,
     }
 
 
@@ -625,4 +702,17 @@ def render_md(epistemic: dict[str, Any]) -> list[str]:
     if isinstance(tcb, dict):
         comps = ", ".join(_md_safe(str(x)) for x in tcb.get("active_components", ())) or "none"
         lines.append(f"- Active TCB components ({tcb.get('component_count', 0)}): {comps}")
+    transfer = epistemic.get("verdict_transferability")
+    if isinstance(transfer, dict):
+        lines.append(
+            f"- Verdict transferability: `information_value={_md_safe(str(transfer.get('information_value', '')))}` "
+            f"(transfers_across_snapshots=`{transfer.get('transfers_across_snapshots')}`)"
+        )
+    breakdown = epistemic.get("evidence_basis_breakdown")
+    if isinstance(breakdown, dict):
+        lines.append(
+            f"- Evidence basis breakdown: `own_basis={breakdown.get('own_basis', 0)}`, "
+            f"`via_basis={breakdown.get('via_basis', 0)}`, "
+            f"`generated_only_share={breakdown.get('generated_only_share')}`"
+        )
     return lines

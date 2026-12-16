@@ -1,6 +1,6 @@
 ---
 name: xc-plan-compare
-description: "Compare a bounded synthetic PostgreSQL query under observed different scan plans Arguments: --spec FILE [--dsn-env NAME] [--statement-timeout-ms 1000] [--out DIR] [--quiet]"
+description: "Compare a bounded synthetic PostgreSQL query under observed different scan plans Arguments: --spec FILE [--dsn-env NAME] [--statement-timeout-ms 1000] [--prepared-cache] [--raw-metadata] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -22,6 +22,13 @@ Require actual EXPLAIN plan diversity and complete typed row bags. Different pla
 `--spec FILE` is required. `--dsn-env NAME` selects the environment variable
 holding the synthetic connection (default: `SXC_TEST_ADMIN_DSN`).
 `--statement-timeout-ms N` sets a per-statement deadline (default: 1000 ms).
+Since 0.55.0, `--prepared-cache` adds an opt-in EPSC check (`plan_compare.prepared_cache`)
+comparing `force_generic_plan` vs `force_custom_plan` over protocol-level prepared execution
+(using `EXPLAIN (GENERIC_PLAN, FORMAT JSON)` for the generic plan fingerprint),
+and `--raw-metadata` adds an opt-in Radar check (`plan_compare.raw_metadata`) comparing the
+indexed/analyzed table against a metadata-stripped raw copy without indexes or `ANALYZE`.
+Unlike `plan_compare.consistency`, `prepared_cache` and `raw_metadata` record `plan_diverged`
+in check details rather than returning `not_run` when both plans share the same shape.
 `--out DIR` selects the local output directory (default: `./.sxc`), and
 `--quiet` prints only the summary line. The command writes
 `<out>/plan_compare/result.json` with counts, hashes and fixed reasons.

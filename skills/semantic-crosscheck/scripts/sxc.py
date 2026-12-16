@@ -168,6 +168,8 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="SPARQL rule file or directory for robot:verify (optional)")
     s.add_argument("--extract-method", default=None, choices=["BOT", "TOP", "STAR"],
                    help="SLME module extraction around the ontology classes for robot:extract (optional)")
+    s.add_argument("--verify-extract", action="store_true",
+                   help="with --extract-method: cross-check seed-signature entailment preservation against the full ontology (robot:extract_entailments)")
     s.add_argument("--report-fail-on", default=None, choices=["ERROR", "WARN", "INFO", "none"],
                    help="OBO QC report threshold for robot:report (optional)")
 
@@ -204,6 +206,14 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="expected SHA-256 digest pinning --allowlist (--sql-anti-cheat)")
     s.add_argument("--seam-check", action="store_true",
                    help="verify symbol-for-symbol seam continuity across build, reason, cube and verify results in --out")
+    s.add_argument("--shacl-preflight", action="store_true",
+                   help="check configured [[shapes]] offline for unsatisfiable numeric bounds, pair cycles and subsumption")
+    s.add_argument("--revisit-before", default=None, metavar="FILE",
+                   help="earlier stage result.json or report.json for generational revisit diff (with --revisit-after)")
+    s.add_argument("--revisit-after", default=None, metavar="FILE",
+                   help="later stage result.json or report.json for generational revisit diff (with --revisit-before)")
+    s.add_argument("--fail-on-regression", action="store_true",
+                   help="fail self_audit:revisit_diff when any previously passing check regressed to fail or error")
 
     sub.add_parser("cube", parents=[common], help="generate the Cube model, start Cube and check its metadata")
 
@@ -270,15 +280,15 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--statement-timeout-ms", type=int, default=10000)
     s.add_argument("--replay", default=None, metavar="FILE", help="replay a generated synthetic Cube fixture with matching input bindings")
 
-    s = sub.add_parser("tlp", parents=[common], help="check bounded synthetic TLP partition, NoREC predicate-count or EET expression-equivalence consistency")
-    s.add_argument("--oracle", choices=("tlp", "norec", "eet"), default="tlp", help="partition consistency (default), bounded NoREC count(*) predicate consistency, or 3VL-safe EET expression equivalence")
+    s = sub.add_parser("tlp", parents=[common], help="check bounded synthetic TLP partition, NoREC predicate-count, EET expression-equivalence or ValScope value-semantics consistency")
+    s.add_argument("--oracle", choices=("tlp", "norec", "eet", "valscope"), default="tlp", help="partition consistency (default), bounded NoREC count(*) predicate consistency, 3VL-safe EET expression equivalence, or ValScope value-semantics consistency")
     s.add_argument("--spec", required=True, metavar="FILE", help="strict version 1 trusted SQL and aggregate specification")
     s.add_argument("--dsn-env", default="SXC_TLP_DSN", help="environment variable holding a dedicated read-only synthetic test connection")
     s.add_argument("--seed", type=int, default=7)
     s.add_argument("--max-examples", type=int, default=64)
     s.add_argument("--statement-timeout-ms", type=int, default=10000)
     s.add_argument("--replay", default=None, metavar="FILE", help="replay a generated synthetic fixture bound to the exact spec bytes")
-    s.add_argument("--shrink", action="store_true", help="opt into bounded reduction of a confirmed TLP/NoREC/EET discrepancy")
+    s.add_argument("--shrink", action="store_true", help="opt into bounded reduction of a confirmed TLP/NoREC/EET/ValScope discrepancy")
     s.add_argument("--max-shrink-steps", type=int, default=200, help="maximum opt-in reduction attempts (default: 200)")
 
     s = sub.add_parser("boundary-schema", parents=[common], allow_abbrev=False,
@@ -308,6 +318,10 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--spec", required=True, metavar="FILE", help="strict version 1 bounded declarative synthetic fixture")
     s.add_argument("--dsn-env", default="SXC_TEST_ADMIN_DSN", help="environment variable naming a dedicated synthetic PostgreSQL connection")
     s.add_argument("--statement-timeout-ms", type=int, default=1000, help="per-statement time limit (default: 1000)")
+    s.add_argument("--prepared-cache", action="store_true",
+                   help="also compare force_generic_plan vs force_custom_plan over prepared execution (EPSC)")
+    s.add_argument("--raw-metadata", action="store_true",
+                   help="also compare the indexed/analyzed table against a metadata-stripped raw copy (Radar)")
 
     s = sub.add_parser("ontop", parents=[common], allow_abbrev=False,
                        help="compare Ontop SPARQL-to-SQL membership answers with direct SQL keys (optional diagnostic)")
@@ -328,6 +342,8 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--shacl12", action="store_true",
                    help="instead of the fixed corpus, record per-engine (pySHACL, Jena, shacl-engine, SemOps) support "
                         "for SHACL 1.2 Working Draft features against hand-written draft expectations")
+    s.add_argument("--include-rudof", action="store_true",
+                   help="with --shacl12: also record the external rudof Rust CLI validator (SXC_RUDOF or PATH; not_run when absent)")
     s.add_argument("--shacl12-suite", nargs="?", const="", default=None, metavar="DIR",
                    help="instead of the fixed corpus, record the SemOps engine per approved Core case of the "
                         "official SHACL 1.2 test suite against its expected reports; DIR is a w3c/data-shapes "
@@ -594,8 +610,10 @@ def _diagnostic_cli_inputs(argv):
         if found is None or found[1] != 'boundary-schema':
             return None
         offset = found[0]
-    args = argparse.Namespace(stage=argv[offset], spec=None, config=None, out=None, quiet=False, _boundary_inputs=[])
-    fields = {"--spec": "spec", "--config": "config", "--out": "out"}
+    args = argparse.Namespace(stage=argv[offset], spec=None, config=None, out=None, quiet=False,
+                              revisit_before=None, revisit_after=None, _boundary_inputs=[])
+    fields = {"--spec": "spec", "--config": "config", "--out": "out",
+              "--revisit-before": "revisit_before", "--revisit-after": "revisit_after"}
     tokens = argv[offset + 1:]
     if "--" in tokens:
         tokens = tokens[:tokens.index("--")]

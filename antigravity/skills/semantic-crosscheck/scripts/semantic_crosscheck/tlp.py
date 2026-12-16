@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import re
 
-from . import constraints, counterexample as ce, db, eet, ident
+from . import constraints, counterexample as ce, db, eet, ident, valscope
 from .result import EXIT_CONFIG, Result, StageError
 
 VERSION = 1
@@ -22,6 +22,7 @@ CHECK_IDS = {
     'tlp': {'engine': 'tlp:engine', 'consistency': 'tlp:consistency', 'execution': 'tlp:execution'},
     'norec': {'engine': 'norec:engine', 'consistency': 'norec:consistency', 'execution': 'norec:execution'},
     'eet': {'engine': 'eet:engine', 'consistency': 'eet:consistency', 'execution': 'eet:execution'},
+    'valscope': {'engine': 'valscope:engine', 'consistency': 'valscope:consistency', 'execution': 'valscope:execution'},
 }
 SPEC_LIMIT = 65536
 REPLAY_LIMIT = 1024 * 1024
@@ -223,6 +224,8 @@ def make_replay(spec, seed, case_index, oracle='tlp'):
         case.update(format='sxc-synthetic-norec', oracle=oracle)
     elif oracle == 'eet':
         case.update(format='sxc-synthetic-eet', oracle=oracle)
+    elif oracle == 'valscope':
+        case.update(format='sxc-synthetic-valscope', oracle=oracle)
     return case
 
 
@@ -386,11 +389,45 @@ def _eet_query(spec):
     )::text AS eet_document'''
 
 
+def _valscope_query(spec):
+    """Evaluate original vs ValScope value-semantics-preserving predicate and aggregate rewrites."""
+    if _VOLATILE & set(_tokens(spec['relation_sql'], quoted_calls=True)
+                       + _tokens(spec['predicate_sql'], quoted_calls=True)):
+        raise ValueError('Known unstable SQL input')
+    if not valscope.verify_value_equivalence()['all_valid']:
+        raise ValueError('ValScope value-semantics equivalence self-check failed')
+    aggregate = spec['aggregate']
+    column = '*' if aggregate['column'] == '*' else ident.quote(aggregate['column'])
+    expression = aggregate['function'].upper() + '(' + column + ')'
+    _agg_name, rewritten_agg = valscope.rewrite_aggregate_expression(aggregate['function'], column)
+    predicate = spec['predicate_sql']
+    _pred_name, rewritten_pred = valscope.rewrite_value_predicate(predicate)
+    return f'''WITH sxc_tlp_relation AS MATERIALIZED (
+      SELECT * FROM ({spec['relation_sql']}) AS sxc_tlp_input LIMIT {ce.ROW_LIMIT + 1}
+    ), sxc_vs_baseline AS MATERIALIZED (
+      SELECT r.*, ({predicate}) AS {_P} FROM sxc_tlp_relation AS r
+    ), sxc_vs_transformed AS MATERIALIZED (
+      SELECT r.*, ({rewritten_pred}) AS {_P} FROM sxc_tlp_relation AS r
+    ), sxc_vs_base_agg AS MATERIALIZED (
+      SELECT {expression} AS value FROM sxc_vs_baseline WHERE {_P}
+    ), sxc_vs_trans_agg AS MATERIALIZED (
+      SELECT {rewritten_agg} AS value FROM sxc_vs_transformed WHERE {_P}
+    ) SELECT json_build_object(
+      'baseline', (SELECT COALESCE(json_agg(row_to_json(e)), '[]'::json) FROM sxc_vs_baseline AS e),
+      'partitioned', (SELECT COALESCE(json_agg(row_to_json(e)), '[]'::json) FROM sxc_vs_transformed AS e),
+      'baseline_aggregate', (SELECT value FROM sxc_vs_base_agg),
+      'partition_aggregate', (SELECT value FROM sxc_vs_trans_agg),
+      'aggregate_type', (SELECT pg_typeof(value)::text FROM sxc_vs_base_agg)
+    )::text AS valscope_document'''
+
+
 def _fetch(conn, fixture, spec, oracle='tlp'):
     if oracle == 'norec':
         inner = _norec_query(spec)
     elif oracle == 'eet':
         inner = _eet_query(spec)
+    elif oracle == 'valscope':
+        inner = _valscope_query(spec)
     else:
         inner = _query(spec)
     sql, params = ce.wrap_sql(inner, fixture)
@@ -428,13 +465,14 @@ def evaluate(conn, fixture, spec, timeout_ms, oracle='tlp'):
         # ordering is irrelevant and every decimal digit remains significant.
         stable = compare(dict(first, partitioned=second['baseline'],
                               partition_aggregate=second['baseline_aggregate']))
-        if oracle == 'eet' and stable['equal']:
+        if oracle in ('eet', 'valscope') and stable['equal']:
             stable = compare(dict(first, baseline=first['partitioned'],
                                   partitioned=second['partitioned'],
                                   baseline_aggregate=first['partition_aggregate'],
                                   partition_aggregate=second['partition_aggregate']))
         if not stable['equal']:
-            raise ValueError('Unstable EET inputs' if oracle == 'eet' else 'Unstable TLP inputs')
+            label = {'eet': 'EET', 'valscope': 'ValScope'}.get(oracle, 'TLP')
+            raise ValueError(f'Unstable {label} inputs')
         if not second_answer['equal']:
             return second_answer
         return answer
@@ -444,9 +482,9 @@ def evaluate_evidence(conn, fixture, spec, timeout_ms, oracle='tlp'):
     """Opt-in private evidence: both complete oracle arms must be stable."""
     from . import tlp_reduction
     with db.read_only(conn, timeout_ms, isolation='repeatable read'):
-        first = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle in ('norec', 'eet') else {}))
+        first = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle in ('norec', 'eet', 'valscope') else {}))
         first_signature = tlp_reduction.signature(first, oracle)
-        second = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle in ('norec', 'eet') else {}))
+        second = _fetch(conn, fixture, spec, **({'oracle': oracle} if oracle in ('norec', 'eet', 'valscope') else {}))
         second_signature = tlp_reduction.signature(second, oracle)
         if oracle == 'norec':
             answer, other = compare_norec(first), compare_norec(second)
@@ -476,8 +514,8 @@ def run(cfg, args, out):
     if cfg is not None:
         raise StageError('tlp: operational configuration is not supported', EXIT_CONFIG)
     oracle = getattr(args, 'oracle', 'tlp')
-    if oracle not in ('tlp', 'norec', 'eet'):
-        raise StageError('tlp: oracle must be tlp, norec or eet', EXIT_CONFIG)
+    if oracle not in ('tlp', 'norec', 'eet', 'valscope'):
+        raise StageError('tlp: oracle must be tlp, norec, eet or valscope', EXIT_CONFIG)
     seed = _integer(args.seed, -(2**63), 2**63 - 1)
     maximum = _integer(args.max_examples, 1, 1000)
     timeout = _integer(args.statement_timeout_ms, 1, 120000)
@@ -540,9 +578,16 @@ def run(cfg, args, out):
         result.not_proven[2] = ('EET materializes the relation and evaluates the original and transformed predicate '
                                 'independently, rechecked for observable stability; this does not prove function '
                                 'immutability or exclude every source of nondeterminism.')
+    elif oracle == 'valscope':
+        result.not_proven[0] = ('A bounded ValScope pass establishes only value-semantics consistency under exact '
+                                'numeric/NULL-preserving rewrites; it proves neither business-query correctness '
+                                'nor operational V1-V5 coverage.')
+        result.not_proven[2] = ('ValScope materializes the relation and evaluates original and value-transformed '
+                                'predicates and aggregates independently, rechecked for observable stability; this '
+                                'does not prove function immutability or exclude every source of nondeterminism.')
     if shrink:
         result.not_proven.append('Reduction preserves only signed row-discrepancy support and aggregate relation '
-            '(TLP/EET), or count-gap direction (NoREC), not the same optimizer bug. Structured search is bounded; '
+            '(TLP/EET/ValScope), or count-gap direction (NoREC), not the same optimizer bug. Structured search is bounded; '
             'replay rechecks accepted steps but does not repeat rejected trials or prove deletion minimality.')
     conn = None
     checked = rows = 0
@@ -559,7 +604,7 @@ def run(cfg, args, out):
         reduction_detail = None
         for index in indices:
             case = replay if replay else make_replay(spec, seed, index, oracle=oracle)
-            extra = {'oracle': oracle} if oracle in ('norec', 'eet') else {}
+            extra = {'oracle': oracle} if oracle in ('norec', 'eet', 'valscope') else {}
             if replay_v2:
                 answer = tlp_reduction.replay(case, evaluator)
                 reduction_detail = tlp_reduction.public(case['search'], replayed=True)
@@ -599,7 +644,8 @@ def run(cfg, args, out):
                    examples=checked, relation_rows=rows,
                    case_index=last['original']['case_index'] if last.get('schema_version') == 2 else last['case_index'],
                    fixture_sha256=last['tables_sha256'], spec_sha256=spec['spec_sha256'], **detail)
-        kind_label = {'norec': 'predicate-count', 'eet': 'expression-equivalence'}.get(oracle, 'partition')
+        kind_label = {'norec': 'predicate-count', 'eet': 'expression-equivalence',
+                      'valscope': 'value-semantics'}.get(oracle, 'partition')
         result.next_safe_action = ('Review bounded synthetic coverage and trusted SQL before treating this as evidence '
                                    f'beyond {kind_label} consistency.')
         return result

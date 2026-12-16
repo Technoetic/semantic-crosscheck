@@ -61,7 +61,7 @@ from pathlib import Path
 import tempfile
 import urllib.parse
 
-from . import owl, semops_shacl, shacl_corpus, shacl_engine
+from . import owl, rudof_shacl, semops_shacl, shacl_corpus, shacl_engine
 from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError
 
 SH = shacl_corpus.SH
@@ -199,6 +199,11 @@ def _engine_tuples(engine, case, home, java, timeout_ms, root):
             if got["status"] != "pass":
                 return got["status"], None, None, got["reason"]
             tuples, conforms = tuple(got["tuples"]), got["conforms"]
+        elif engine == "rudof":
+            got = rudof_shacl.validate(case.data, case.shapes, timeout=max(1, timeout_ms // 1000))
+            if got["status"] != "pass":
+                return got["status"], None, None, got["reason"]
+            tuples, conforms = tuple(got["tuples"]), got["conforms"]
         else:
             got = shacl_engine.validate(case.data, case.shapes,
                                         timeout=max(1, timeout_ms // 1000))
@@ -232,10 +237,12 @@ def run_draft(args, timeout_ms) -> Result:
     if home is not None and not ((home / "lib").is_dir() and list((home / "lib").glob("jena-shacl-*.jar"))):
         home = None
     java = owl.java_executable() if home is not None else None
+    include_rudof = bool(getattr(args, "include_rudof", False))
+    engines = (*ENGINES, "rudof") if include_rudof else ENGINES
     with tempfile.TemporaryDirectory(prefix="sxc-shacl12-") as temporary:
         root = Path(temporary)
         for case in CASES:
-            for engine in ENGINES:
+            for engine in engines:
                 support, tuples, conforms, reason = _engine_tuples(
                     engine, case, home.resolve() if home else None, java, timeout_ms, root)
                 detail = {"support": support, "feature": case.feature, "spec": case.spec,

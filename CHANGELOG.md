@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.55.0] - 2026-12-16
+
+- Add four pure-stdlib SQL verification oracles and guards (zero GPL/external code copied, zero new runtime dependencies):
+  - **ValScope value-semantics oracle** (`valscope.py`, `tlp --oracle valscope`, `valscope:consistency`/`valscope:engine`/`valscope:execution` + `tlp_reduction.py` replay/shrink): evaluates exact numeric/NULL-preserving algebraic rewrites (`+0`, `*1`, `COALESCE`, `CASE` NULL guard) and 3VL-exact value-indicator predicate lifting over one materialized relation (conceptually informed by USENIX OSDI 2026 Best Paper *ValScope*).
+  - **EPSC prepared-statement plan-cache differential check** (`plan_compare.py --prepared-cache`, `plan_compare.prepared_cache`): compares protocol-level prepared execution under `SET LOCAL plan_cache_mode = force_generic_plan` vs `force_custom_plan` inside one `REPEATABLE READ READ ONLY` transaction (conceptually informed by ACM SIGMOD 2026 *EPSC*).
+  - **Radar metadata-stripped raw-table differential check** (`plan_compare.py --raw-metadata`, `plan_compare.raw_metadata`): compares the indexed/analyzed synthetic table against an unindexed, un-analyzed raw temporary table copy (conceptually informed by PVLDB 2024 *Radar*). Default `plan-compare` behavior is unchanged when neither flag is passed.
+  - **Logos tie-sensitive ORDER BY/LIMIT nondeterminism guard** (`population_scope.tie_sensitive_order_scope`): flags Top-K queries whose `ORDER BY` omits a declared unique/primary key tie-breaker or has observed boundary ties (conceptually informed by `arXiv:2608.15709`).
+- Extend PostgreSQL 17/18 catalog and cross-stage drift diagnostics:
+  - Version-gated PostgreSQL 18+ (`>= 180000`) temporal `WITHOUT OVERLAPS`/`PERIOD` constraint inspection (`pg_constraint.conperiod`, returning `0` on PG 17) in `doctor.py` (`temporal_constraints`, `child_temporal_constraints`, and `catalog_warnings`).
+  - Read-only cross-stage snapshot watermark helpers (`runtime_provenance.capture_snapshot_watermark`, `compare_snapshot_watermarks`) using `pg_current_snapshot()` digests and `pg_stat_all_tables` cumulative tuple mutation counters without writing or echoing raw xids/table names.
+- Upgrade SHACL and OWL verification (stdlib-only core):
+  - **Offline SHACL static satisfiability, subsumption and update-impact preflight** (`shacl_preflight.py`, `self-audit --shacl-preflight`, `self_audit:shacl_preflight`): checks configured `[[shapes]]` offline for single/cross-shape unsatisfiable `Decimal` bounds, redundant/subsumed bounds, exact duplicates, and contradictory `pair_form` strict inequality cycles, plus `affected_shapes_for_update()` for incremental re-validation scoping (conceptually informed by `SHACL2FOL` `arXiv:2406.08018` and *SHACL Validation under Graph Updates* `arXiv:2508.00137`).
+  - **ROBOT SLME entailment-preservation cross-check** (`robot.extract_and_verify`, `robot.seed_entailment_diff`, `robot --extract-method ... --verify-extract`, `robot:extract_entailments`): closes the v0.54.0 extract limitation by classifying both the full ontology and extracted module and checking zero lost seed-signature entailments and zero spurious axioms (conceptually informed by `Evee` and SLME conservativity).
+  - **Optional `rudof` fifth SHACL oracle** (`rudof_shacl.py`, `shacl-corpus --shacl12 --include-rudof`): external Rust CLI adapter (`SXC_RUDOF` or `rudof` on PATH, `not_run` when absent) providing an independently maintained second Rust SHACL oracle alongside SemOps without changing the default 4-engine `--shacl12` matrix.
+- Absorb five offline epistemic and triage contracts informed by BioQ and AstroQ (pure stdlib, zero live network calls, default `report` unchanged):
+  - `epistemic_audit.verdict_transferability` (asymmetric `information_value`: `high` on falsification/mismatch vs `snapshot_specific` on finite-snapshot pass; `comparable_to_external_benchmarks = False`) and `evidence_basis_breakdown` (`own_basis` vs `via_basis` and `generated_only_share` with majority warning), attached only under opt-in `report --epistemic-audit`.
+  - `disagreement.validate_stratum_labels` (refuses unknown stratum/enum labels instead of allowing vacuous 0-row passes), `disagreement.clustered_null_guard` (forces `confident = False` / `null_model_misspecified` when i.i.d. assumptions meet shared clusters or lag-1 autocorrelation), and `disagreement.revisit_diff` (generational revisit diff separating newly `revealed` checks from `appeared` regressions, `vanished` resolutions, and `changed` statuses), exposed offline via `self-audit --revisit-before FILE --revisit-after FILE [--fail-on-regression]` (`self_audit:revisit_diff`).
+- Rebuild the deterministic Antigravity package. Zero new runtime dependencies; default `build` and `report` outputs remain byte-identical to `compat_v0_21_1`.
+- [Release notes and verification](docs/releases/v0.55.0.md)
+
 ## [0.54.0] - 2026-12-15
 
 - Add the SemOps Rust SHACL engine as a third SHACL oracle (`semops_shacl.py`, optional `shacl==0.34.2` in `requirements/reason.txt`, MIT OR Apache-2.0), lazily imported with `not_run` when absent. It is the SHACL 1.2 positive control: measured 2026-12-15, `supported` on the draft corpus's `target_where`, `derived_values` and `explicit_shape_target` cases and `unsupported` on `sparql_rule`, where pySHACL, Jena and shacl-engine are unsupported on all four. Documented divergences: Warning-only reports are non-conforming, `sh:resultPath` is filled on node-level constraints, and both decimal bounds are reported on the fixed corpus.
@@ -1432,6 +1452,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.55.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.55.0
 [0.54.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.54.0
 [0.53.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.53.0
 [0.52.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.52.0

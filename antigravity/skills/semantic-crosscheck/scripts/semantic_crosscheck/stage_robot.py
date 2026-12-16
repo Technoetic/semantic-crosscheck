@@ -56,6 +56,9 @@ def prepare_run(args, out):
     if method and method not in robot.EXTRACT_METHODS:
         raise StageError(f"robot: --extract-method must be one of {', '.join(robot.EXTRACT_METHODS)}",
                          EXIT_CONFIG)
+    verify_extract = bool(getattr(args, "verify_extract", False))
+    if verify_extract and not method:
+        raise StageError("robot: --verify-extract requires --extract-method", EXIT_CONFIG)
     fail_on = getattr(args, "report_fail_on", None)
     if fail_on and fail_on not in robot.REPORT_LEVELS:
         raise StageError(f"robot: --report-fail-on must be one of {', '.join(robot.REPORT_LEVELS)}",
@@ -69,6 +72,8 @@ def _optional_ids(args):
         ids.append("robot:verify")
     if getattr(args, "extract_method", None):
         ids.append("robot:extract")
+        if getattr(args, "verify_extract", False):
+            ids.append("robot:extract_entailments")
     if getattr(args, "report_fail_on", None):
         ids.append("robot:report")
     return ids
@@ -152,6 +157,7 @@ def run(cfg, args, out) -> Result:
                             result_files=len(verified["result_files"]),
                             result_file_names=verified["result_files"][:MAX_LISTED])
             method = getattr(args, "extract_method", None)
+            verify_extract = bool(getattr(args, "verify_extract", False))
             if method:
                 from . import naming
                 base = cfg.ontology.iri or naming.DEFAULT_IRI
@@ -159,6 +165,29 @@ def run(cfg, args, out) -> Result:
                 terms += [base + d.name for d in cfg.ontology.defined]
                 if not terms:
                     res.add("robot:extract", "not_run", "ontology", reason="no_seed_terms")
+                    if verify_extract:
+                        res.add("robot:extract_entailments", "not_run", "ontology", reason="no_seed_terms")
+                elif verify_extract:
+                    reasoner = "elk" if profile == "EL" else "hermit"
+                    verified_ext = robot.extract_and_verify(
+                        str(left), method, terms, reasoner=reasoner, exe=exe)
+                    if verified_ext["status"] != "pass":
+                        res.add("robot:extract", verified_ext["status"], "ontology", method=method,
+                                reason="robot_error", exception=verified_ext["reason"])
+                        res.add("robot:extract_entailments", verified_ext["status"], "ontology",
+                                method=method, reasoner=reasoner,
+                                reason="robot_error", exception=verified_ext["reason"])
+                    else:
+                        res.add("robot:extract", "pass", "ontology", method=method,
+                                terms=verified_ext["terms"], module_bytes=verified_ext["module_bytes"])
+                        res.add("robot:extract_entailments",
+                                "pass" if verified_ext["entailments_preserved"] else "fail",
+                                "ontology", method=method, reasoner=reasoner,
+                                terms=verified_ext["terms"],
+                                seed_entailments_lost=verified_ext["seed_entailments_lost"],
+                                spurious_entailments=verified_ext["spurious_entailments"],
+                                lost_axioms=verified_ext["lost_axioms"],
+                                spurious_axioms=verified_ext["spurious_axioms"])
                 else:
                     extracted = robot.extract(str(left), method, terms, exe=exe)
                     if extracted["status"] != "pass":

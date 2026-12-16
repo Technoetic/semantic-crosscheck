@@ -282,3 +282,109 @@ def ordered_window_scope(spec: dict[str, Any]) -> dict[str, Any]:
         "population_inference_valid": inference_valid,
         "caveats": caveats,
     }
+
+
+def _normalize_col_set(items: Any) -> set[str]:
+    if not isinstance(items, (list, tuple, set, frozenset)):
+        return set()
+    return {item.strip().lower() for item in items if isinstance(item, str) and item.strip()}
+
+
+def _normalize_unique_keys(raw: Any) -> list[set[str]]:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    if raw and all(isinstance(item, str) for item in raw):
+        cols = _normalize_col_set(raw)
+        return [cols] if cols else []
+    keys: list[set[str]] = []
+    for entry in raw:
+        cols = _normalize_col_set(entry)
+        if cols:
+            keys.append(cols)
+    return keys
+
+
+def tie_sensitive_order_scope(spec: dict[str, Any]) -> dict[str, Any]:
+    """Detect tie-sensitive ORDER BY / LIMIT nondeterminism (v0.55.0).
+
+    Conceptually informed by Logos (arXiv:2608.15709, 2026): a Top-K query with
+    LIMIT whose ORDER BY columns do not cover a unique/primary key can return
+    different valid rows across engines or plans whenever ties exist at the
+    cutoff boundary. Never echoes column names or SQL text.
+    """
+    if not isinstance(spec, dict):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "has_order_by": False,
+            "has_limit": False,
+            "order_by_column_count": 0,
+            "unique_key_count": 0,
+            "unique_tie_breaker_present": None,
+            "ties_observed": None,
+            "order_deterministic": None,
+            "caveats": ["invalid_spec"],
+        }
+
+    order_cols = _normalize_col_set(spec.get("order_by_columns"))
+    unique_keys = _normalize_unique_keys(spec.get("unique_key_columns"))
+    has_order_by = spec.get("has_order_by") is True or bool(order_cols)
+    has_limit = spec.get("has_limit") is True or (type(spec.get("limit")) is int and spec["limit"] > 0)
+    raw_ties = spec.get("ties_observed")
+    ties_observed: int | None = raw_ties if type(raw_ties) is int and raw_ties >= 0 else None
+
+    unique_tie_breaker_present: bool | None
+    if not has_order_by:
+        unique_tie_breaker_present = False if has_limit else None
+    elif not unique_keys:
+        unique_tie_breaker_present = None
+    else:
+        unique_tie_breaker_present = any(key <= order_cols for key in unique_keys)
+
+    tie_caveat = "observed_ties_at_limit_boundary" if has_limit else "observed_ties_in_order_by"
+    caveats: list[str] = []
+    if has_limit and not has_order_by:
+        caveats.extend(["limit_without_order_by", "tie_sensitive_top_k"])
+        status = "unordered_limit"
+        order_deterministic: bool | None = False
+    elif has_order_by and ties_observed is not None and ties_observed > 0:
+        if unique_tie_breaker_present is False:
+            caveats.append("tie_breaker_missing")
+        elif unique_tie_breaker_present is None:
+            caveats.append("unique_key_undeclared")
+        if has_limit:
+            caveats.append("tie_sensitive_top_k")
+        caveats.append(tie_caveat)
+        status = "tie_sensitive"
+        order_deterministic = False
+    elif has_order_by and unique_tie_breaker_present is True:
+        status = "deterministic"
+        order_deterministic = True
+    elif has_order_by and unique_tie_breaker_present is False:
+        caveats.append("tie_breaker_missing")
+        if has_limit:
+            caveats.append("tie_sensitive_top_k")
+        status = "tie_sensitive"
+        order_deterministic = False
+    elif has_order_by and not unique_keys:
+        caveats.append("unique_key_undeclared")
+        if has_limit:
+            caveats.append("tie_sensitive_top_k")
+        status = "undetermined"
+        order_deterministic = None
+    else:
+        status = "deterministic"
+        order_deterministic = True
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "has_order_by": has_order_by,
+        "has_limit": has_limit,
+        "order_by_column_count": len(order_cols),
+        "unique_key_count": len(unique_keys),
+        "unique_tie_breaker_present": unique_tie_breaker_present,
+        "ties_observed": ties_observed,
+        "order_deterministic": order_deterministic,
+        "caveats": caveats,
+    }

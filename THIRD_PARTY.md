@@ -12,8 +12,9 @@ semantic-crosscheck vendors no third-party code. Its dependencies are installed 
 - optional Apache Jena SHACL, supplied as a separately installed distribution for `shacl-corpus`;
 - the shacl-engine adapter's npm packages, installed with `npm ci --ignore-scripts` from the committed
   `package-lock.json` in `skills/semantic-crosscheck/adapters/shacl-engine/`;
-- optional ELK and Ontop distributions (with the PostgreSQL JDBC driver for Ontop), supplied separately
-  and never bundled; CI downloads the pinned archives and verifies their SHA-256 before use;
+- optional ELK, Ontop (with the PostgreSQL JDBC driver for Ontop) and `rudof` (`rudof-project/rudof`,
+  Apache-2.0 OR MIT) distributions, supplied separately and never bundled; CI downloads the pinned ELK and
+  Ontop archives and verifies their SHA-256 before use;
 - the optional W3C SHACL test suite for `shacl-corpus --w3c-suite` (since 0.9.0), read at test time
   from a separately downloaded w3c/data-shapes checkout (below) and never copied into this repository;
 - the runtimes (Java for HermiT, Node.js for Cube, the PostgreSQL server).

@@ -14,7 +14,7 @@ from . import constraints, counterexample as ce, reduction
 
 VERSION = 2
 LIMIT = 1024 * 1024
-_SOURCES = ('tlp.py', 'tlp_reduction.py', 'eet.py', 'reduction.py', 'constraints.py', 'canon.py', 'db.py')
+_SOURCES = ('tlp.py', 'tlp_reduction.py', 'eet.py', 'valscope.py', 'reduction.py', 'constraints.py', 'canon.py', 'db.py')
 _FIELDS = {'format', 'schema_version', 'synthetic', 'oracle', 'original', 'bindings', 'budget',
            'tables', 'tables_sha256', 'signature', 'trace', 'search'}
 _SEARCH = {'steps', 'accepted', 'shrink_errors', 'invalid_domain_trials', 'minimality_scope',
@@ -46,7 +46,7 @@ def signature(payload, oracle):
         answer = tlp.compare_norec(payload)
         return None if answer['equal'] else {'version': 1, 'oracle': oracle,
             'count_relation': _relation(answer['optimized_count'], answer['reference_count'])}
-    if oracle not in ('tlp', 'eet'):
+    if oracle not in ('tlp', 'eet', 'valscope'):
         raise ValueError('Unsupported reduction oracle')
     answer = tlp.compare(payload)
     if answer['equal']:
@@ -62,12 +62,12 @@ def signature(payload, oracle):
 
 
 def _signature(value, oracle):
-    keys = ({'version', 'oracle', 'bag_support_sha256', 'aggregate_relation'} if oracle in ('tlp', 'eet')
+    keys = ({'version', 'oracle', 'bag_support_sha256', 'aggregate_relation'} if oracle in ('tlp', 'eet', 'valscope')
             else {'version', 'oracle', 'count_relation'})
     if (not isinstance(value, dict) or set(value) != keys or type(value['version']) is not int
             or value['version'] != 1 or value['oracle'] != oracle):
         raise ValueError('Reduction signature')
-    if oracle in ('tlp', 'eet'):
+    if oracle in ('tlp', 'eet', 'valscope'):
         if (not isinstance(value['bag_support_sha256'], str)
                 or not re.fullmatch(r'[a-f0-9]{64}', value['bag_support_sha256'])
                 or value['aggregate_relation'] not in ('equal', 'less', 'greater', 'baseline_null', 'partition_null')):

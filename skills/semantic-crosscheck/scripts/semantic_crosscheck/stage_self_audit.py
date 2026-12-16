@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import seam_assembly, self_audit, sql_anti_cheat
+from . import constraints, disagreement, seam_assembly, self_audit, shacl_preflight, sql_anti_cheat
 from .result import EXIT_CONFIG, Result, StageError
+
+_REVISIT_FILE_LIMIT = 16 * 1024 * 1024
 
 
 def _same_path(left: Path, right: Path) -> bool:
@@ -31,17 +33,40 @@ def prepare_run(args, out) -> None:
     allowlist = getattr(args, "allowlist", None)
     allow_sha = getattr(args, "allowlist_sha256", "")
     anti_cheat = bool(getattr(args, "sql_anti_cheat", False))
+    revisit_before = getattr(args, "revisit_before", None)
+    revisit_after = getattr(args, "revisit_after", None)
+    fail_on_reg = bool(getattr(args, "fail_on_regression", False))
     if (allowlist or allow_sha) and not anti_cheat:
         raise StageError("self-audit: --allowlist and --allowlist-sha256 require --sql-anti-cheat", EXIT_CONFIG)
     if allow_sha and not allowlist:
         raise StageError("self-audit: --allowlist-sha256 requires --allowlist", EXIT_CONFIG)
-    if allowlist and out is not None:
-        allow_path = Path(allowlist)
+    if bool(revisit_before) != bool(revisit_after):
+        raise StageError("self-audit: --revisit-before and --revisit-after must be passed together", EXIT_CONFIG)
+    if fail_on_reg and not revisit_before:
+        raise StageError("self-audit: --fail-on-regression requires --revisit-before and --revisit-after", EXIT_CONFIG)
+    if out is not None:
         out_path = Path(out)
         stage_dir = out_path / "self_audit"
-        for target in (out_path / ".gitignore", stage_dir / "result.json", stage_dir / "result.json.part"):
-            if _same_path(allow_path, target):
-                raise StageError("self-audit: --allowlist cannot alias stage output", EXIT_CONFIG)
+        targets = (out_path / ".gitignore", stage_dir / "result.json", stage_dir / "result.json.part")
+        for opt_name, val in (("--allowlist", allowlist), ("--revisit-before", revisit_before),
+                              ("--revisit-after", revisit_after)):
+            if not val:
+                continue
+            src = Path(val)
+            for target in targets:
+                if _same_path(src, target):
+                    raise StageError(f"self-audit: {opt_name} cannot alias stage output", EXIT_CONFIG)
+
+
+def _read_revisit_json(path_str: str):
+    abs_path = Path(path_str).absolute()
+    if sql_anti_cheat.is_link_or_reparse(abs_path) or not abs_path.is_file():
+        raise ValueError("revisit_file_unavailable")
+    with abs_path.open("rb") as stream:
+        raw = stream.read(_REVISIT_FILE_LIMIT + 1)
+    if not raw or len(raw) > _REVISIT_FILE_LIMIT:
+        raise ValueError("revisit_file_size_limit")
+    return constraints.decode_json(raw.decode("utf-8"))
 
 
 def run(cfg, args, out) -> Result:
@@ -65,11 +90,17 @@ def run(cfg, args, out) -> Result:
     run_falsify = bool(getattr(args, "falsify", False))
     run_anti_cheat = bool(getattr(args, "sql_anti_cheat", False))
     run_seam = bool(getattr(args, "seam_check", False))
-    if not (run_falsify or run_anti_cheat or run_seam):
+    run_shacl_preflight = bool(getattr(args, "shacl_preflight", False))
+    revisit_before = getattr(args, "revisit_before", None)
+    revisit_after = getattr(args, "revisit_after", None)
+    run_revisit = bool(revisit_before and revisit_after)
+    if not (run_falsify or run_anti_cheat or run_seam or run_shacl_preflight or run_revisit):
         run_falsify = True
 
     if run_anti_cheat and cfg is None:
         raise StageError("self-audit: --sql-anti-cheat requires --config", EXIT_CONFIG)
+    if run_shacl_preflight and cfg is None:
+        raise StageError("self-audit: --shacl-preflight requires --config", EXIT_CONFIG)
 
     if run_falsify:
         falsify = self_audit.run_falsification_suite()
@@ -143,5 +174,53 @@ def run(cfg, args, out) -> Result:
             fingerprint_issues=seam["fingerprint_issues"],
             structural_errors=seam["structural_errors"],
         )
+
+    if run_shacl_preflight:
+        preflight = shacl_preflight.analyze_shapes(cfg)
+        res.add(
+            "self_audit:shacl_preflight",
+            "pass" if preflight["passed"] else "fail",
+            "shapes",
+            shapes_analyzed=preflight["shapes_analyzed"],
+            unsatisfiable_count=preflight["unsatisfiable_count"],
+            pair_cycle_count=preflight["pair_cycle_count"],
+            subsumed_count=preflight["subsumed_count"],
+            duplicate_count=preflight["duplicate_count"],
+            unsatisfiable=preflight["unsatisfiable"],
+            pair_cycles=preflight["pair_cycles"],
+            subsumed=preflight["subsumed"],
+            duplicates=preflight["duplicates"],
+        )
+        res.not_proven.append(
+            "self-audit: SHACL static preflight checks numeric bound intervals and property-pair inequality "
+            "cycles offline; it does not evaluate arbitrary custom sql_violation predicates or external RDF shapes"
+        )
+
+    if run_revisit:
+        try:
+            before_doc = _read_revisit_json(revisit_before)
+            after_doc = _read_revisit_json(revisit_after)
+            diff_res = disagreement.revisit_diff(before_doc, after_doc)
+        except (OSError, UnicodeError, ValueError, TypeError):
+            res.add("self_audit:revisit_diff", "error", "", reason="invalid_revisit_json")
+        else:
+            if diff_res["status"] == "invalid_input":
+                res.add("self_audit:revisit_diff", "error", "", reason="invalid_revisit_schema")
+            else:
+                fail_reg = bool(getattr(args, "fail_on_regression", False))
+                status = "fail" if (fail_reg and diff_res["regressed"]) else "pass"
+                res.add(
+                    "self_audit:revisit_diff",
+                    status,
+                    "",
+                    diff_status=diff_res["status"],
+                    regressed=diff_res["regressed"],
+                    new_findings_revealed=diff_res["new_findings_revealed"],
+                    counts=diff_res["counts"],
+                    revealed=diff_res["revealed"][:20],
+                    appeared=diff_res["appeared"][:20],
+                    vanished=diff_res["vanished"][:20],
+                    changed=diff_res["changed"][:20],
+                )
 
     return res

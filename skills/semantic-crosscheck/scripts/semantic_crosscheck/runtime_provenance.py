@@ -476,3 +476,134 @@ def evidence_staleness(recorded, current):
             or recorded.get('start_sha256') != fingerprint or recorded.get('end_sha256') != fingerprint):
         return 'runtime_evidence_changed'
     return None
+
+
+# Read-only PostgreSQL 17/18 cross-stage snapshot watermark & mutation counters.
+# Reads catalog statistics only; never writes and never returns raw xids or table names.
+SNAPSHOT_WATERMARK_SQL = (
+    "SELECT pg_current_snapshot()::text AS snapshot_text, "
+    "COALESCE(COUNT(*), 0)::bigint AS table_count, "
+    "COALESCE(SUM(n_tup_ins), 0)::bigint AS tuple_ins, "
+    "COALESCE(SUM(n_tup_upd), 0)::bigint AS tuple_upd, "
+    "COALESCE(SUM(n_tup_del), 0)::bigint AS tuple_del "
+    "FROM pg_catalog.pg_stat_all_tables "
+    "WHERE schemaname = ANY(:schemas)"
+)
+
+
+def capture_snapshot_watermark(conn, schemas, *, timeout_ms: int = PROBE_TIMEOUT_S * 1000):
+    """Capture read-only pg_current_snapshot() digest and per-schema tuple mutation counters."""
+    schema_list = sorted({s.strip() for s in schemas if isinstance(s, str) and s.strip()})
+    if not schema_list:
+        raise ValueError('schemas must be non-empty')
+    bounded_timeout = max(1, min(int(timeout_ms), PROBE_TIMEOUT_S * 1000))
+    with db.read_only(conn, bounded_timeout, isolation='repeatable read'):
+        rows = db.rows(conn, SNAPSHOT_WATERMARK_SQL, schemas=schema_list)
+    if not rows or len(rows) != 1:
+        raise RuntimeEvidenceError('snapshot_watermark_unavailable')
+    row = rows[0]
+    snap_text = row.get('snapshot_text')
+    if not isinstance(snap_text, str) or not snap_text:
+        raise RuntimeEvidenceError('snapshot_watermark_unavailable')
+    return {
+        'schema_version': 1,
+        'snapshot_sha256': _digest(snap_text, b'sxc-pg-snapshot-v1\0'),
+        'schema_count': len(schema_list),
+        'table_count': int(row.get('table_count', 0)),
+        'tuple_ins': int(row.get('tuple_ins', 0)),
+        'tuple_upd': int(row.get('tuple_upd', 0)),
+        'tuple_del': int(row.get('tuple_del', 0)),
+    }
+
+
+def compare_snapshot_watermarks(before, after):
+    """Compare two snapshot watermarks to detect cross-stage write drift without holding locks.
+
+    Detects cumulative tuple mutations (pg_stat_all_tables n_tup_ins/upd/del)
+    or snapshot-digest movement between stages. Does not claim full MVCC
+    snapshot sharing across stages (PostgreSQL 17/18 requires pg_export_snapshot()
+    + SET TRANSACTION SNAPSHOT across concurrent connections for true sharing).
+    """
+    required = ('snapshot_sha256', 'table_count', 'tuple_ins', 'tuple_upd', 'tuple_del')
+    if (not isinstance(before, dict) or not isinstance(after, dict)
+            or any(k not in before or k not in after for k in required)):
+        return {
+            'schema_version': 1,
+            'status': 'undetermined',
+            'drifted': None,
+            'snapshot_changed': None,
+            'delta_ins': None,
+            'delta_upd': None,
+            'delta_del': None,
+            'shared_snapshot_hint': True,
+            'reason': 'incomplete_watermark',
+        }
+    if (not isinstance(before['snapshot_sha256'], str) or not _HASH.fullmatch(before['snapshot_sha256'])
+            or not isinstance(after['snapshot_sha256'], str) or not _HASH.fullmatch(after['snapshot_sha256'])):
+        return {
+            'schema_version': 1,
+            'status': 'undetermined',
+            'drifted': None,
+            'snapshot_changed': None,
+            'delta_ins': None,
+            'delta_upd': None,
+            'delta_del': None,
+            'shared_snapshot_hint': True,
+            'reason': 'invalid_snapshot_digest',
+        }
+    for key in ('tuple_ins', 'tuple_upd', 'tuple_del', 'table_count'):
+        if (type(before[key]) is not int or type(after[key]) is not int
+                or before[key] < 0 or after[key] < 0):
+            return {
+                'schema_version': 1,
+                'status': 'undetermined',
+                'drifted': None,
+                'snapshot_changed': None,
+                'delta_ins': None,
+                'delta_upd': None,
+                'delta_del': None,
+                'shared_snapshot_hint': True,
+                'reason': 'invalid_counter_type',
+            }
+    delta_ins = after['tuple_ins'] - before['tuple_ins']
+    delta_upd = after['tuple_upd'] - before['tuple_upd']
+    delta_del = after['tuple_del'] - before['tuple_del']
+    snapshot_changed = before['snapshot_sha256'] != after['snapshot_sha256']
+    stats_reset = delta_ins < 0 or delta_upd < 0 or delta_del < 0
+    table_count_changed = after['table_count'] != before['table_count']
+    if stats_reset:
+        return {
+            'schema_version': 1,
+            'status': 'undetermined',
+            'drifted': None,
+            'snapshot_changed': snapshot_changed,
+            'delta_ins': delta_ins,
+            'delta_upd': delta_upd,
+            'delta_del': delta_del,
+            'shared_snapshot_hint': True,
+            'reason': 'pg_stat_reset_detected',
+        }
+    mutated = (delta_ins > 0) or (delta_upd > 0) or (delta_del > 0) or table_count_changed
+    if mutated:
+        status = 'drifted'
+        drifted: bool | None = True
+        reason = 'table_mutations_observed'
+    elif snapshot_changed:
+        status = 'snapshot_advanced'
+        drifted = False
+        reason = 'xid_advanced_without_schema_dml'
+    else:
+        status = 'stable'
+        drifted = False
+        reason = 'no_observed_mutations'
+    return {
+        'schema_version': 1,
+        'status': status,
+        'drifted': drifted,
+        'snapshot_changed': snapshot_changed,
+        'delta_ins': delta_ins,
+        'delta_upd': delta_upd,
+        'delta_del': delta_del,
+        'shared_snapshot_hint': snapshot_changed or mutated,
+        'reason': reason,
+    }

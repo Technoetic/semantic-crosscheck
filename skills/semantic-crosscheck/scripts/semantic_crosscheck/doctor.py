@@ -83,6 +83,18 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
         if ver >= MIN_PG_18
         else "0::integer"
     )
+    temporal_constraints = (
+        "coalesce((SELECT count(*) FROM pg_catalog.pg_constraint con "
+        "WHERE con.conrelid = c.oid AND con.conperiod), 0)::integer"
+        if ver >= MIN_PG_18
+        else "0::integer"
+    )
+    child_temporal_constraints = (
+        "(SELECT count(*) FROM pg_catalog.pg_constraint con "
+        "WHERE con.conrelid IN (SELECT oid FROM parts) AND con.coninhcount = 0 AND con.conperiod)"
+        if ver >= MIN_PG_18
+        else "0"
+    )
     return f"""
     SELECT n.oid IS NOT NULL AS schema_exists, c.oid IS NOT NULL AS table_exists,
            coalesce(c.relkind::text, '') AS relkind,
@@ -121,6 +133,7 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
                      WHERE con.conrelid = c.oid AND con.contype IN ('c', 'f') AND NOT con.convalidated), 0)::integer
              AS unvalidated_constraints,
            {not_enforced} AS not_enforced_constraints,
+           {temporal_constraints} AS temporal_constraints,
            coalesce((SELECT count(*) FROM pg_catalog.pg_trigger t
                      WHERE t.tgrelid = c.oid AND t.tgconstraint <> 0
                        AND t.tgenabled IN ('D', 'R')), 0)::integer
@@ -151,6 +164,7 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
            coalesce(children.child_unlogged_partitions, false) AS child_unlogged_partitions,
            coalesce(children.child_unvalidated_constraints, 0)::integer AS child_unvalidated_constraints,
            coalesce(children.child_not_enforced_constraints, 0)::integer AS child_not_enforced_constraints,
+           coalesce(children.child_temporal_constraints, 0)::integer AS child_temporal_constraints,
            coalesce(children.child_disabled_constraint_triggers, 0)::integer AS child_disabled_constraint_triggers,
            coalesce(children.child_invalid_indexes, 0)::integer AS child_invalid_indexes,
            coalesce(vdeps.view_volatile_functions, 0)::integer AS view_volatile_functions,
@@ -178,6 +192,7 @@ def _privileges_sql(server_version_num: int = MIN_PG) -> str:
                 AND con.coninhcount = 0
                 AND NOT con.convalidated) AS child_unvalidated_constraints,
              {child_not_enforced} AS child_not_enforced_constraints,
+             {child_temporal_constraints} AS child_temporal_constraints,
              (SELECT count(*)
               FROM pg_catalog.pg_trigger t
               WHERE t.tgrelid IN (SELECT oid FROM parts)
@@ -545,6 +560,19 @@ def _index_and_column_warnings(name: str, row: dict) -> list[str]:
             f"entities.{name}: source relation defines {virtual_gen} VIRTUAL generated column(s) in pg_attribute "
             "(attgenerated='v', PostgreSQL 18+); values are recomputed on read rather than stored on disk"
         )
+    temporal = int(row.get("temporal_constraints", 0))
+    if temporal > 0:
+        warnings.append(
+            f"entities.{name}: source relation defines {temporal} temporal WITHOUT OVERLAPS/PERIOD constraint(s) "
+            "in pg_constraint (conperiod=true, PostgreSQL 18+); temporal key semantics require range-aware "
+            "disjointness beyond plain scalar key equality"
+        )
+    child_temporal = int(row.get("child_temporal_constraints", 0))
+    if child_temporal > 0:
+        warnings.append(
+            f"entities.{name}: child partition(s) or inherited relation(s) define {child_temporal} local temporal "
+            "WITHOUT OVERLAPS/PERIOD constraint(s) in pg_constraint (conperiod=true, PostgreSQL 18+)"
+        )
     nondet_colls = int(row.get("nondeterministic_collation_columns", 0))
     if nondet_colls > 0:
         warnings.append(
@@ -691,6 +719,7 @@ def _privileges(conn, cfg, res: Result, hints: dict, server_version_num: int = M
         view_security_barrier = bool(r.get("view_security_barrier", False))
         unvalidated = int(r.get("unvalidated_constraints", 0))
         not_enforced = int(r.get("not_enforced_constraints", 0))
+        temporal = int(r.get("temporal_constraints", 0))
         disabled_trig = int(r.get("disabled_constraint_triggers", 0))
         invalid_indexes = int(r.get("invalid_indexes", 0))
         child_invalid_indexes = int(r.get("child_invalid_indexes", 0))
@@ -701,6 +730,7 @@ def _privileges(conn, cfg, res: Result, hints: dict, server_version_num: int = M
         child_unlogged = bool(r.get("child_unlogged_partitions", False))
         child_unvalidated = int(r.get("child_unvalidated_constraints", 0))
         child_not_enforced = int(r.get("child_not_enforced_constraints", 0))
+        child_temporal = int(r.get("child_temporal_constraints", 0))
         child_disabled_trig = int(r.get("child_disabled_constraint_triggers", 0))
         mismatched_colls = int(r.get("mismatched_column_collations", 0))
         nondet_colls = int(r.get("nondeterministic_collation_columns", 0))
@@ -737,6 +767,8 @@ def _privileges(conn, cfg, res: Result, hints: dict, server_version_num: int = M
                 child_unvalidated_constraints=child_unvalidated,
                 not_enforced_constraints=not_enforced,
                 child_not_enforced_constraints=child_not_enforced,
+                temporal_constraints=temporal,
+                child_temporal_constraints=child_temporal,
                 disabled_constraint_triggers=disabled_trig,
                 child_disabled_constraint_triggers=child_disabled_trig,
                 mismatched_column_collations=mismatched_colls,

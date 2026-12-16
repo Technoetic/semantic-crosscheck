@@ -435,15 +435,17 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/mutation_fixtures.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/naming.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/population_scope.py \
-          skills/semantic-crosscheck/scripts/semantic_crosscheck/disagreement.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/disagreement.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/procutil.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/provenance.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/provenance_fixtures.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/reduction.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/result_contract.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/rudof_shacl.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/seam_assembly.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/search.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/self_audit.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/shacl_preflight.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/sql_anti_cheat.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_build.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_contracts.py \
@@ -451,6 +453,7 @@ jobs:
             skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_demo.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/stage_self_audit.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/tlp_reduction.py \
+            skills/semantic-crosscheck/scripts/semantic_crosscheck/valscope.py \
             skills/semantic-crosscheck/scripts/semantic_crosscheck/witness.py
       - name: sqruff PostgreSQL SQL lint (demo gold queries)
         run: sqruff lint --ignore-local-config --config .sqruff demo/gold

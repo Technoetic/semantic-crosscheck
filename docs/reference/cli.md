@@ -9,7 +9,7 @@
 | 단계 | 입력과 범위 | 단계별 옵션 | 주요 산출물 |
 |---|---|---|---|
 | `measure-oracle` | 원시 행에서 SUM/COUNT를 계산하여 Cube와 비교. 전체 합계, 단일 키 그룹, 기간, 또는 [연결 행 존재 여부에 따른 전체 합계](../measure-oracle-joins.md) 지원. [명세와 한계](../measure-oracle.md). | `--spec FILE`; `--config PATH` 생략 시 `./crosscheck.toml` 필수 | `measure_oracle/result.json` |
-| `plan-compare` | 임시 합성 데이터에서 실제 다른 계획과 전체 행 비교. `--config` 불가. [명세와 한계](../plan-compare.md). | `--spec FILE`, `--dsn-env SXC_TEST_ADMIN_DSN`, `--statement-timeout-ms 1000` | `plan_compare/result.json` |
+| `plan-compare` | 임시 합성 데이터에서 실제 다른 계획과 전체 행 비교. `--config` 불가. [명세와 한계](../plan-compare.md). | `--spec FILE`, `--dsn-env SXC_TEST_ADMIN_DSN`, `--statement-timeout-ms 1000`, `--prepared-cache`, `--raw-metadata` | `plan_compare/result.json` |
 
 둘 다 `--out DIR`·`--quiet`를 지원하고, counts-only `measure_oracle`/`plan_compare` 결과를 쓴다. 기본 report 판정에는 포함되지 않는다. 두 진단의 종료 코드 0은 명시한 범위의 비교 성공, 1은 불일치·미실행(`not_run`), 2는 오류·사용법·명세 오류다. 현재 `plan-compare`의 DSN 누락·연결 실패는 `not_run`(종료 1), `measure-oracle`의 Cube·원시 조회 환경 부족은 오류(종료 2)로 처리한다. 아래 공통 종료 코드 3의 환경 부족 규약을 두 진단에 그대로 적용하지 않는다.
 
@@ -35,14 +35,14 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `boundary-schema` | 선언한 단일 스칼라 SQL 비교의 정확한 경계값·NULL에서 기존 witness-v1 스키마를 생성하는 오프라인 실험 | `--spec FILE` | `boundary_schema/result.json`, `boundary_schema/witness-schema.json` |
 | `semantic-preflight` | Offline authored business-definition and structured-plan consistency | `--contract FILE`, `--plan FILE`, `--reject-semi-additive`; explicit `--config FILE` required | `semantic_preflight/result.json` |
 | `sql-structure` | Optional offline PostgreSQL17 AST comparison with authored structural expectations | `--sql FILE`, `--expect FILE`; optional `--out DIR`, `--quiet`; no `--config` | `sql_structure/result.json` |
-| `tlp` | 참·거짓·NULL 분할 검사. 0.10.0부터 선택형 NoREC 조건 건수 비교, 0.52.0부터 3값 논리 보존 EET 식 등가 비교 | `--spec FILE`, `--oracle tlp\|norec\|eet`, `--dsn-env NAME`, `--seed N`, `--max-examples N`, `--statement-timeout-ms N`, `--replay FILE`, `--shrink`, `--max-shrink-steps N` | `tlp/result.json`, `tlp/fixture.json` |
-| `shacl-corpus` | 독립 기대 결과와 pySHACL·Apache Jena의 합성 보고서 비교. 0.9.0부터는 W3C SHACL 시험 모음 core의 프로필 안 사례도 W3C 기대 보고서와 비교 | `--jena-home DIR`, `--timeout-ms N`, `--w3c-suite [DIR]`, `--allow-unpinned-suite`, `--shacl12`, `--shacl12-suite [DIR]` | `shacl_corpus/result.json` |
+| `tlp` | 참·거짓·NULL 분할 검사. 0.10.0부터 선택형 NoREC 조건 건수 비교, 0.52.0부터 3값 논리 보존 EET 식 등가 비교, 0.55.0부터 ValScope 값 의미론 비교 | `--spec FILE`, `--oracle tlp\|norec\|eet\|valscope`, `--dsn-env NAME`, `--seed N`, `--max-examples N`, `--statement-timeout-ms N`, `--replay FILE`, `--shrink`, `--max-shrink-steps N` | `tlp/result.json`, `tlp/fixture.json` |
+| `shacl-corpus` | 독립 기대 결과와 pySHACL·Apache Jena의 합성 보고서 비교. 0.9.0부터는 W3C SHACL 시험 모음 core의 프로필 안 사례도 W3C 기대 보고서와 비교 | `--jena-home DIR`, `--timeout-ms N`, `--w3c-suite [DIR]`, `--allow-unpinned-suite`, `--shacl12`, `--include-rudof`, `--shacl12-suite [DIR]` | `shacl_corpus/result.json` |
 | `expect` | 전용 fixture DB에서 gold SQL·Cube를 실행해 `[[gold.expect]]`의 문자 그대로 기대 행과 비교 | `--allow-fixture-database`, `--dsn-env NAME` | `expect/result.json`, `expect/build/`, `expect/cube/`, `expect/server.log` |
 | `ontop` | Ontop SPARQL→SQL 멤버십 답변과 직접 SQL 키 대조 | `--entity NAME`, `--properties FILE` | `ontop/result.json` |
-| `robot` | ROBOT으로 두 설정 파일이 만드는 온톨로지를 대조하고 프로파일·SPARQL 규칙을 검사 | `--other-config FILE`, `--profile auto\|EL\|QL\|RL\|DL`, `--verify-queries FILE\|DIR`, `--extract-method BOT\|TOP\|STAR`, `--report-fail-on ERROR\|WARN\|INFO\|none` | `robot/result.json` |
+| `robot` | ROBOT으로 두 설정 파일이 만드는 온톨로지를 대조하고 프로파일·SPARQL 규칙을 검사 | `--other-config FILE`, `--profile auto\|EL\|QL\|RL\|DL`, `--verify-queries FILE\|DIR`, `--extract-method BOT\|TOP\|STAR`, `--verify-extract`, `--report-fail-on ERROR\|WARN\|INFO\|none` | `robot/result.json` |
 | `rdfunit` | 스키마에서 유도한 최소 개수 테스트로 빈 레이어를 실패시킴 | `--minimum N` | `rdfunit/result.json` |
 | `contracts` | `crosscheck.toml`·gold SQL 명세 SHA-256 잠금·드리프트 검사·경로 이동 | `--snapshot FILE`, `--force`, `--check FILE`, `--move FILE`, `--gold-id ID`, `--to-sql PATH` | `contracts/result.json` |
-| `self-audit` | 오프라인 음의 대조군 변조 거부·AST assert·SQL 안티치트·단계 경계 조립 검사 | `--falsify`, `--forbid-optimize`, `--sql-anti-cheat`, `--allowlist FILE`, `--allowlist-sha256 HEX`, `--seam-check` | `self_audit/result.json` |
+| `self-audit` | 오프라인 음의 대조군 변조 거부·AST assert·SQL 안티치트·단계 경계 조립·SHACL 정적 사전 점검·재방문 diff 검사 | `--falsify`, `--forbid-optimize`, `--sql-anti-cheat`, `--allowlist FILE`, `--allowlist-sha256 HEX`, `--seam-check`, `--shacl-preflight`, `--revisit-before FILE`, `--revisit-after FILE`, `--fail-on-regression` | `self_audit/result.json` |
 | `data-rules` | 데이터 규칙을 PostgreSQL과 독립 Python으로 각각 평가해 같은지 확인하고, 규칙별 뷰와 문제 품번 뷰를 검증 | `--rule ID` | `data_rules/result.json`, `data_rules/rules.sql` |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.

@@ -10,7 +10,7 @@
 PostgreSQL 17 이상의 부모·자식 계층 데이터(예: BOM)에 대한 데이터 규칙·OWL 분류·Cube 시맨틱 레이어를 설정 하나로 정의하고,<br/>
 이 계층들이 같은 답을 내는지 확인하려는 팀과 그 검증을 맡은 코딩 에이전트(Claude Code · Codex · Antigravity CLI)를 위한 검증 도구입니다.
 
-[![Release](https://img.shields.io/badge/Release-v0.54.0-0D9488?style=for-the-badge)](docs/releases/v0.54.0.md)
+[![Release](https://img.shields.io/badge/Release-v0.55.0-0D9488?style=for-the-badge)](docs/releases/v0.55.0.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/Technoetic/semantic-crosscheck/tests.yml?branch=main&style=for-the-badge&label=CI&logo=github)](https://github.com/Technoetic/semantic-crosscheck/actions/workflows/tests.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-8B5CF6?style=for-the-badge)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-Plugin-191919?style=for-the-badge&logo=anthropic&logoColor=white)](#claude-code)
@@ -214,7 +214,7 @@ Cube는 항상 Tesseract SQL 플래너(`CUBEJS_TESSERACT_SQL_PLANNER=true`)로 �
 기본 브랜치를 따라가는 설치입니다. 특정 릴리스 태그로 고정하려면 해당 태그를 복제한 뒤 로컬 경로를 등록합니다.
 
 ```bash
-git clone --branch v0.54.0 --depth 1 https://github.com/Technoetic/semantic-crosscheck.git
+git clone --branch v0.55.0 --depth 1 https://github.com/Technoetic/semantic-crosscheck.git
 ```
 
 ```text
@@ -237,7 +237,7 @@ git clone --branch v0.54.0 --depth 1 https://github.com/Technoetic/semantic-cros
 릴리스 태그를 고정해 등록합니다.
 
 ```text
-codex plugin marketplace add Technoetic/semantic-crosscheck --ref v0.54.0
+codex plugin marketplace add Technoetic/semantic-crosscheck --ref v0.55.0
 codex plugin add semantic-crosscheck@semantic-crosscheck-local
 ```
 
@@ -249,7 +249,7 @@ Windows PowerShell에서 실행 정책 때문에 `codex.ps1`이 거부되면 두
 릴리스 태그의 `antigravity` 하위 폴더를 지정해 설치합니다. 저장소 루트는 Claude Code 형식으로 변환되므로 반드시 `/antigravity` 경로를 사용합니다.
 
 ```text
-agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.54.0/antigravity
+agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.55.0/antigravity
 ```
 
 공용 스킬 `semantic-crosscheck`와 28개 `/xc-*` 명령 스킬, Python 엔진, Cube 1.8.3 어댑터, 고정 `requirements/`, `demo/`, `examples/`가 함께 설치됩니다. 설치 확인·한계·갱신 절차는 [Antigravity CLI 사용 안내](docs/antigravity.md)를 참고합니다.
@@ -265,7 +265,7 @@ agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.54.
    python -m pip install -r "<plugin root>/requirements/reason.txt"
    ```
 
-   `<plugin root>` 예: `~/.claude/plugins/cache/semantic-crosscheck/semantic-crosscheck/0.54.0`, `~/.codex/plugins/cache/semantic-crosscheck-local/semantic-crosscheck/0.54.0`, `~/.gemini/config/plugins/semantic-crosscheck`. 패키지가 없으면 `/xc-doctor`가 실제 경로에 맞는 설치 명령을 안내합니다.
+   `<plugin root>` 예: `~/.claude/plugins/cache/semantic-crosscheck/semantic-crosscheck/0.55.0`, `~/.codex/plugins/cache/semantic-crosscheck-local/semantic-crosscheck/0.55.0`, `~/.gemini/config/plugins/semantic-crosscheck`. 패키지가 없으면 `/xc-doctor`가 실제 경로에 맞는 설치 명령을 안내합니다.
 2. psql을 사용하는 superuser가 `docs/setup-roles.sql`로 **loader·check 역할**을 만듭니다.
 3. Java를 `PATH`에 추가하거나 `SXC_JAVA`를 지정합니다.
 4. Node.js와 npm을 준비하고 `/xc-install` 또는 `sxc.py cube-install`로 **Cube 어댑터**를 한 번 설치합니다.
@@ -676,20 +676,20 @@ Cube의 기본 오류 로그에는 오류 클래스·코드·대략적인 범주
 <a id="development"></a>
 ## 🧪 검증 근거와 개발
 
-| v0.54.0의 확인 근거 | 범위 |
+| v0.55.0의 확인 근거 | 범위 |
 |---|---|
-| [릴리스 검증 JSON](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.54.0/verification.json) | 공개 커밋과 CI 실행 기록을 대조하고 실행·건너뜀·실패 건수를 확인합니다. |
+| [릴리스 검증 JSON](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.55.0/verification.json) | 공개 커밋과 CI 실행 기록을 대조하고 실행·건너뜀·실패 건수를 확인합니다. |
 | [GitHub Actions](https://github.com/Technoetic/semantic-crosscheck/actions/workflows/tests.yml) | 운영체제·Python 버전별 단위 검사, PostgreSQL·HermiT·Cube 통합, 정적 검사와 배포 파일 검사를 실행합니다. |
 | 통합 검사 | 정상 데모와 오류 데모가 예상한 종료 코드를 반환하는지 확인합니다. 통합 테스트가 비어 있거나 건너뛴 검사·실패·오류가 있으면 작업이 실패합니다. |
 | 데이터 규칙 | PostgreSQL에서 실행한 SQL 결과를 독립 Python 평가 및 직접 작성한 기대 결과와 대조합니다. SQL을 의도적으로 바꿔 `rule_xcheck:<id>`가 차이를 잡는지도 확인합니다. |
-| 배포 파일 | [소스 ZIP](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.54.0/semantic-crosscheck-0.54.0.zip) · [SHA256SUMS](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.54.0/SHA256SUMS) |
+| 배포 파일 | [소스 ZIP](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.55.0/semantic-crosscheck-0.55.0.zip) · [SHA256SUMS](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.55.0/SHA256SUMS) |
 
 검증할 때는 위 ZIP과 같은 버전의 `SHA256SUMS`를 받아 ZIP의 SHA-256을 대조합니다. GitHub가 자동 생성하는 **Source code** 압축 파일에는 이 체크섬을 적용할 수 없습니다. 릴리스의 실행 기록은 태그와 커밋을 확인하고 읽으세요. 이전 버전의 검증 결과는 해당 버전에만 적용됩니다.
 
 v0.31.1부터 릴리스 ZIP은 커밋 시각(`SOURCE_DATE_EPOCH`)의 UTC 시각, 정렬된 POSIX 경로, 고정 Unix 메타데이터(`create_system = 3`), deflate `-9`를 쓰는 `tools/build_release_zip.py`로 만듭니다. 명령에 적힌 태그가 있는 clone에서 아래 명령을 실행하면 `TZ=KST-9`, `TZ=UTC0`, `TZ=EST5` 등 시간대와 무관하게 같은 SHA-256의 ZIP이 생성됩니다. 다른 Python·zlib 버전에서의 바이트 동일성은 주장하지 않습니다. (v0.31.0 이하 과거 릴리스는 `TZ=KST-9 git archive --format=zip -9`로 생성했습니다.)
 
 ```bash
-python tools/build_release_zip.py --ref v0.54.0 -o semantic-crosscheck-0.54.0.zip
+python tools/build_release_zip.py --ref v0.55.0 -o semantic-crosscheck-0.55.0.zip
 ```
 
 확인 기록(2026-11-11, v0.22.0 자산): git 2.55.0(Windows), 시간대 UTC+9에서 버전이 0.22.0인 당시 `git archive` 명령의 결과는 게시된 `semantic-crosscheck-0.22.0.zip`과 바이트 단위로 같았고, SHA-256이 같은 릴리스의 SHA256SUMS 값과 일치했습니다. 이 기록은 그 자산 하나에 대한 것이며, 위 명령의 버전을 바꿀 때 함께 바꾸지 않습니다.
@@ -750,22 +750,22 @@ CI는 전체 이력을 가진 clone의 작업 트리·이력을 일반 패턴과
 
 **MIT** · [LICENSE](LICENSE). 런타임 의존성을 저장소에 포함하지 않으며 의존성 라이선스는 [THIRD_PARTY.md](THIRD_PARTY.md)에 정리했습니다.
 
-[설계 문서](docs/design.md) · [설정 레퍼런스](skills/semantic-crosscheck/references/config.md) · [데이터 규칙](docs/data-rules.md) · [인식론 감사](docs/epistemic-audit.md) · [신뢰 게이트](docs/trust-gates.md) · [Antigravity CLI 안내](docs/antigravity.md) · [문제와 함정](skills/semantic-crosscheck/references/pitfalls.md) · [변경 이력](CHANGELOG.md) · [v0.54.0 릴리스 노트](docs/releases/v0.54.0.md)
+[설계 문서](docs/design.md) · [설정 레퍼런스](skills/semantic-crosscheck/references/config.md) · [데이터 규칙](docs/data-rules.md) · [인식론 감사](docs/epistemic-audit.md) · [신뢰 게이트](docs/trust-gates.md) · [Antigravity CLI 안내](docs/antigravity.md) · [문제와 함정](skills/semantic-crosscheck/references/pitfalls.md) · [변경 이력](CHANGELOG.md) · [v0.55.0 릴리스 노트](docs/releases/v0.55.0.md)
 
 <div align="center">
 
 **한 계층의 설명을 믿기 전에, 다른 계층의 답과 대조합니다.**
 
-[빠른 시작으로 이동 ↑](#quick-start-with-the-demo) · [GitHub 릴리스](https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.54.0)
+[빠른 시작으로 이동 ↑](#quick-start-with-the-demo) · [GitHub 릴리스](https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.55.0)
 
 </div>
 
 <a id="recent-changes"></a>
 ## 최근 변경
 
-**[v0.54.0 릴리스 노트](docs/releases/v0.54.0.md)** · [전체 변경 이력](CHANGELOG.md)
+**[v0.55.0 릴리스 노트](docs/releases/v0.55.0.md)** · [전체 변경 이력](CHANGELOG.md)
 
-[신뢰 게이트](docs/trust-gates.md)로 `crosscheck.toml`·gold SQL 명세 잠금·드리프트 감시(`/xc-contracts`, `report --spec-lock`), 오프라인 음의 대조군 자기 반증·AST `assert` 위생·어휘 SQL 안티치트·단계 경계 조립 검사(`/xc-self-audit`), `report --epistemic-audit` 활성 TCB 공시, 그리고 3값 논리 보존 식 등가 오라클(`tlp --oracle eet`)을 추가했습니다. [이번 릴리스의 검증 자료](#development)에서 실행 기록과 체크섬을 확인할 수 있습니다.
+ValScope 값 의미론 SQL 오라클(`tlp --oracle valscope`), EPSC 준비 구문 계획 캐시·Radar 무메타데이터 원시 테이블 대조(`plan-compare --prepared-cache --raw-metadata`), Logos 동률 민감 `ORDER BY`/`LIMIT` 가드, PostgreSQL 17/18 스냅샷 워터마크·시간적 `WITHOUT OVERLAPS` 카탈로그 점검, 오프라인 SHACL 정적 만족가능성·변경 영향 사전 점검(`self-audit --shacl-preflight`), ROBOT SLME 모듈 함의 보존 검증(`robot --verify-extract`), 선택형 `rudof` 제5 SHACL 오라클(`shacl-corpus --shacl12 --include-rudof`), 그리고 BioQ/AstroQ 기반 인식론 전이성·근거 분해·세대별 재방문 diff(`self-audit --revisit-before/--revisit-after`)를 추가했습니다. [이번 릴리스의 검증 자료](#development)에서 실행 기록과 체크섬을 확인할 수 있습니다.
 
 | 확인하려는 내용 | 관련 문서 |
 |---|---|
@@ -789,4 +789,4 @@ CI는 전체 이력을 가진 clone의 작업 트리·이력을 일반 패턴과
 
 설정 하나로 PostgreSQL의 계층·규칙, SHACL, OWL·HermiT, Cube 모델을 만들고 서로와 gold SQL을 비교합니다. `not_run`은 통과가 아니며, 전체 판정은 `report`와 `not_proven`을 함께 읽습니다. 원본 조회와 생성 스키마 기록을 분리하고, 데모 적재는 별도의 loader 역할을 사용합니다. 0.22.0부터 선택 단계 `data-rules`가 별도 규칙 파일의 데이터 규칙을 PostgreSQL과 독립 Python으로 두 번 평가해 둘이 같을 때만 판정하며, 찾은 키는 출력 스키마의 뷰에서 사용자와 함께 조회합니다.
 
-요구 환경은 **Python 3.11 이상 · PostgreSQL 17 이상 · Java 11 이상 · Node.js 22 이상**입니다. Linux Cube에는 **glibc 2.34** 이상(x64), 2.30 이상(arm64)이 필요합니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)입니다. Claude Code · Codex · Antigravity CLI 설치 태그는 **v0.54.0**, 라이선스는 MIT입니다.
+요구 환경은 **Python 3.11 이상 · PostgreSQL 17 이상 · Java 11 이상 · Node.js 22 이상**입니다. Linux Cube에는 **glibc 2.34** 이상(x64), 2.30 이상(arm64)이 필요합니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)입니다. Claude Code · Codex · Antigravity CLI 설치 태그는 **v0.55.0**, 라이선스는 MIT입니다.

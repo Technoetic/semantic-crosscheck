@@ -1702,3 +1702,301 @@ def serving_freshness_audit(spec: dict[str, Any]) -> dict[str, Any]:
         "guards_incomplete": incomplete,
         "caveats": caveats,
     }
+
+
+def validate_stratum_labels(requested: Any, valid_domain: Any) -> dict[str, Any]:
+    """Refuse unknown stratum/enum labels instead of letting typos pass with 0 rows (v0.55.0).
+
+    Informed by BioQ `/api/v1/variant` unknown-label refusal: returns counts
+    and closed-enum status without echoing raw label strings.
+    """
+    if not isinstance(requested, (list, tuple, set, frozenset)) or not isinstance(
+        valid_domain, (list, tuple, set, frozenset)
+    ):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "invalid_input",
+            "valid": False,
+            "requested_count": 0,
+            "valid_domain_size": 0,
+            "matched_count": 0,
+            "unknown_count": 0,
+            "caveats": ["invalid_stratum_inputs"],
+        }
+    domain = {item for item in valid_domain if isinstance(item, str) and item.strip()}
+    req_list = [item for item in requested if isinstance(item, str) and item.strip()]
+    invalid_type_count = len(requested) - len(req_list)
+    if not domain:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "empty_domain",
+            "valid": False,
+            "requested_count": len(requested),
+            "valid_domain_size": 0,
+            "matched_count": 0,
+            "unknown_count": len(requested),
+            "caveats": ["empty_valid_domain", "refuse_vacuous_zero_row_pass"],
+        }
+    req_unique = set(req_list)
+    matched = req_unique & domain
+    unknown_count = len(req_unique - domain) + invalid_type_count
+    valid = bool(req_list) and unknown_count == 0
+    caveats: list[str] = []
+    if not req_list and invalid_type_count == 0:
+        caveats.append("no_labels_requested")
+        status = "empty_request"
+    elif unknown_count > 0:
+        caveats.extend(["unknown_stratum_label", "refuse_vacuous_zero_row_pass"])
+        status = "unknown_stratum_label"
+    else:
+        status = "valid"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "valid": valid,
+        "requested_count": len(requested),
+        "valid_domain_size": len(domain),
+        "matched_count": len(matched),
+        "unknown_count": unknown_count,
+        "caveats": caveats,
+    }
+
+
+def clustered_null_guard(spec: dict[str, Any]) -> dict[str, Any]:
+    """Force `confident=False` when i.i.d. null assumptions fail under clustering or autocorrelation (v0.55.0).
+
+    Informed by AstroQ `/periodogram` and `/tess/pixels` (`confident=false`
+    guard against red-noise/correlated-noise false positives under white-noise
+    null models). Returns counts, rounded dimensionless estimates and closed
+    labels only.
+    """
+    if not isinstance(spec, dict):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "confident": False,
+            "null_model": "unknown",
+            "design_effect_estimate": None,
+            "caveats": ["invalid_spec"],
+        }
+    raw_model = spec.get("null_model", "iid")
+    null_model = raw_model if isinstance(raw_model, str) and raw_model in ("iid", "clustered", "block_bootstrap") else "unknown"
+    raw_n = spec.get("sample_count")
+    raw_clusters = spec.get("cluster_count")
+    raw_eff = spec.get("effective_sample_size")
+    raw_rho = spec.get("autocorrelation_lag1")
+    raw_max_rho = spec.get("max_autocorrelation")
+    rho = _value(raw_rho)
+    max_rho = _value(raw_max_rho)
+
+    n_valid = type(raw_n) is int and raw_n > 0
+    if null_model == "unknown" or not n_valid:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "confident": False,
+            "null_model": null_model,
+            "design_effect_estimate": None,
+            "caveats": ["invalid_or_missing_sample_metadata"],
+        }
+    n = int(raw_n)
+
+    def _undetermined(caveat: str) -> dict[str, Any]:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "undetermined",
+            "confident": False,
+            "null_model": null_model,
+            "design_effect_estimate": None,
+            "caveats": [caveat],
+        }
+
+    if raw_max_rho is not None:
+        if max_rho is None or max_rho < 0.0 or max_rho >= 1.0:
+            return _undetermined("invalid_max_autocorrelation")
+        threshold = max_rho
+    else:
+        threshold = 0.2
+
+    cluster_val: int | None = None
+    if raw_clusters is not None:
+        if type(raw_clusters) is not int or raw_clusters <= 0:
+            return _undetermined("invalid_cluster_count")
+        if raw_clusters > n:
+            return _undetermined("cluster_count_exceeds_sample_count")
+        cluster_val = raw_clusters
+
+    if raw_rho is not None:
+        if rho is None or abs(rho) > 1.0:
+            return _undetermined("invalid_or_out_of_range_autocorrelation")
+
+    eff_val: float | None = None
+    if raw_eff is not None:
+        eff_val = _value(raw_eff)
+        if eff_val is None or eff_val <= 0.0 or eff_val > n:
+            return _undetermined("invalid_effective_sample_size")
+
+    caveats: list[str] = []
+
+    design_effect = 1.0
+    if cluster_val is not None and cluster_val < n:
+        design_effect = max(design_effect, n / float(cluster_val))
+        caveats.append("shared_cluster_dependence")
+    if rho is not None and abs(rho) > threshold:
+        # Bartlett effective-sample factor (1 + |rho|) / (1 - |rho|), capped cleanly.
+        denom = max(1.0 - abs(rho), 1e-6)
+        design_effect = max(design_effect, (1.0 + abs(rho)) / denom)
+        caveats.append("autocorrelation_exceeds_threshold")
+    if eff_val is not None and eff_val > 0.0 and eff_val < 0.5 * n:
+        design_effect = max(design_effect, n / eff_val)
+        caveats.append("low_effective_sample_size")
+
+    misspecified = null_model == "iid" and bool(caveats)
+    if misspecified:
+        caveats.append("null_model_misspecified")
+        status = "null_model_misspecified"
+        confident = False
+    elif null_model == "iid":
+        status = "iid_assumptions_unflagged"
+        confident = True
+    else:
+        status = "dependence_aware_null"
+        confident = True
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "confident": confident,
+        "null_model": null_model,
+        "design_effect_estimate": round(design_effect, 6),
+        "caveats": caveats,
+    }
+
+
+_EXECUTED_STATUSES = frozenset({"pass", "fail", "error"})
+_VALID_CHECK_STATUSES = frozenset({"pass", "fail", "error", "not_run"})
+
+
+def _extract_check_statuses(doc: Any) -> dict[str, str] | None:
+    """Extract `{check_id: status}` from a stage `result.json` or `report.json`."""
+    if not isinstance(doc, dict):
+        return None
+    out: dict[str, str] = {}
+    if isinstance(doc.get("checks"), list):
+        for item in doc["checks"]:
+            if not isinstance(item, dict):
+                return None
+            cid = item.get("id")
+            st = item.get("status")
+            if not isinstance(cid, str) or not cid or st not in _VALID_CHECK_STATUSES or cid in out:
+                return None
+            out[cid] = st
+        return out
+    if isinstance(doc.get("stages"), dict):
+        for stage_name, stage_info in doc["stages"].items():
+            if not isinstance(stage_name, str) or not isinstance(stage_info, dict):
+                return None
+            st = stage_info.get("status")
+            if st in _VALID_CHECK_STATUSES:
+                out[f"stage:{stage_name}"] = st
+        return out
+    return None
+
+
+def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
+    """Classify check-level changes across two runs into generational revisit buckets (v0.55.0).
+
+    Informed by AstroQ `/revisit` and `/revisit/ladder`: explicitly separates
+    newly observed in-scope checks (`revealed`: absent or `not_run` in `before`,
+    executed in `after`) from true regressions (`appeared`: `pass` -> `fail`/`error`),
+    resolutions (`vanished`: `fail`/`error` -> `pass`), other transitions
+    (`changed`), and `unchanged` checks. Emits structural check IDs and counts
+    only, never row values.
+    """
+    before_map = _extract_check_statuses(before_doc)
+    after_map = _extract_check_statuses(after_doc)
+    if before_map is None or after_map is None:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "invalid_input",
+            "regressed": False,
+            "new_findings_revealed": False,
+            "counts": {
+                "revealed": 0,
+                "revealed_pass": 0,
+                "revealed_fail": 0,
+                "revealed_error": 0,
+                "appeared": 0,
+                "vanished": 0,
+                "changed": 0,
+                "unchanged": 0,
+            },
+            "revealed": [],
+            "appeared": [],
+            "vanished": [],
+            "changed": [],
+        }
+
+    revealed: list[dict[str, str]] = []
+    revealed_pass = 0
+    revealed_fail = 0
+    revealed_error = 0
+    appeared: list[dict[str, str]] = []
+    vanished: list[dict[str, str]] = []
+    changed: list[dict[str, str]] = []
+    unchanged = 0
+
+    for cid in sorted(set(before_map) | set(after_map)):
+        b_st = before_map.get(cid, "absent")
+        a_st = after_map.get(cid, "absent")
+        if b_st == a_st:
+            unchanged += 1
+            continue
+        if b_st in ("absent", "not_run") and a_st in _EXECUTED_STATUSES:
+            revealed.append({"check_id": cid, "before": b_st, "after": a_st})
+            if a_st == "pass":
+                revealed_pass += 1
+            elif a_st == "fail":
+                revealed_fail += 1
+            else:
+                revealed_error += 1
+        elif b_st == "pass" and a_st in ("fail", "error"):
+            appeared.append({"check_id": cid, "before": b_st, "after": a_st})
+        elif b_st in ("fail", "error") and a_st == "pass":
+            vanished.append({"check_id": cid, "before": b_st, "after": a_st})
+        else:
+            changed.append({"check_id": cid, "before": b_st, "after": a_st})
+
+    regressed = len(appeared) > 0
+    new_findings_revealed = (revealed_fail + revealed_error) > 0
+    if regressed:
+        status = "regressed"
+    elif new_findings_revealed:
+        status = "revealed_findings"
+    elif vanished:
+        status = "improved"
+    elif revealed or changed:
+        status = "changed"
+    else:
+        status = "unchanged"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "regressed": regressed,
+        "new_findings_revealed": new_findings_revealed,
+        "counts": {
+            "revealed": len(revealed),
+            "revealed_pass": revealed_pass,
+            "revealed_fail": revealed_fail,
+            "revealed_error": revealed_error,
+            "appeared": len(appeared),
+            "vanished": len(vanished),
+            "changed": len(changed),
+            "unchanged": unchanged,
+        },
+        "revealed": revealed,
+        "appeared": appeared,
+        "vanished": vanished,
+        "changed": changed,
+    }

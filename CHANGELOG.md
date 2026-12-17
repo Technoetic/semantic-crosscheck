@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.56.0] - 2026-12-17
+
+- Add the Morph-KGC RML materialization oracle (`morph_kgc.py`, `morph-kgc` diagnostic): three fixed synthetic RML cases (CSV hierarchy, JSON typed literal, CSV join) materialized through an external Morph-KGC 2.10.0 (Apache-2.0, `SXC_MORPH_KGC_PYTHON`; `not_run` when absent) and compared as normalized N-Triples sets against independently authored expectations. The upstream RML test-case corpus (`kg-construct/rml-core`) is CC-BY-SA-4.0, so no corpus files are vendored. Morph-KGC conflicts with the reason requirements and is never a declared dependency.
+- Add the ODCS export diagnostic (`odcs.py`, `odcs --config FILE --export FILE`): deterministic Open Data Contract Standard v3.2.0 YAML export of entities, measures (`semanticType: measure` with synonyms) and numeric shape bounds (generated SQL quality checks; trusted SQL text, row values and credentials are never exported), linted by the external datacontract-cli 1.2.12 (MIT, `SXC_DATACONTRACT` or PATH; `not_run` when absent).
+- Move the Cube adapter pin from 1.8.3 to 1.8.41: the signed/SBOM attestation line (since 1.8.36) while all five native fallback assets still ship (darwin-x64 disappears in 1.8.42), and without the unmaintained `decompress` dependency (CVE-2026-53486). Native asset sizes and SHA-256 values were measured from the downloaded v1.8.41 release assets; operator image-attestation verification is documented in THIRD_PARTY.md.
+- Move reason pins: SemOps `shacl` 0.34.2 to 0.35.0 and pySHACL 0.40.1 to 0.40.2.
+- Rebuild the deterministic Antigravity package (31 skills). Zero new runtime dependencies; default `build` and `report` outputs remain byte-identical to `compat_v0_21_1`.
+- [Release notes and verification](docs/releases/v0.56.0.md)
+
 ## [0.55.0] - 2026-12-16
 
 - Add four pure-stdlib SQL verification oracles and guards (zero GPL/external code copied, zero new runtime dependencies):
@@ -1452,6 +1461,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.56.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.56.0
 [0.55.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.55.0
 [0.54.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.54.0
 [0.53.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.53.0

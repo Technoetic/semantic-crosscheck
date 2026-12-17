@@ -4,7 +4,7 @@ Why: SXC's SHACL answers came from pySHACL (Python) and Apache Jena (Java),
 plus the shacl-engine Node runner. None of them implements the SHACL 1.2
 Working Draft features the draft corpus records, so every draft case read
 ``unsupported`` with no positive control proving the hand-written draft
-expectations are attainable. The SemOps engine (PyPI ``shacl`` 0.34.2,
+expectations are attainable. The SemOps engine (PyPI ``shacl`` 0.35.0,
 MIT OR Apache-2.0, a Rust validator with a Python wheel) already implements
 ``sh:targetWhere``, derived values through ``sh:values``/``shnex:pathValues``
 and explicit ``sh:shape`` targets, which makes it that positive control and

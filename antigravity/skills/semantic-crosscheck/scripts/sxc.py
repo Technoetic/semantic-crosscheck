@@ -6,7 +6,7 @@
 Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counterexample,
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
 sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
-contracts, self-audit.
+contracts, self-audit, morph-kgc, odcs.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -46,7 +46,7 @@ from semantic_crosscheck.result import (  # noqa: E402
 _UNRESOLVED = object()
 _STANDALONE_NO_CFG = {
     "counterexample", "cube-replay", "tlp", "shacl-corpus",
-    "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare",
+    "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc",
 }
 
 STAGES = {
@@ -78,11 +78,14 @@ STAGES = {
     "rdfunit": "stage_rdfunit",
     "contracts": "stage_contracts",
     "self-audit": "stage_self_audit",
+    "morph-kgc": "morph_kgc",
+    "odcs": "odcs",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
-                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts"}
+                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
-                     "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit"}
+                     "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit",
+                     "morph-kgc", "odcs"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -383,6 +386,14 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                             "and independent Python) and certify the lookup views build created")
     s.add_argument("--rule", action="append", default=[], metavar="ID", help="check only this rule id (repeatable); "
                                                                             "a narrowed run never passes")
+    sub.add_parser("morph-kgc", parents=[common], allow_abbrev=False,
+                   help="Morph-KGC RML materialization oracle on fixed synthetic cases (diagnostic; "
+                        "SXC_MORPH_KGC_PYTHON, not_run when absent)")
+    s = sub.add_parser("odcs", parents=[common], allow_abbrev=False,
+                       help="export crosscheck.toml as an ODCS v3.2.0 data contract and lint it with "
+                            "datacontract-cli when available (diagnostic)")
+    s.add_argument("--export", required=True, metavar="FILE",
+                   help="write the ODCS YAML export to FILE (never the config itself)")
     return p
 
 
@@ -394,7 +405,7 @@ def config_path(stage: str, given: str | None) -> Path | None:
             raise StageError("counterexample uses synthetic fixtures, not --config; pass the trusted SQL instead "
                              "(--reference-sql and --candidate-sql, or --metamorphic-sql)", EXIT_CONFIG)
         return None
-    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare"}:
+    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc"}:
         if given is not None:
             raise StageError(f"{stage} uses standalone synthetic inputs, not --config", EXIT_CONFIG)
         return None
@@ -431,7 +442,7 @@ def _brief(detail: dict) -> str:
 
 
 def _summary(res: Result, path, quiet: bool) -> str:
-    standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf",
+    standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "morph_kgc", "odcs",
                                 "knowledge_evolution", "boundary_schema", "contracts", "self_audit"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
@@ -636,7 +647,7 @@ def _diagnostic_cli_inputs(argv):
 def _diagnostic_output(args):
     if args.out:
         return Path(args.out)
-    if args.stage in ("grain", "contracts", "self-audit"):
+    if args.stage in ("grain", "contracts", "self-audit", "odcs"):
         return (Path(args.config).parent if args.config else Path.cwd()) / ".sxc"
     return Path.cwd() / ".sxc"
 
@@ -1003,6 +1014,9 @@ def main(argv=None) -> int:
             res.inputs["configuration"] = inputs
         if stage == "knowledge-evolution":
             res.inputs = {'knowledge_evolution': res.inputs['knowledge_evolution']}
+        if stage in ("morph-kgc", "odcs"):
+            key = stage.replace("-", "_")
+            res.inputs = {key: res.inputs[key]}
         res = provenance.finish(None if diagnostic_mode else cfg, res, revision_start)
     except StageError as e:
         if stage == "report":

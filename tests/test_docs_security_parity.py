@@ -276,7 +276,7 @@ class DocSecurityParityAndAuditReportTest(unittest.TestCase):
                 self.assertEqual(victim.read_bytes(), b"PRECIOUS_DATA\n")
 
                 fake_cfg = mock.MagicMock()
-                fake_cfg.cube.version = "1.8.3"
+                fake_cfg.cube.version = "1.8.41"
                 with (
                     mock.patch.object(cube_run, "install_state", return_value="ok"),
                     mock.patch.object(cube_run.procutil, "which", return_value="node"),

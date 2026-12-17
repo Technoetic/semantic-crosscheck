@@ -84,7 +84,7 @@ class SemopsOracleTest(unittest.TestCase):
         self.assertEqual(got["tuples"], [("https://example.org/e#alice", "https://example.org/e#name",
                                           "http://www.w3.org/ns/shacl#MinCountConstraintComponent",
                                           "http://www.w3.org/ns/shacl#Violation")])
-        self.assertEqual(semops_shacl.version(), "0.34.2")
+        self.assertEqual(semops_shacl.version(), "0.35.0")
 
     def test_draft_matrix_positive_control(self):
         self.require_semops()
@@ -167,7 +167,7 @@ class Shacl12SuiteRealTest(unittest.TestCase):
         result = shacl12_corpus.run_suite(root, False, 30000)
         self.assertTrue(result.inputs["shacl12_suite_pinned"],
                         "SXC_W3C_SHACL_SUITE must hold the pinned commit")
-        self.assertEqual(result.inputs["semops_version"], "0.34.2")
+        self.assertEqual(result.inputs["semops_version"], "0.35.0")
         supports = {}
         for check in result.checks:
             supports[check.detail.get("support")] = supports.get(check.detail.get("support"), 0) + 1

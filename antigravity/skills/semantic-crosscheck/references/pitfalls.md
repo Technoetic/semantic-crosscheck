@@ -52,7 +52,7 @@ gold SQL and `crosscheck.toml` avoid them too.
   `one_to_many` step is not additive by nature and gets no test (listed as not applicable).
 - **A measure on the one side of a many_to_one join is counted once per group.** When a query reaches a
   measure's cube through another cube's `many_to_one` join (the closure cube's join to a measure with
-  `closure_join`), Cube 1.8.3 aggregates the measure over the distinct primary keys of the measure's cube in
+  `closure_join`), Cube 1.8.41 aggregates the measure over the distinct primary keys of the measure's cube in
   each group, not once per joined row: the group of an ancestor with several descendants counts the
   ancestor's value once. V3 pair tests rely on this, and the V4 `closure_join_swap` witness counts the pairs
   whose two ends join different measure rows: equal values at both ends can still change a grouped sum, and
@@ -103,7 +103,7 @@ gold SQL and `crosscheck.toml` avoid them too.
   `PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=...`, which makes every Cube
   transaction read-only. Starting the adapter by hand without it, or with another role, loses that
   guarantee.
-- **The SQL planner is pinned by the runner.** Cube 1.8.3 chooses between its Tesseract and legacy SQL
+- **The SQL planner is pinned by the runner.** Cube 1.8.41 chooses between its Tesseract and legacy SQL
   planners from `CUBEJS_TESSERACT_SQL_PLANNER` (default `true`). The runner always sets `true` and drops an
   inherited value with the other `CUBEJS_*` variables, and `cube:meta` records `cube_version` and
   `sql_planner`. A cube result that recorded another planner or version, or none, is stale in `report`

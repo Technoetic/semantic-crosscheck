@@ -191,9 +191,19 @@ class VersionTest(unittest.TestCase):
                     self.assertIn(version, text)
 
     def test_cube_version_and_fixed_limits(self):
-        for doc, version in self.mentions(r"[Cc]ube[ -](\d+\.\d+\.\d+)"):
-            with self.subTest(document=doc):
-                self.assertEqual(version, config.CUBE_VERSION)
+        # Current documents must name the pinned Cube version. Historical
+        # release notes and CHANGELOG entries keep the version that was
+        # pinned then (the pin first moved in v0.56.0, 1.8.3 to 1.8.41);
+        # the current release note must name the current pin.
+        from semantic_crosscheck import VERSION
+        current = [p for p in documents()
+                   if p.parent.name != "releases" and p.name != "CHANGELOG.md"]
+        for path in current:
+            for version in re.findall(r"[Cc]ube[ -](\d+\.\d+\.\d+)", read(path)):
+                with self.subTest(document=path.name):
+                    self.assertEqual(version, config.CUBE_VERSION)
+        note = ROOT / "docs" / "releases" / f"v{VERSION}.md"
+        self.assertIn(config.CUBE_VERSION, read(note))
         cap = f"{shape_q.PAIR_KEY_CAP:,}"
         limit = f"{cube_client.DEFAULT_LIMIT:,}"
         for path in (README, ROOT / "docs" / "design.md", COMMANDS / "xc-verify.md"):

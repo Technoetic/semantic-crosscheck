@@ -169,12 +169,12 @@ exit 3, so one run lists everything to fix.
   and telemetry off, `CUBEJS_LOG_LEVEL=error`, `CUBEJS_TESSERACT_SQL_PLANNER=true`, TLS settings from the DSN's
   `sslmode`, `SXC_PORT`, `SXC_MODEL_DIR` and, only when it is `1`, `SXC_CUBE_DEBUG`. `node` is looked up on
   `PATH` only.
-- **The Cube SQL planner is pinned and recorded.** Cube 1.8.3 picks its SQL planner from
+- **The Cube SQL planner is pinned and recorded.** Cube 1.8.41 picks its SQL planner from
   `CUBEJS_TESSERACT_SQL_PLANNER` (default `true`, the Tesseract planner; `false` selects the legacy planner, which
   Cube warns it will remove). The runner sets `true` itself (`cube_run.PLANNER_ENV`), so neither Cube's implicit
   default nor an inherited value (excluded because `CUBEJS_*` is outside `INHERITED_ENV_ALLOWLIST`) decides which planner serves a
   result. The legacy-planner SQL injection GHSA-cfx6-94gc-h774 affected Cube 1.7.x and earlier, not the pinned
-  1.8.3; pinning the planner keeps a later Cube move from silently changing it. `serve` records the Cube version
+  1.8.41; pinning the planner keeps a later Cube move from silently changing it. `serve` records the Cube version
   and the planner the child was started with (`cube_run.runtime_facts`: `cube_version`, `sql_planner`), the cube
   stage writes both into the `cube:meta` detail and `report` treats a cube result that recorded another version or
   planner, or neither, as stale (section 8). The value is the one the runner passes, not one read back from Cube;
@@ -407,6 +407,8 @@ configuration ids; `<member>` is a Cube member (`cube.member`); `<stratum>` is a
 | grain | `grain:execution` | never passes | `error` on incomplete SQL, input binding or connection cleanup |
 | okf | `okf:profile` | since v0.15.0: selected metadata export or local preview completed within the closed profile | `error` for unsupported profiles, noncurrent inputs, unsafe output or exceeded bounds; runtime, correctness, authenticity and application remain unproven |
 | knowledge-evolution | `knowledge_evolution:<checkpoint>:<contract>` | since v0.15.0: fixed synthetic observation agrees with independent literal oracle; five checkpoints, 26 contracts | `fail` on disagreement, `error` on missing/unavailable observations; no engine or semantic coverage claim |
+| morph-kgc | `morph_kgc:<case>` | since v0.56.0: fixed synthetic RML case materialized by external Morph-KGC 2.10.0 equals the independently authored N-Triples set | `fail` on triple-set difference (counts only); `error` on engine failure or malformed output; `not_run` (`morph_kgc_unavailable`, timeout) when no Morph-KGC Python is configured; synthetic wiring only, no production mapping claim |
+| odcs | `odcs:export`, `odcs:datacontract_lint` | since v0.56.0: ODCS v3.2.0 YAML export of entities/measures/shape bounds written with recorded SHA-256; external datacontract-cli 1.2.12 lint agrees the document is valid | `fail` on lint rejection; lint `not_run` (`datacontract_unavailable`) when the CLI is absent; metadata only, trusted SQL never exported |
 | shacl-repair | `fixture:<case>:profile` | local graph and shapes are inside the supported nonrecursive profile | `not_run` for unsupported profile; `error` for malformed input |
 | shacl-repair | `fixture:<case>:before`, `fixture:<case>:after` | actual normalized report bags equal independent authored expectations | `fail` on disagreement; `error` on validation/protocol failure |
 | shacl-repair | `fixture:<case>:retention` | explicit shape targets remain targeted before and after | `fail` when an obligation is absent or erased |
@@ -718,7 +720,7 @@ transaction, or a lost connection; `witness_changed`: the two reads disagree; `n
 measure backs the member). An asked key missing from the together answer is labelled once, per key
 (`together_absent`): a fact-table witness cannot tell why the together query left it out. The empty together value
 is NULL for every aggregate, since count is re-aggregated as a sum of per-key counts (`cube_gen.measure_cube`);
-`tests/test_pair_witness_pg.py` pins it through Cube 1.8.3 and PostgreSQL for sum and count measures on a node pair
+`tests/test_pair_witness_pg.py` pins it through Cube 1.8.41 and PostgreSQL for sum and count measures on a node pair
 and on the closure pair (a row with a NULL value, and no alone row). The check passes when every absence is
 `absent_no_facts` (with nothing absent it passes with zero counts), fails on any `absent_with_facts` or
 `witness_value_mismatch`, and is otherwise `not_run` (`witness_incomplete`) when a key is undecided; a known failure

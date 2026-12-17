@@ -517,7 +517,7 @@ class RunTest(unittest.TestCase):
             order.append("cube")
             res = Result("cube")
             if meta is not None:
-                res.add("cube:meta", meta, "", cube_version="1.8.3", sql_planner="tesseract")
+                res.add("cube:meta", meta, "", cube_version="1.8.41", sql_planner="tesseract")
             if members is not None:
                 res.add("cube:gold_members:q01_explosion", members, "gold[0] q01_explosion")
             return res

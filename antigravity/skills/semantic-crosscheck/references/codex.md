@@ -61,6 +61,8 @@ default.
 | `rdfunit` (since v0.50.0) | [xc-rdfunit.md](../../xc-rdfunit/SKILL.md) | `sxc.py rdfunit --config crosscheck.toml` |
 | `contracts` (since v0.52.0) | [xc-contracts.md](../../xc-contracts/SKILL.md) | `sxc.py contracts --config crosscheck.toml --snapshot contracts.lock.json` |
 | `self-audit` (since v0.52.0) | [xc-self-audit.md](../../xc-self-audit/SKILL.md) | `sxc.py self-audit --falsify` |
+| `morph-kgc` (since v0.56.0) | [xc-morph-kgc.md](../../xc-morph-kgc/SKILL.md) | `sxc.py morph-kgc --out .sxc --quiet` |
+| `odcs` (since v0.56.0) | [xc-odcs.md](../../xc-odcs/SKILL.md) | `sxc.py odcs --config crosscheck.toml --export datacontract.yaml` |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

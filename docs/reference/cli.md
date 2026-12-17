@@ -99,6 +99,8 @@ The first two are standalone diagnostics outside the default report pipeline. Th
 | `grain` | `--spec FILE`, `--max-rows 100000` |
 | `okf` | Since v0.15.0, metadata only: `--export DIR --select GOLD_ID` (repeatable selection) or `--import-preview DIR`; explicit `--config FILE` required |
 | `knowledge-evolution` | Since v0.15.0, fixed offline synthetic replay: `--out DIR`, `--quiet`; rejects `--config`, accepts no external fixture; no engines |
+| `morph-kgc` | Since v0.56.0, Morph-KGC 2.10.0 RML materialization oracle on fixed synthetic cases: `--out DIR`, `--quiet`; rejects `--config`; `SXC_MORPH_KGC_PYTHON`, `not_run` when absent |
+| `odcs` | Since v0.56.0, ODCS v3.2.0 export of `--config` plus datacontract-cli 1.2.12 lint oracle: `--export FILE`; `SXC_DATACONTRACT` or PATH, lint `not_run` when absent |
 
 The [offline knowledge evolution diagnostic](../../docs/knowledge-evolution.md)
 checks five fixed source transitions and 26 contracts through actual source and

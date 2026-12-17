@@ -233,7 +233,7 @@ Defined classes compared with their SQL definition (`v5:defined:<name>`).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `version` | string | `"1.8.3"` | Cube release. Must equal the release this version of semantic-crosscheck pins (the adapter's lockfile and native hashes belong to it). |
+| `version` | string | `"1.8.41"` | Cube release. Must equal the release this version of semantic-crosscheck pins (the adapter's lockfile and native hashes belong to it). |
 | `port` | integer | `0` | Port on 127.0.0.1, 0 to 65535; `0` lets the adapter pick a free port. |
 | `dsn_env` | string | `""` | Name of the environment variable with the DSN Cube uses; empty means `source.dsn_env`. Sessions are forced read-only either way. |
 | `startup_timeout_s` | integer | `90` | Seconds to wait for the adapter to become ready; at least 1. |

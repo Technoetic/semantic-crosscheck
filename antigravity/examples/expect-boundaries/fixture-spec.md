@@ -69,7 +69,7 @@ source is [MotleyAI/slayer examples/comparisons at
 4c3330aa1a507f5a4b2cc836048ca42a785b0141](https://github.com/MotleyAI/slayer/tree/4c3330aa1a507f5a4b2cc836048ca42a785b0141/examples/comparisons).
 No upstream data, SQL, runner, comparator or expected rows were copied. In particular,
 the upstream DuckDB/Cube 1.7.46 outcomes are not asserted to equal PostgreSQL 17+ /
-Cube 1.8.3 outcomes. The fixture pin binds the reviewed source tables using expect's
+Cube 1.8.41 outcomes. The fixture pin binds the reviewed source tables using expect's
 `fixture_sha256` v2 digest; it is not the hash of this SQL file. Record the pin only
 after loading exactly these rows and checking this specification.
 

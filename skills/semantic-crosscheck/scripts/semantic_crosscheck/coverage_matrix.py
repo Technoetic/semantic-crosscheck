@@ -31,7 +31,7 @@ PLATFORM_MATRIX: dict[str, dict[str, object]] = {
         "pg17_integration": "ci_integrated",
         "reason_hermit_jena": "ci_integrated",
         "cube_e2e_integration": "ci_integrated",
-        "notes": "Full CI integration target (Ubuntu x64, PG 17, Temurin Java 21, Jena 6.2.0, Node 22, Cube 1.8.3).",
+        "notes": "Full CI integration target (Ubuntu x64, PG 17, Temurin Java 21, Jena 6.2.0, Node 22, Cube 1.8.41).",
     },
     "linux-arm64-glibc": {
         "os": "linux",
@@ -91,7 +91,7 @@ PLATFORM_MATRIX: dict[str, dict[str, object]] = {
         "pg17_integration": "not_measured",
         "reason_hermit_jena": "not_measured",
         "cube_e2e_integration": "unsupported",
-        "notes": "musl and unpinned architectures have no Cube 1.8.3 native pin; pure Python stages remain unmeasured.",
+        "notes": "musl and unpinned architectures have no Cube 1.8.41 native pin; pure Python stages remain unmeasured.",
     },
 }
 

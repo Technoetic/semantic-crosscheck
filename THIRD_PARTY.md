@@ -15,6 +15,9 @@ semantic-crosscheck vendors no third-party code. Its dependencies are installed 
 - optional ELK, Ontop (with the PostgreSQL JDBC driver for Ontop) and `rudof` (`rudof-project/rudof`,
   Apache-2.0 OR MIT) distributions, supplied separately and never bundled; CI downloads the pinned ELK and
   Ontop archives and verifies their SHA-256 before use;
+- optional Morph-KGC (`morph-kgc` 2.10.0, Apache-2.0) in a separate Python environment for `morph-kgc`,
+  and optional datacontract-cli (1.2.12, MIT) for `odcs` lint; neither is a declared dependency and
+  neither is bundled;
 - the optional W3C SHACL test suite for `shacl-corpus --w3c-suite` (since 0.9.0), read at test time
   from a separately downloaded w3c/data-shapes checkout (below) and never copied into this repository;
 - the runtimes (Java for HermiT, Node.js for Cube, the PostgreSQL server).
@@ -99,10 +102,10 @@ background. See [fixture scope](docs/provenance-fixtures.md).
 |---|---|---|---|
 | pg8000 | 1.31.5 | BSD-3-Clause | PostgreSQL connections (core) |
 | owlready2 | 0.51 | LGPL-3.0-or-later | OWL ontology and the HermiT reasoner (`reason`) |
-| pySHACL | 0.40.1 | Apache-2.0 | SHACL validation (`reason`) |
+| pySHACL | 0.40.2 | Apache-2.0 | SHACL validation (`reason`) |
 | rdflib | 7.6.0 | BSD-3-Clause | RDF graphs for SHACL (`reason`) |
 | pyoxigraph | 0.5.14 | MIT OR Apache-2.0 | Embedded Oxigraph SPARQL oracle and RDFC-1.0 canonicalization (`contracts` graph digest) |
-| shacl | 0.34.2 | MIT OR Apache-2.0 | SemOps Rust SHACL engine, SHACL 1.2 positive-control oracle (`shacl-corpus --shacl12`, `--shacl12-suite`) |
+| shacl | 0.35.0 | MIT OR Apache-2.0 | SemOps Rust SHACL engine, SHACL 1.2 positive-control oracle (`shacl-corpus --shacl12`, `--shacl12-suite`) |
 | z3-solver | 4.15.3.0 | MIT | Optional finite-domain integrity-valid synthetic inputs (`--witness-schema`) |
 | pglast | 7.22 | GPL-3.0-or-later | Optional offline PostgreSQL 17 SQL AST check (`sql-structure`, imported only by that stage) |
 
@@ -148,8 +151,8 @@ Direct dependencies pinned in `skills/semantic-crosscheck/adapters/cube/package.
 
 | Package | Version | Licence |
 |---|---|---|
-| @cubejs-backend/server-core | 1.8.3 | Apache-2.0 |
-| @cubejs-backend/postgres-driver | 1.8.3 | Apache-2.0 |
+| @cubejs-backend/server-core | 1.8.41 | Apache-2.0 |
+| @cubejs-backend/postgres-driver | 1.8.41 | Apache-2.0 |
 | express | 4.22.3 | MIT |
 
 The lockfile pins the complete transitive tree with each package's licence field. For this release the
@@ -162,8 +165,8 @@ packages (`@cubejs-backend/*`) are Apache-2.0.
 
 | Package | Version | Note |
 |---|---|---|
-| `@cubejs-backend/native` | 1.8.3 | its script would download the native module without an integrity check; `cube-install` fetches and verifies it instead (below) |
-| `@cubejs-backend/cubestore` | 1.8.3 | Cube Store is not used: the adapter runs with the in-memory cache and queue driver |
+| `@cubejs-backend/native` | 1.8.41 | its script would download the native module without an integrity check; `cube-install` fetches and verifies it instead (below) |
+| `@cubejs-backend/cubestore` | 1.8.41 | Cube Store is not used: the adapter runs with the in-memory cache and queue driver |
 | `es5-ext` | 0.10.64 | a postinstall script (`_postinstall.js`); nothing in the adapter depends on it |
 | `fsevents` | 2.3.3 | an optional dependency installed on macOS only |
 
@@ -175,13 +178,13 @@ The v0.27.0 lockfile was refreshed within the declared ranges (`npm update` of t
 instead of eleven: three for basic-ftp and one each for elliptic and graphql-scalars. Updating every package
 within its declared range leaves the same five, so clearing them needs a change this release does not make (a
 newer Cube pin or package overrides). The adapter listens on 127.0.0.1 only. The two packages the refresh
-added, is-in-ssh and powershell-utils, are MIT; the Cube packages stay at 1.8.3.
+added, is-in-ssh and powershell-utils, are MIT; the Cube packages stayed at 1.8.3 in that refresh.
 
 ### Cube native module
 
 | Component | Version | Licence | Source |
 |---|---|---|---|
-| @cubejs-backend/native (`native/index.node`) | 1.8.3 | Apache-2.0 (package licence field) | `native-<platform>-fallback.tar.gz` assets of the Cube v1.8.3 GitHub release, downloaded at install time and pinned by size and SHA-256 in `native-sha256.json` |
+| @cubejs-backend/native (`native/index.node`) | 1.8.41 | Apache-2.0 (package licence field) | `native-<platform>-fallback.tar.gz` assets of the Cube v1.8.41 GitHub release, downloaded at install time and pinned by size and SHA-256 in `native-sha256.json` |
 
 On Linux the pinned modules need glibc 2.34 or later (x64) and 2.30 or later (arm64), the highest
 `GLIBC_` symbol versions they reference.
@@ -406,3 +409,33 @@ conceptually informed by *Detecting Logic Bugs in Database Engines via
 Equivalent Expression Transformation* (USENIX OSDI 2024,
 [paper](https://www.usenix.org/conference/osdi24/presentation/jiang)). Zero
 code from any third-party GPL repository is copied, installed or bundled.
+
+## v0.56.0 Morph-KGC, ODCS and Cube pin
+
+The `morph-kgc` diagnostic runs fixed synthetic RML cases through an external
+[Morph-KGC](https://github.com/morph-kgc/morph-kgc) 2.10.0 (Apache-2.0)
+installation (`SXC_MORPH_KGC_PYTHON`); Morph-KGC conflicts with the reason
+requirements, so it is never declared in `requirements/*.txt`. The upstream
+RML test-case corpus in `kg-construct/rml-core` is CC-BY-SA-4.0, so no corpus
+files are vendored; the cases are synthetic and authored for this repository.
+
+The `odcs` diagnostic exports `crosscheck.toml` as an
+[Open Data Contract Standard](https://bitol.io/odcs/) v3.2.0 document
+(Apache-2.0) with the standard library only, and optionally lints it with
+[datacontract-cli](https://github.com/datacontract/datacontract-cli) 1.2.12
+(MIT, `SXC_DATACONTRACT` or PATH). No ODCS or datacontract-cli code is copied
+or bundled.
+
+The Cube adapter pin moves from 1.8.3 to 1.8.41: the first line with Sigstore
+signed SLSA provenance and SPDX SBOM attestations on the published images
+(since 1.8.36), still shipping all five native fallback assets (the
+darwin-x64 fallback asset disappears in 1.8.42), and without the unmaintained
+`decompress` dependency (CVE-2026-53486; `@cubejs-backend/shared` 1.8.41
+depends on `tar` instead). Native asset sizes and SHA-256 values in
+`native-sha256.json` were measured from the downloaded v1.8.41 release
+assets. Image attestation verification for operators: `cosign verify` /
+`cosign verify-attestation` against the Cube image digest, or
+`gh attestation verify` where the image is mirrored to GHCR; the adapter
+itself installs from npm with `npm ci --ignore-scripts` and the pinned
+native module, so image attestations are an operator-side check, not a
+runtime dependency.

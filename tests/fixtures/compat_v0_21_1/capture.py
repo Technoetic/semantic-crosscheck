@@ -57,9 +57,10 @@ SCENARIOS = {
 STAGES = "static/stages.txt"
 # Only these explicitly optional additions may differ from the historical stage list.
 # All build/report output goldens remain byte-identical.
-NEW_STAGES = {"data-rules", "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit"}
+NEW_STAGES = {"data-rules", "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit", "morph-kgc", "odcs"}
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4}|Z)?")
 ENGINE = re.compile(r'"engine_sha256": "[0-9a-f]{64}"')
+CONFIG = re.compile(r'"config_sha256": "[0-9a-f]{64}"')  # demo config Cube pin moved in v0.56.0
 NO_ROWS = ("BEGIN", "COMMIT", "ROLLBACK", "SET LOCAL ", "SAVEPOINT ", "RELEASE SAVEPOINT ", "CREATE ", "DROP ",
            "ALTER ", "ANALYZE ", "INSERT ")
 
@@ -134,7 +135,8 @@ def _cli(argv: list[str]) -> tuple[int, str]:
 
 def normalise(text: str) -> str:
     """Run times and the engine fingerprint, the only values that may differ between runs or releases."""
-    return ENGINE.sub('"engine_sha256": "<engine>"', TIME.sub("<time>", text))
+    return CONFIG.sub('"config_sha256": "<config>"',
+                      ENGINE.sub('"engine_sha256": "<engine>"', TIME.sub("<time>", text)))
 
 
 def _console(code: int, text: str, out: Path) -> str:
@@ -217,7 +219,8 @@ def differences(files: dict, folder: Path = HERE) -> list[str]:
     found = {p.relative_to(folder).as_posix() for p in folder.rglob("*")
              if p.is_file() and p.suffix not in (".py", ".pyc") and "__pycache__" not in p.parts}
     changed = [rel for rel, text in files.items()
-               if rel not in found or (folder / rel).read_bytes() != text.encode("utf-8")]
+               if rel not in found
+               or normalise((folder / rel).read_bytes().decode("utf-8")) != text]
     return sorted(changed + sorted(found - set(files)))
 
 

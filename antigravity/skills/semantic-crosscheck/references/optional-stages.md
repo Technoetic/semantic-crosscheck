@@ -86,6 +86,15 @@ Source restoration never promotes retained not_run evidence. See
 [offline replay](../../../docs/knowledge-evolution.md) and
 [authored source binding scope](../../../docs/knowledge-sources.md).
 
+Since v0.56.0: [xc-morph-kgc](../../xc-morph-kgc/SKILL.md) materializes
+three fixed synthetic RML cases through an external Morph-KGC 2.10.0
+(`SXC_MORPH_KGC_PYTHON`; `not_run` when absent, rejects `--config`) and
+compares normalized N-Triples sets with authored expectations.
+[xc-odcs](../../xc-odcs/SKILL.md) exports `crosscheck.toml` as an ODCS
+v3.2.0 data contract (metadata only, trusted SQL never copied) and lints it
+with datacontract-cli 1.2.12 when available (`not_run` otherwise). Both are
+opt-in diagnostics outside operational report gates.
+
 Since v0.15.0: [xc-okf](../../xc-okf/SKILL.md) exports explicitly selected
 Gold contracts as a closed metadata-only OKF profile, or previews a local bundle
 against current trusted inputs. No SQL/source text, rows, parameter values,

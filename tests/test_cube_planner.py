@@ -1,6 +1,6 @@
 """The Cube SQL planner is pinned, recorded and part of what decides whether a cube result is current.
 
-- Cube 1.8.3 picks its SQL planner from CUBEJS_TESSERACT_SQL_PLANNER (default true, Tesseract; false selects the
+- Cube 1.8.41 picks its SQL planner from CUBEJS_TESSERACT_SQL_PLANNER (default true, Tesseract; false selects the
   legacy planner). The runner sets it in the child's environment (tests/test_security_cube.py), and the cube stage
   records the planner the child was given next to the Cube version on `cube:meta`, error or not.
 - report treats a cube result that recorded another Cube version or planner than this checkout pins as stale

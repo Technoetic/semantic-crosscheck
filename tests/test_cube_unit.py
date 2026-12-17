@@ -117,8 +117,8 @@ class PinsTest(unittest.TestCase):
 
     def test_damaged_pins_are_refused(self):
         key = "linux-x64-glibc"
-        damage = [("url", "http://github.com/cube-js/cube/releases/download/v1.8.3/x.tar.gz"),
-                  ("url", "https://example.org/cube-js/cube/releases/download/v1.8.3/x.tar.gz"),
+        damage = [("url", "http://github.com/cube-js/cube/releases/download/v1.8.41/x.tar.gz"),
+                  ("url", "https://example.org/cube-js/cube/releases/download/v1.8.41/x.tar.gz"),
                   ("sha256", "abc"), ("sha256", "F" * 64), ("size", True), ("size", 0), ("size", "22213579")]
         for field, value in damage:
             with self.subTest(field=field, value=value):

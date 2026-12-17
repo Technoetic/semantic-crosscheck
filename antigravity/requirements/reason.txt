@@ -4,7 +4,7 @@
 -r core.txt
 owlready2==0.51
 owlrl==7.6.2
-pyshacl==0.40.1
+pyshacl==0.40.2
 pyoxigraph==0.5.14
 rdflib==7.6.0
-shacl==0.34.2
+shacl==0.35.0

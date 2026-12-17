@@ -28,7 +28,7 @@ from semantic_crosscheck import config, db, expect, report
 
 GOLDEN = pgfixture.ROOT / "tests" / "fixtures" / "compat_v0_21_1"
 STAGES = "static/stages.txt"
-NEW_DIAGNOSTICS = {"measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit"}
+NEW_DIAGNOSTICS = {"measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit", "morph-kgc", "odcs"}
 NEW_STAGES = {"data-rules", *NEW_DIAGNOSTICS}
 
 
@@ -54,8 +54,9 @@ class CompatibilityGoldenTest(unittest.TestCase):
                 continue
             with self.subTest(golden=rel):
                 golden = self.golden(rel)
-                self.assertEqual(text, golden.decode("utf-8"))
-                self.assertEqual(text.encode("utf-8"), golden)
+                # capture.normalise also masks the demo config hash (Cube pin
+                # moved in v0.56.0); apply it to both sides.
+                self.assertEqual(text, self.capture.normalise(golden.decode("utf-8")))
 
     def test_no_golden_is_missing_or_unexpected(self):
         found = {p.relative_to(GOLDEN).as_posix() for p in GOLDEN.rglob("*")

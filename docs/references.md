@@ -170,3 +170,23 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
   (`disagreement.clustered_null_guard`), 세대별 재방문 diff
   (`disagreement.revisit_diff`, `self-audit --revisit-before/--revisit-after`) —
   을 네트워크 호출 없이 표준 라이브러리로 구현했다.
+
+## v0.56.0 — Morph-KGC 물질화 오라클, ODCS export, Cube 핀 상향
+
+- **Morph-KGC** ([morph-kgc/morph-kgc](https://github.com/morph-kgc/morph-kgc),
+  Apache-2.0, 2.10.0 고정): `morph_kgc.py`와 `morph-kgc` 진단이 고정 합성
+  RML 케이스 3종을 외부 Morph-KGC(`SXC_MORPH_KGC_PYTHON`, 미설치 시
+  `not_run`)로 물질화해 정규화 N-Triples 집합을 독립 기대값과 대조한다.
+  상류 RML 테스트 코퍼스(`kg-construct/rml-core`)는 CC-BY-SA-4.0이라
+  벤더링하지 않았다. Morph-KGC는 reason 요구사항과 충돌해 선언 의존성이
+  아니다.
+- **ODCS / datacontract-cli** ([Open Data Contract Standard](https://bitol.io/odcs/)
+  v3.2.0, Apache-2.0; [datacontract-cli](https://github.com/datacontract/datacontract-cli)
+  1.2.12, MIT): `odcs.py`와 `odcs` 진단이 `crosscheck.toml`을 ODCS v3.2.0
+  YAML로 내보내고(메타데이터만, 신뢰 SQL 미복사), 외부 datacontract-cli가
+  있으면 lint 오라클로 검증한다(미설치 시 `not_run`).
+- **Cube 1.8.41 고정**: 서명·SBOM attestation 구간(1.8.36+)이면서 5개
+  플랫폼 native fallback 자산이 모두 있는 마지막 버전이다(darwin-x64
+  자산은 1.8.42부터 사라진다). 유지보수 중단된 `decompress`
+  (CVE-2026-53486) 의존성이 제거됐음을 `@cubejs-backend/shared` 1.8.41
+  의존성으로 확인했다.

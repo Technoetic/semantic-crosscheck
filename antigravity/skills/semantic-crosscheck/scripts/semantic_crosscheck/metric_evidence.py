@@ -118,7 +118,12 @@ def _observations(cfg, recorded, checks):
                 empty.add(parts[1])
         elif len(parts) == 3 and parts[0] == "v2":
             rows, missing, duplicates = (d.get(k) for k in ("rows_compared", "missing_in_cube", "duplicate_keys_gold"))
-            if all(type(n) is int and n >= 0 for n in (rows, missing, duplicates)) and rows > missing + duplicates:
+            if "matched_rows" in d:
+                # An ambiguous group can contain many rows but no comparable pair.
+                count = d["matched_rows"]
+                if type(count) is int and count > 0:
+                    matched.add(parts[1])
+            elif all(type(n) is int and n >= 0 for n in (rows, missing, duplicates)) and rows > missing + duplicates:
                 matched.add(parts[1])
             bindings = d.get("bindings")
             if _count(bindings) and bindings and d.get("empty_bindings") == bindings and rows == 0:

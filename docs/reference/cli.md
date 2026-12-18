@@ -42,7 +42,7 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `robot` | ROBOT으로 두 설정 파일이 만드는 온톨로지를 대조하고 프로파일·SPARQL 규칙을 검사 | `--other-config FILE`, `--profile auto\|EL\|QL\|RL\|DL`, `--verify-queries FILE\|DIR`, `--extract-method BOT\|TOP\|STAR`, `--verify-extract`, `--report-fail-on ERROR\|WARN\|INFO\|none` | `robot/result.json` |
 | `rdfunit` | 스키마에서 유도한 최소 개수 테스트로 빈 레이어를 실패시킴 | `--minimum N` | `rdfunit/result.json` |
 | `contracts` | `crosscheck.toml`·gold SQL 명세 SHA-256 잠금·드리프트 검사·경로 이동 | `--snapshot FILE`, `--force`, `--check FILE`, `--move FILE`, `--gold-id ID`, `--to-sql PATH` | `contracts/result.json` |
-| `self-audit` | 오프라인 음의 대조군 변조 거부·AST assert·SQL 안티치트·단계 경계 조립·SHACL 정적 사전 점검·재방문 diff 검사 | `--falsify`, `--forbid-optimize`, `--sql-anti-cheat`, `--allowlist FILE`, `--allowlist-sha256 HEX`, `--seam-check`, `--shacl-preflight`, `--revisit-before FILE`, `--revisit-after FILE`, `--fail-on-regression` | `self_audit/result.json` |
+| `self-audit` | 오프라인 음의 대조군 변조 거부·AST assert·SQL 안티치트·단계 경계 조립·SHACL 정적 사전 점검·재방문 diff 검사 | `--falsify`, `--forbid-optimize`, `--sql-anti-cheat`, `--allowlist FILE`, `--allowlist-sha256 HEX`, `--seam-check`, `--shacl-preflight`, `--revisit-before FILE`, `--revisit-after FILE`, `--fail-on-regression`, `--fail-on-coverage-loss` | `self_audit/result.json` |
 | `data-rules` | 데이터 규칙을 PostgreSQL과 독립 Python으로 각각 평가해 같은지 확인하고, 규칙별 뷰와 문제 품번 뷰를 검증 | `--rule ID` | `data_rules/result.json`, `data_rules/rules.sql` |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.
@@ -99,8 +99,8 @@ The first two are standalone diagnostics outside the default report pipeline. Th
 | `grain` | `--spec FILE`, `--max-rows 100000` |
 | `okf` | Since v0.15.0, metadata only: `--export DIR --select GOLD_ID` (repeatable selection) or `--import-preview DIR`; explicit `--config FILE` required |
 | `knowledge-evolution` | Since v0.15.0, fixed offline synthetic replay: `--out DIR`, `--quiet`; rejects `--config`, accepts no external fixture; no engines |
-| `morph-kgc` | Since v0.56.0, Morph-KGC 2.10.0 RML materialization oracle on fixed synthetic cases: `--out DIR`, `--quiet`; rejects `--config`; `SXC_MORPH_KGC_PYTHON`, `not_run` when absent |
-| `odcs` | Since v0.56.0, ODCS v3.2.0 export of `--config` plus datacontract-cli 1.2.12 lint oracle: `--export FILE`; `SXC_DATACONTRACT` or PATH, lint `not_run` when absent |
+| `morph-kgc` | Since v0.56.0, Morph-KGC 2.10.0 RML materialization oracle on fixed synthetic cases. `--rdf-isomorphic` adds RDFC-1.0 and a blank node. `--out DIR`, `--quiet`; rejects `--config`; `SXC_MORPH_KGC_PYTHON`, `not_run` when absent |
+| `odcs` | Since v0.56.0, ODCS v3.2.0 export of `--config` plus datacontract-cli 1.2.12 lint oracle. `--export FILE`, `--require-full-coverage`; `SXC_DATACONTRACT` or PATH, lint `not_run` when absent |
 
 The [offline knowledge evolution diagnostic](../../docs/knowledge-evolution.md)
 checks five fixed source transitions and 26 contracts through actual source and

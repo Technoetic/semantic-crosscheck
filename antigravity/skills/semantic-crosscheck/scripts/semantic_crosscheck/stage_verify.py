@@ -301,6 +301,7 @@ class _Sweep:
     def __init__(self):
         self.bindings = self.failed = self.errored = self.empty = self.rows = 0
         self.sums = dict.fromkeys(_SUMS, 0)
+        self.cardinality = compare.key_cardinality({})
         self.mismatched: dict[str, int] = {}
         self.errors: dict[str, int] = {}
         self.sqlstates: dict[str, int] = {}
@@ -313,6 +314,8 @@ class _Sweep:
         self.empty += 1 if r.get("empty") else 0
         for k in _SUMS:
             self.sums[k] += r.get(k, 0)
+        for k, n in compare.key_cardinality(r).items():
+            self.cardinality[k] += n
         for col, n in r.get("mismatched_columns", {}).items():
             self.mismatched[col] = self.mismatched.get(col, 0) + n
         for col, n in r.get("value_rows", {}).items():
@@ -334,6 +337,9 @@ class _Sweep:
     def detail(self) -> dict:
         d = {"bindings": self.bindings, "failed_bindings": self.failed, "error_bindings": self.errored,
              "empty_bindings": self.empty, "rows_compared": self.rows, **self.sums, "mismatched_columns": self.mismatched}
+        if self.sums["duplicate_keys_gold"] or self.sums["duplicate_keys_cube"]:
+            d["key_cardinality"] = dict(self.cardinality)
+            d["matched_rows"] = self.cardinality["one_to_one"]
         if self.failed_indexes:
             d["failed_indexes"] = self.failed_indexes
         if self.errors:

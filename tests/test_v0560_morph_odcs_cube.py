@@ -55,9 +55,13 @@ class OdcsTests(unittest.TestCase):
 
     def test_export_pins_api_version_and_semantic_types(self):
         self.assertIn("apiVersion: v3.2.0", self.text)
-        self.assertIn("semanticType: dimension", self.text)
-        self.assertIn("semanticType: measure", self.text)
-        self.assertIn("synonym: firm_open", self.text)
+        entities = json.loads(self.text.split("\nschema:\n", 1)[1])
+        props = [p for entity in entities for p in entity["properties"]]
+        self.assertIn("dimension", {p["semanticType"] for p in props})
+        self.assertIn("measure", {p["semanticType"] for p in props})
+        # 0.57 keeps distinct measures off the column's synonym list.
+        names = {m["id"] for p in props for group in p.get("customProperties", []) for m in group["value"]}
+        self.assertEqual(names, set(self.cfg.measures))
 
     def test_export_never_copies_trusted_sql(self):
         self.assertNotIn("qty_open > qty_total", self.text)

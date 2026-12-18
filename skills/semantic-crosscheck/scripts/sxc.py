@@ -218,6 +218,9 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--fail-on-regression", action="store_true",
                    help="fail self_audit:revisit_diff when any previously passing check regressed to fail or error")
 
+    s.add_argument("--fail-on-coverage-loss", action="store_true",
+                   help="fail on loss of current required-stage evidence in two reports (not_run if unavailable)")
+
     sub.add_parser("cube", parents=[common], help="generate the Cube model, start Cube and check its metadata")
 
     s = sub.add_parser("verify", parents=[common], help="V1 strict compare, V2 strata sweep, V3 query shapes, V4 mutation tests")
@@ -386,14 +389,18 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                             "and independent Python) and certify the lookup views build created")
     s.add_argument("--rule", action="append", default=[], metavar="ID", help="check only this rule id (repeatable); "
                                                                             "a narrowed run never passes")
-    sub.add_parser("morph-kgc", parents=[common], allow_abbrev=False,
+    s = sub.add_parser("morph-kgc", parents=[common], allow_abbrev=False,
                    help="Morph-KGC RML materialization oracle on fixed synthetic cases (diagnostic; "
                         "SXC_MORPH_KGC_PYTHON, not_run when absent)")
+    s.add_argument("--rdf-isomorphic", action="store_true",
+                   help="also check a blank-node case and use RDFC-1.0 graph equality (requires pyoxigraph)")
     s = sub.add_parser("odcs", parents=[common], allow_abbrev=False,
                        help="export crosscheck.toml as an ODCS v3.2.0 data contract and lint it with "
                             "datacontract-cli when available (diagnostic)")
     s.add_argument("--export", required=True, metavar="FILE",
                    help="write the ODCS YAML export to FILE (never the config itself)")
+    s.add_argument("--require-full-coverage", action="store_true",
+                   help="also fail ODCS coverage on partial or unsupported measure and shape declarations")
     return p
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.57.0] - 2026-12-18
+
+- Preserve distinct ODCS measure bindings and numeric checks on shared columns and keys. Audit the exported schema against the source declarations and expose partial or unsupported declarations. Remove the undeclared default latency SLA.
+- Report lost or restored verification coverage separately from raw regressions. Add `self-audit --fail-on-coverage-loss`.
+- Count duplicate key relationships in V1 and V2, compare only unique pairs and keep diagnostics invariant under row permutations.
+- Add `morph-kgc --rdf-isomorphic` for strict N-Triples and RDFC-1.0 graph equality, with a fourth case that uses a shared blank node.
+- [Release notes and verification](docs/releases/v0.57.0.md)
+
 ## [0.56.0] - 2026-12-17
 
 - Add the Morph-KGC RML materialization oracle (`morph_kgc.py`, `morph-kgc` diagnostic): three fixed synthetic RML cases (CSV hierarchy, JSON typed literal, CSV join) materialized through an external Morph-KGC 2.10.0 (Apache-2.0, `SXC_MORPH_KGC_PYTHON`; `not_run` when absent) and compared as normalized N-Triples sets against independently authored expectations. The upstream RML test-case corpus (`kg-construct/rml-core`) is CC-BY-SA-4.0, so no corpus files are vendored. Morph-KGC conflicts with the reason requirements and is never a declared dependency.
@@ -1461,6 +1469,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.57.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.57.0
 [0.56.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.56.0
 [0.55.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.55.0
 [0.54.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.54.0

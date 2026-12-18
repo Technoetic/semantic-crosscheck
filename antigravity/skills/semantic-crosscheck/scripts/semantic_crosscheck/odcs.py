@@ -29,11 +29,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import subprocess
+import tempfile
+import textwrap
 from pathlib import Path
 
-from . import procutil
+from . import constraints, ident, procutil, shapes
 from .result import EXIT_CONFIG, Result, StageError
 
 DATACONTRACT_ENV = "SXC_DATACONTRACT"
@@ -41,114 +42,202 @@ ODCS_API_VERSION = "v3.2.0"
 PINNED_CLI_VERSION = "1.2.12"
 TIMEOUT_S = 120
 
-_PLAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._#/()-]*$")
+def _quality(cfg, shape) -> dict:
+    """Count violations of finite bounds, including those on a key or measure."""
+    column = ident.quote(shape.path)
+    table = ident.qualified(cfg.entities[shape.target].table)
+    inverse = {">": "<=", ">=": "<", "<=": ">"}
+    conditions = [f"{column} {inverse[op]} {num}" for op, _, num in shapes.bounds(cfg, shape)]
+    return {
+        "type": "sql", "name": shape.id,
+        "query": f"SELECT COUNT(*) FROM {table} WHERE " + " OR ".join(conditions),
+        "mustBe": 0, "severity": "warning" if shape.severity == "warning" else "error",
+    }
 
 
-def _scalar(value) -> str:
-    """One YAML scalar: plain when safe, JSON-quoted otherwise."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return repr(value)
-    text = str(value)
-    if _PLAIN.match(text) and ": " not in text and " #" not in text:
-        return text
-    return json.dumps(text, ensure_ascii=False)
+def _binding(measure) -> dict:
+    """Only structural metadata. Filter values are intentionally not part of the contract."""
+    return {
+        "id": measure.name, "aggregate": measure.agg, "by": measure.by, "node": measure.node,
+        "dateColumn": measure.date_column, "closureJoin": measure.closure_join,
+        "filterColumns": sorted(measure.filter), "normalizedFilterColumns": sorted(measure.filter_normalized),
+        "filterValuesOmitted": bool(measure.filter or measure.filter_normalized),
+    }
 
 
-def _emit(lines: list[str], indent: int, key: str, value) -> None:
-    lines.append(" " * indent + f"{key}: {_scalar(value)}")
+def _schema(cfg) -> list[dict]:
+    """Group physical properties without collapsing independent declarations."""
+    groups: dict[tuple, list] = {}
+    checks: dict[tuple, list] = {}
+    columns = {e.name: set(e.key) for e in cfg.entities.values()}
+    for m in sorted(cfg.measures.values(), key=lambda m: m.name):
+        columns[m.entity].add(m.column)
+        groups.setdefault((m.entity, m.column), []).append(_binding(m))
+    for s in sorted(cfg.shapes, key=lambda s: s.id):
+        if s.path:
+            columns[s.target].add(s.path)
+            if shapes.has_bounds(s):
+                checks.setdefault((s.target, s.path), []).append(_quality(cfg, s))
+    schema = []
+    for e in cfg.entities.values():
+        props = []
+        for name in [*e.key, *sorted(columns[e.name].difference(e.key))]:
+            bindings = groups.get((e.name, name), [])
+            quality = checks.get((e.name, name), [])
+            prop = {"name": name, "logicalType": "number" if bindings or quality else "string"}
+            if name in e.key:
+                prop.update(primaryKey=True, required=True, unique=len(e.key) == 1, semanticType="dimension")
+            else:
+                prop["semanticType"] = "measure" if bindings else "column"
+            if bindings:
+                prop["customProperties"] = [{"property": "sxcMeasures", "value": bindings}]
+                # Never describe two distinct measures as synonymous with each other.
+                if len(bindings) == 1 and name not in e.key:
+                    prop["synonyms"] = [{"synonym": bindings[0]["id"]}]
+            if quality:
+                prop["quality"] = quality
+            props.append(prop)
+        schema.append({"name": e.name, "physicalName": e.table, "properties": props})
+    return schema
+
+
+def _header() -> str:
+    from . import VERSION
+    return (
+        f"apiVersion: {ODCS_API_VERSION}\n"
+        "kind: DataContract\n"
+        "id: semantic-crosscheck-export\n"
+        "name: semantic-crosscheck export\n"
+        f"version: {VERSION}\n"
+        "status: draft\n"
+        "description:\n"
+        "  purpose: Exported from crosscheck.toml by semantic-crosscheck.\n"
+        "  usage: Review the configured semantic layer. crosscheck.toml remains authoritative.\n"
+        '  limitations: "Metadata only. Filter values, credentials and trusted SQL are omitted."\n'
+    )
 
 
 def export_yaml(cfg) -> str:
-    """Deterministic ODCS v3.2.0 YAML for a loaded crosscheck config."""
-    lines: list[str] = []
-    _emit(lines, 0, "apiVersion", ODCS_API_VERSION)
-    _emit(lines, 0, "kind", "DataContract")
-    _emit(lines, 0, "id", "semantic-crosscheck-export")
-    _emit(lines, 0, "name", "semantic-crosscheck export")
-    from . import VERSION
-    _emit(lines, 0, "version", VERSION)
-    _emit(lines, 0, "status", "draft")
-    lines.append("description:")
-    _emit(lines, 2, "purpose", "Exported from crosscheck.toml by semantic-crosscheck.")
-    _emit(lines, 2, "usage", "Contract review for the configured semantic layer.")
-    _emit(lines, 2, "limitations",
-          "Metadata only: no row values, no credentials, no trusted SQL text.")
-    _emit(lines, 0, "context",
-          "Measure and shape definitions in crosscheck.toml are authoritative; "
-          "this export is a derived view.")
-    lines.append("schema:")
-    measures_by_entity: dict[str, list] = {}
-    for measure in cfg.measures.values():
-        measures_by_entity.setdefault(measure.entity, []).append(measure)
-    shapes_by_target: dict[str, list] = {}
-    for shape in cfg.shapes:
-        shapes_by_target.setdefault(shape.target, []).append(shape)
-    for entity in cfg.entities.values():
-        lines.append(f"  - name: {_scalar(entity.name)}")
-        _emit(lines, 4, "physicalName", entity.table)
-        _emit(lines, 4, "description", f"Entity {entity.name} from crosscheck.toml.")
-        lines.append("    properties:")
-        for column in entity.key:
-            lines.append(f"      - name: {_scalar(column)}")
-            _emit(lines, 8, "logicalType", "string")
-            _emit(lines, 8, "primaryKey", True)
-            _emit(lines, 8, "required", True)
-            _emit(lines, 8, "unique", len(entity.key) == 1)
-            _emit(lines, 8, "semanticType", "dimension")
-        seen = set(entity.key)
-        for measure in sorted(measures_by_entity.get(entity.name, []), key=lambda m: m.name):
-            if measure.column in seen:
-                continue
-            seen.add(measure.column)
-            lines.append(f"      - name: {_scalar(measure.column)}")
-            _emit(lines, 8, "logicalType", "number")
-            _emit(lines, 8, "semanticType", "measure")
-            _emit(lines, 8, "description",
-                  f"Measure {measure.name}: {measure.agg} by {measure.by}.")
-            lines.append("        synonyms:")
-            lines.append(f"          - synonym: {_scalar(measure.name)}")
-        for shape in shapes_by_target.get(entity.name, []):
-            if not shape.path or shape.path in seen:
-                continue
-            seen.add(shape.path)
-            lines.append(f"      - name: {_scalar(shape.path)}")
-            _emit(lines, 8, "logicalType", "number" if _has_bound(shape) else "string")
-            _emit(lines, 8, "semanticType", "column")
-            quality = _quality_lines(entity, shape)
-            if quality:
-                lines.append("        quality:")
-                lines.extend(quality)
-    lines.append("slaProperties:")
-    lines.append("  - property: latency")
-    _emit(lines, 4, "value", "1h")
-    return "\n".join(lines) + "\n"
+    """Emit YAML 1.2 with a JSON flow collection for the complete schema.
+
+    This preserves identifier types (including 'on' or 'null') and permits a
+    standard-library readback of the exact materialized schema before publishing.
+    """
+    schema = json.dumps(_schema(cfg), indent=2, ensure_ascii=False, allow_nan=False)
+    return _header() + "schema:\n" + textwrap.indent(schema, "  ") + "\n"
 
 
-def _has_bound(shape) -> bool:
-    return any(getattr(shape, attr) is not None
-               for attr in ("min_exclusive", "min_inclusive", "max_inclusive"))
+def _inventory(text: str) -> tuple[dict, dict, dict]:
+    """Read only our emitted schema format. Never attempt to parse arbitrary YAML."""
+    header, sep, payload = text.partition("\nschema:\n")
+    if not sep or header + "\n" != _header():
+        raise ValueError("invalid export header")
+    schema = constraints.decode_json(payload)
+    if not isinstance(schema, list):
+        raise ValueError("invalid schema")
+    entities: dict[str, str] = {}
+    properties = {}
+    entries = {}
+    for entity in schema:
+        name = entity["name"]
+        if set(entity) != {"name", "physicalName", "properties"} or not isinstance(entity["properties"], list):
+            raise ValueError("invalid entity")
+        if name in entities:
+            raise ValueError("duplicate entity")
+        entities[name] = entity["physicalName"]
+        for prop in entity["properties"]:
+            column = prop["name"]
+            if (name, column) in properties:
+                raise ValueError("duplicate column")
+            properties[name, column] = prop
+            for field in ("customProperties", "quality"):
+                if field in prop and (not isinstance(prop[field], list) or not prop[field]):
+                    raise ValueError("invalid declaration group")
+            groups = prop.get("customProperties", [])
+            if len(groups) > 1:
+                raise ValueError("duplicate extension")
+            for ext in groups:
+                if (set(ext) != {"property", "value"} or ext["property"] != "sxcMeasures"
+                        or not isinstance(ext["value"], list) or not ext["value"]):
+                    raise ValueError("unexpected extension")
+                for binding in ext["value"]:
+                    if type(binding["filterValuesOmitted"]) is not bool:
+                        raise ValueError("invalid omission flag")
+                    key = ("measure", binding["id"])
+                    if key in entries:
+                        raise ValueError("duplicate measure")
+                    entries[key] = (name, column, binding)
+            for rule in prop.get("quality", []):
+                if type(rule["mustBe"]) is not int:  # False and 0 must not compare equal.
+                    raise ValueError("invalid quality target")
+                key = ("rule", rule["name"])
+                if key in entries:
+                    raise ValueError("duplicate rule")
+                entries[key] = (name, column, rule)
+    return entities, properties, entries
 
 
-def _quality_lines(entity, shape) -> list[str]:
-    """Generated bound check for one numeric shape; trusted SQL never copied."""
-    conditions = []
-    if shape.min_exclusive is not None:
-        conditions.append(f"{shape.path} <= {shape.min_exclusive}")
-    if shape.min_inclusive is not None:
-        conditions.append(f"{shape.path} < {shape.min_inclusive}")
-    if shape.max_inclusive is not None:
-        conditions.append(f"{shape.path} > {shape.max_inclusive}")
-    if not conditions:
-        return []
-    query = f"SELECT COUNT(*) FROM {entity.table} WHERE " + " OR ".join(conditions)
-    return [
-        "          - type: sql",
-        f"            name: {_scalar(shape.id)}",
-        f"            query: {_scalar(query)}",
-        "            mustBe: 0",
-    ]
+def _matches_columns(cfg, props, bounds) -> bool:
+    """Reconstruct the expected column roles directly from declarations."""
+    measures: dict[tuple, list] = {}
+    for m in cfg.measures.values():
+        measures.setdefault((m.entity, m.column), []).append(m.name)
+    numeric = {(s.target, s.path) for s in bounds}
+    expected = {(e.name, col) for e in cfg.entities.values() for col in e.key}
+    expected.update(measures)
+    expected.update((s.target, s.path) for s in cfg.shapes if s.path)
+    if expected != props.keys():
+        return False
+    for key, prop in props.items():
+        entity, col = key
+        pk = cfg.entities[entity].key
+        ids = measures.get(key, [])
+        role = "dimension" if col in pk else "measure" if ids else "column"
+        kind = "number" if ids or key in numeric else "string"
+        fields = {"name": col, "semanticType": role, "logicalType": kind}
+        if col in pk:
+            fields.update(primaryKey=True, required=True, unique=len(pk) == 1)
+        elif len(ids) == 1:
+            fields["synonyms"] = [{"synonym": ids[0]}]
+        metadata = {k: v for k, v in prop.items() if k not in ("customProperties", "quality")}
+        if fields != metadata or any(type(metadata[k]) is not type(v) for k, v in fields.items()):
+            return False
+    return True
+
+
+def audit_export(cfg, text: str) -> dict:
+    """Check the supported projection, not just the validity of the ODCS envelope.
+
+    Walk original declarations directly, independent of the grouping and emission order.
+    Only source identifiers and counts are disclosed, never input SQL or filter values.
+    """
+    bounds = [s for s in cfg.shapes if any(v is not None for v in
+              (s.min_exclusive, s.min_inclusive, s.max_inclusive))]
+    partial = sorted(m.name for m in cfg.measures.values() if m.filter or m.filter_normalized)
+    bound_ids = {s.id for s in bounds}
+    unsupported = sorted(s.id for s in cfg.shapes if s.id not in bound_ids)
+    mixed = sorted(s.id for s in bounds if s.class_ or s.sql_violation)
+    try:
+        entities, props, entries = _inventory(text)
+        model_ok = entities == {e.name: e.table for e in cfg.entities.values()}
+        model_ok = model_ok and _matches_columns(cfg, props, bounds)
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        entries, model_ok = {}, False
+    missing_measures = sorted(m.name for m in cfg.measures.values()
+                              if entries.pop(("measure", m.name), None) != (m.entity, m.column, _binding(m)))
+    missing_rules = sorted(s.id for s in bounds if entries.pop(("rule", s.id), None) !=
+                           (s.target, s.path, _quality(cfg, s)))
+    complete = model_ok and not (entries or missing_measures or missing_rules)
+    return {
+        "complete": complete,
+        "full_coverage": complete and not (partial or mixed or unsupported),
+        "measures": len(cfg.measures) - len(missing_measures),
+        "numeric_rules": len(bounds) - len(missing_rules),
+        "declared_measures": len(cfg.measures), "declared_numeric_rules": len(bounds),
+        "partial_measures": partial, "partial_shapes": mixed, "unsupported_shapes": unsupported,
+        "missing_or_changed_measures": missing_measures, "missing_or_changed_rules": missing_rules,
+        "unexpected_declarations": len(entries), "schema_matches": model_ok,
+    }
 
 
 def executable(env=None) -> str | None:
@@ -188,8 +277,13 @@ def prepare_run(args, out) -> None:
     if getattr(args, "config", None) is None:
         raise StageError("odcs: --config is required", EXIT_CONFIG)
     target = Path(export)
-    if target.resolve() == Path(args.config).resolve():
-        raise StageError("odcs: --export must not overwrite the config", EXIT_CONFIG)
+    output = Path(out)
+    stage = output / "odcs"
+    protected = (Path(args.config), output, stage, output / ".gitignore", stage / "result.json",
+                 stage / "result.json.part")
+    for other in protected:
+        if target.resolve() == other.resolve() or (target.exists() and other.exists() and target.samefile(other)):
+            raise StageError("odcs: --export conflicts with the config or a managed output", EXIT_CONFIG)
 
 
 def run(cfg, args, out) -> Result:
@@ -198,29 +292,48 @@ def run(cfg, args, out) -> Result:
     prepare_run(args, out)
     res = Result("odcs")
     text = export_yaml(cfg)
-    target = Path(args.export)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(target.suffix + ".part")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, target)
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    res.add("odcs:export", "pass", "", api_version=ODCS_API_VERSION,
-            entities=len(cfg.entities), measures=len(cfg.measures),
-            shapes=len(cfg.shapes), export_sha256=digest)
-    status, reason = lint(target)
+    audited = audit_export(cfg, text)
+    strict = bool(getattr(args, "require_full_coverage", False))
+    res.inputs = {"odcs": {"api_version": ODCS_API_VERSION, "require_full_coverage": strict}}
+    if audited["complete"]:
+        target = Path(args.export)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".sxc-odcs-", delete=False) as f:
+                tmp = Path(f.name)
+                f.write(text.encode("utf-8"))
+            os.replace(tmp, target)
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        res.inputs["odcs"]["export_sha256"] = digest
+        res.add("odcs:export", "pass", "", api_version=ODCS_API_VERSION,
+                entities=len(cfg.entities), measures=len(cfg.measures),
+                shapes=len(cfg.shapes), export_sha256=digest)
+        status, reason = lint(target)
+    else:
+        res.add("odcs:export", "fail", "", reason="projection_mismatch")
+        status, reason = "not_run", "projection_mismatch"
     detail = {"pinned_cli_version": PINNED_CLI_VERSION}
     if reason:
         detail["reason"] = reason
     res.add("odcs:datacontract_lint", status, "", **detail)
-    if status == "not_run":
+    covered = audited["full_coverage" if strict else "complete"]
+    res.add("odcs:coverage", "pass" if covered else "fail", "", require_full_coverage=strict, **audited)
+    if not audited["complete"]:
+        res.next_safe_action = "review missing or changed declaration IDs before replacing the contract"
+    elif not covered:
+        res.next_safe_action = "review partial and unsupported declarations against the original configuration"
+    elif status == "not_run":
         res.next_safe_action = (
             f"install datacontract-cli=={PINNED_CLI_VERSION} and set {DATACONTRACT_ENV} "
             "or put datacontract on PATH, then rerun odcs"
         )
-    res.inputs = {"odcs": {"api_version": ODCS_API_VERSION, "export_sha256": digest}}
     res.not_proven = [
-        "The ODCS export is a derived metadata view; crosscheck.toml stays authoritative.",
-        "datacontract lint validates the export document only, not the data behind it.",
-        "Trusted SQL text and row values are never exported.",
+        "The ODCS export is a derived metadata view. crosscheck.toml stays authoritative.",
+        "datacontract lint validates the export document only. No data checks have been executed.",
+        "Trusted SQL, filter values and row values are never exported. Consumers may ignore customProperties.",
     ]
     return res

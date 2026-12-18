@@ -1877,30 +1877,99 @@ _EXECUTED_STATUSES = frozenset({"pass", "fail", "error"})
 _VALID_CHECK_STATUSES = frozenset({"pass", "fail", "error", "not_run"})
 
 
+def _known_status(value: Any) -> bool:
+    return isinstance(value, str) and value in _VALID_CHECK_STATUSES
+
+
 def _extract_check_statuses(doc: Any) -> dict[str, str] | None:
-    """Extract `{check_id: status}` from a stage `result.json` or `report.json`."""
-    if not isinstance(doc, dict):
+    """Validate the complete input. Never silently drop malformed stages."""
+    if not isinstance(doc, dict) or ("checks" in doc) == ("stages" in doc):
         return None
     out: dict[str, str] = {}
     if isinstance(doc.get("checks"), list):
         for item in doc["checks"]:
             if not isinstance(item, dict):
                 return None
-            cid = item.get("id")
-            st = item.get("status")
-            if not isinstance(cid, str) or not cid or st not in _VALID_CHECK_STATUSES or cid in out:
+            cid, st = item.get("id"), item.get("status")
+            if not isinstance(cid, str) or not cid or not _known_status(st) or cid in out:
                 return None
             out[cid] = st
         return out
-    if isinstance(doc.get("stages"), dict):
-        for stage_name, stage_info in doc["stages"].items():
-            if not isinstance(stage_name, str) or not isinstance(stage_info, dict):
+    stages = doc.get("stages")
+    required = doc.get("required", [])
+    if not isinstance(stages, dict) or not isinstance(required, list):
+        return None
+    if any(not isinstance(name, str) or not name for name in required) or len(set(required)) != len(required):
+        return None
+    for name, stage in stages.items():
+        if not isinstance(name, str) or not name or not isinstance(stage, dict):
+            return None
+        st = stage.get("status")
+        needed = stage.get("required", name in required)
+        stale = stage.get("stale")
+        if type(needed) is not bool or not _known_status(st):
+            return None
+        if "required" in doc and needed != (name in required):
+            return None
+        if stale is not None and not isinstance(stale, dict):
+            return None
+        if "counted_as" in stage:
+            counted = stage["counted_as"]
+            if counted is None:
+                if needed:
+                    return None
+            elif not _known_status(counted) or counted not in (st, "not_run"):
                 return None
-            st = stage_info.get("status")
-            if st in _VALID_CHECK_STATUSES:
-                out[f"stage:{stage_name}"] = st
-        return out
-    return None
+            if counted is not None and counted != st and st != "pass":
+                return None
+            if stale and counted == "pass":
+                return None
+        out[f"stage:{name}"] = st
+    return out
+
+
+def _stage_observations(doc: dict) -> dict[str, tuple] | None:
+    """A missing field means unknown. Explicit null means intentionally uncounted."""
+    if "stages" not in doc:
+        return None
+    required = set(doc.get("required", ()))
+    out = {f"stage:{name}": (True, "missing", False) for name in required}
+    for name, item in doc["stages"].items():
+        counted = item.get("counted_as", "unknown")
+        needed = item.get("required", name in required if "required" in doc else counted is not None)
+        out[f"stage:{name}"] = (needed, "excluded" if counted is None else counted, bool(item.get("stale")))
+    return out
+
+
+def _coverage_changes(before: dict, after: dict) -> tuple[str, dict[str, list]]:
+    """A current result can be a pass or a real negative. Loss is not a regression."""
+    left, right = _stage_observations(before), _stage_observations(after)
+    groups: dict[str, list] = {"coverage_lost": [], "coverage_restored": [], "excluded": []}
+    if left is None or right is None:
+        return "raw_only", groups
+    known = unknown = 0
+    absent = (False, "absent", False)
+    for cid in sorted(left.keys() | right.keys()):
+        prior_required, old, old_stale = left.get(cid, absent)
+        required, new, stale = right.get(cid, absent)
+        if cid not in right and prior_required and "required" not in after:
+            required, new = True, "missing"
+        if "unknown" in (old, new):
+            unknown += 1
+            continue
+        known += 1
+        was_current = old in _EXECUTED_STATUSES and not old_stale
+        current = new in _EXECUTED_STATUSES and not stale
+        if required and was_current and not current:
+            bucket, reason = "coverage_lost", "stale" if stale else new
+        elif prior_required and required and not was_current and current:
+            bucket, reason = "coverage_restored", "current"
+        elif not required and was_current and not current:
+            bucket, reason = "excluded", "optional" if new != "absent" else "removed"
+        else:
+            continue
+        groups[bucket].append({"check_id": cid, "before": old, "after": new, "reason": reason})
+    return ("raw_only" if not known else "partial" if unknown else "effective"), groups
 
 
 def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
@@ -1910,15 +1979,20 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
     newly observed in-scope checks (`revealed`: absent or `not_run` in `before`,
     executed in `after`) from true regressions (`appeared`: `pass` -> `fail`/`error`),
     resolutions (`vanished`: `fail`/`error` -> `pass`), other transitions
-    (`changed`), and `unchanged` checks. Emits structural check IDs and counts
+    (`changed`), and `unchanged` checks. Coverage counters are a separate axis and
+    may overlap a raw transition. Emits structural check IDs and counts
     only, never row values.
     """
     before_map = _extract_check_statuses(before_doc)
     after_map = _extract_check_statuses(after_doc)
-    if before_map is None or after_map is None:
+    if before_map is None or after_map is None or ("stages" in before_doc) != ("stages" in after_doc):
         return {
             "schema_version": SCHEMA_VERSION,
             "status": "invalid_input",
+            "coverage_mode": "invalid",
+            "coverage_lost": [],
+            "coverage_restored": [],
+            "excluded": [],
             "regressed": False,
             "new_findings_revealed": False,
             "counts": {
@@ -1930,6 +2004,9 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
                 "vanished": 0,
                 "changed": 0,
                 "unchanged": 0,
+                "coverage_lost": 0,
+                "coverage_restored": 0,
+                "excluded": 0,
             },
             "revealed": [],
             "appeared": [],
@@ -1937,6 +2014,9 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
             "changed": [],
         }
 
+    coverage_mode, coverage = _coverage_changes(before_doc, after_doc)
+    affected = {e["check_id"] for items in coverage.values() for e in items}
+    before_stages, after_stages = before_doc.get("stages", {}), after_doc.get("stages", {})
     revealed: list[dict[str, str]] = []
     revealed_pass = 0
     revealed_fail = 0
@@ -1950,7 +2030,16 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
         b_st = before_map.get(cid, "absent")
         a_st = after_map.get(cid, "absent")
         if b_st == a_st:
-            unchanged += 1
+            if cid in affected:
+                continue
+            stage_key = cid.removeprefix("stage:")
+            prev, curr = before_stages.get(stage_key, {}), after_stages.get(stage_key, {})
+            if ("counted_as" in prev and "counted_as" in curr and
+                    (prev["counted_as"] != curr["counted_as"] or bool(prev.get("stale")) != bool(curr.get("stale")))):
+                changed.append({"check_id": cid, "before": prev["counted_as"], "after": curr["counted_as"],
+                                "reason": "eligibility"})
+            else:
+                unchanged += 1
             continue
         if b_st in ("absent", "not_run") and a_st in _EXECUTED_STATUSES:
             revealed.append({"check_id": cid, "before": b_st, "after": a_st})
@@ -1971,11 +2060,15 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
     new_findings_revealed = (revealed_fail + revealed_error) > 0
     if regressed:
         status = "regressed"
+    elif coverage["coverage_lost"]:
+        status = "coverage_lost"
     elif new_findings_revealed:
         status = "revealed_findings"
     elif vanished:
         status = "improved"
-    elif revealed or changed:
+    elif coverage["coverage_restored"]:
+        status = "coverage_restored"
+    elif revealed or changed or coverage["excluded"]:
         status = "changed"
     else:
         status = "unchanged"
@@ -1985,7 +2078,10 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
         "status": status,
         "regressed": regressed,
         "new_findings_revealed": new_findings_revealed,
+        "coverage_mode": coverage_mode,
+        **coverage,
         "counts": {
+            **{name: len(entries) for name, entries in coverage.items()},
             "revealed": len(revealed),
             "revealed_pass": revealed_pass,
             "revealed_fail": revealed_fail,

@@ -42,6 +42,8 @@ def prepare_run(args, out) -> None:
         raise StageError("self-audit: --allowlist-sha256 requires --allowlist", EXIT_CONFIG)
     if bool(revisit_before) != bool(revisit_after):
         raise StageError("self-audit: --revisit-before and --revisit-after must be passed together", EXIT_CONFIG)
+    if getattr(args, "fail_on_coverage_loss", False) and not revisit_before:
+        raise StageError("self-audit: --fail-on-coverage-loss requires both revisit files", EXIT_CONFIG)
     if fail_on_reg and not revisit_before:
         raise StageError("self-audit: --fail-on-regression requires --revisit-before and --revisit-after", EXIT_CONFIG)
     if out is not None:
@@ -208,7 +210,14 @@ def run(cfg, args, out) -> Result:
                 res.add("self_audit:revisit_diff", "error", "", reason="invalid_revisit_schema")
             else:
                 fail_reg = bool(getattr(args, "fail_on_regression", False))
-                status = "fail" if (fail_reg and diff_res["regressed"]) else "pass"
+                require_coverage = bool(getattr(args, "fail_on_coverage_loss", False))
+                if (fail_reg and diff_res["regressed"]) or (require_coverage and diff_res["coverage_lost"]):
+                    status = "fail"
+                elif require_coverage and diff_res["coverage_mode"] != "effective":
+                    status = "not_run"
+                    res.next_safe_action = "supply two report.json files with counted_as for every recorded stage"
+                else:
+                    status = "pass"
                 res.add(
                     "self_audit:revisit_diff",
                     status,
@@ -217,6 +226,10 @@ def run(cfg, args, out) -> Result:
                     regressed=diff_res["regressed"],
                     new_findings_revealed=diff_res["new_findings_revealed"],
                     counts=diff_res["counts"],
+                    coverage_mode=diff_res["coverage_mode"],
+                    coverage_lost=diff_res["coverage_lost"][:20],
+                    coverage_restored=diff_res["coverage_restored"][:20],
+                    excluded=diff_res["excluded"][:20],
                     revealed=diff_res["revealed"][:20],
                     appeared=diff_res["appeared"][:20],
                     vanished=diff_res["vanished"][:20],

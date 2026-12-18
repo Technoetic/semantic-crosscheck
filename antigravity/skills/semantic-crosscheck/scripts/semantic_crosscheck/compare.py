@@ -135,16 +135,27 @@ def cube_rows(client, gold, params: dict) -> list[dict]:
     return [{col: r[member] for col, member in gold.map.items()} for r in data]
 
 
-def _index(rows: list[dict], key: list, types: dict) -> tuple[dict, int]:
-    """Rows by canonical key (the first row of a key wins) and the number of keys that occur more than once."""
-    idx, dups = {}, set()
-    for r in rows:
-        k = tuple(canon.canon(r.get(c), types.get(c)) for c in key)
+def _index(rows: list[dict], key: list, types: dict) -> tuple[dict, set]:
+    """An ambiguous canonical key has no representative, regardless of row order."""
+    idx, duplicates = {}, set()
+    for row in rows:
+        k = tuple(canon.canon(row.get(c), types.get(c)) for c in key)
         if k in idx:
-            dups.add(k)
+            duplicates.add(k)
+            idx[k] = None
         else:
-            idx[k] = r
-    return idx, len(dups)
+            idx[k] = row
+    return idx, duplicates
+
+
+def key_cardinality(result: dict) -> dict:
+    """Distinct canonical keys per binding. The common, unique case needs no extra wire fields."""
+    return result.get("key_cardinality", {
+        "gold_only": result.get("missing_in_cube", 0),
+        "cube_only": result.get("extra_in_cube", 0),
+        "one_to_one": result.get("matched_rows", 0),
+        "one_to_many": 0, "many_to_one": 0, "many_to_many": 0,
+    })
 
 
 def has_value(v) -> bool:
@@ -164,7 +175,8 @@ def compare_rows(gold, g_rows: list[dict], c_rows: list[dict], types: dict | Non
     """Strict comparison of gold rows with Cube rows (already renamed to gold columns). Counts only.
 
     types maps gold columns to the Cube member type of their member (gold_kinds); a column without one, or every
-    column when types is None, is compared untyped. value_rows counts, per gold column, the matched rows whose gold
+    column when types is None, is compared untyped. Only one-to-one matches contribute to matched_rows.
+    value_rows counts, per gold column, the matched rows whose gold
     value holds something (has_value): rows can be compared while no value of a measure was seen, because a Cube NULL
     counts as 0 under zero_if_null and gold SQL usually coalesces. verify keeps it out of check details."""
     types = types or {}
@@ -186,7 +198,7 @@ def compare_rows(gold, g_rows: list[dict], c_rows: list[dict], types: dict | Non
     matched = 0
     for k, g in g_idx.items():
         c = c_idx.get(k)
-        if c is None:
+        if g is None or c is None:
             continue
         matched += 1
         for col in cols:
@@ -196,7 +208,7 @@ def compare_rows(gold, g_rows: list[dict], c_rows: list[dict], types: dict | Non
                 values[col] += 1
     missing = sum(1 for k in g_idx if k not in c_idx)
     extra = sum(1 for k in c_idx if k not in g_idx)
-    absent = sorted(col for col in cols if g_rows and col not in g_rows[0])
+    absent = sorted(col for col in cols if any(col not in row for row in g_rows))
     out = {
         "pass": not (missing or extra or g_dup or c_dup or mismatched or absent),
         "gold_rows": len(g_rows),
@@ -204,13 +216,21 @@ def compare_rows(gold, g_rows: list[dict], c_rows: list[dict], types: dict | Non
         "matched_rows": matched,
         "missing_in_cube": missing,
         "extra_in_cube": extra,
-        "duplicate_keys_gold": g_dup,
-        "duplicate_keys_cube": c_dup,
-        "mismatched_columns": mismatched,
+        "duplicate_keys_gold": len(g_dup),
+        "duplicate_keys_cube": len(c_dup),
+        "mismatched_columns": dict(sorted(mismatched.items())),
         "empty": not g_rows and not c_rows,
         "declared_null_as_zero": declared,
         "value_rows": values,
     }
+    if g_dup or c_dup:
+        both = len(g_dup & c_dup)
+        out["key_cardinality"] = {
+            "gold_only": missing, "cube_only": extra, "one_to_one": matched,
+            "one_to_many": sum(k in g_idx for k in c_dup) - both,
+            "many_to_one": sum(k in c_idx for k in g_dup) - both,
+            "many_to_many": both,
+        }
     if absent:
         out["gold_columns_missing"] = absent
     return out

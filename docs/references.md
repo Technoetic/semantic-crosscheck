@@ -190,3 +190,29 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
   자산은 1.8.42부터 사라진다). 유지보수 중단된 `decompress`
   (CVE-2026-53486) 의존성이 제거됐음을 `@cubejs-backend/shared` 1.8.41
   의존성으로 확인했다.
+
+## v0.57.0 — 계약과 검증 근거를 대조하는 방법
+
+다음 자료에서 검증 원칙과 시험 설계를 참고했다. 아래 프로젝트의 코드를
+가져오거나 새 실행 의존성을 추가하지 않았다. 각 항목의 적용 범위는
+`tests/test_v0570_evidence.py`에서 확인할 수 있다.
+
+- [Using Felis to Represent the Semantics and Metadata of Astronomical Data Catalogs](https://arxiv.org/abs/2412.09721) — 선언한 객체의 식별자를 출력에서도 확인한다.
+- [Felis](https://github.com/lsst/felis/blob/007cf9beb74e1801c34d52136087851a71f4c0ce/python/felis/diff.py#L46) — 두 스키마를 대조하는 방식을 참고해 물리 열과 지표 선언을 구분한다.
+- [Learning from FITS](https://arxiv.org/abs/1502.00996) — 교환 형식이 표현하지 못하는 메타데이터의 범위를 별도로 표시한다.
+- [Gaia Data Release 4 Catalogue validation](https://arxiv.org/abs/2612.02792) — 처리 경로 사이의 완전성을 대조하는 방법에서 착안해 원본 선언을 독립적으로 순회한다.
+- [DANTE의 재현 가능한 분석 절차](https://arxiv.org/abs/2609.08695) — 기록한 결과와 현재 사용할 수 있는 검증 근거를 분리한다.
+- [Argo Rollouts](https://github.com/argoproj/argo-rollouts/blob/4087e5cf7861c002e65dbb9052658a0f9fde46a7/pkg/apis/rollouts/v1alpha1/analysis_types.go#L203) — 측정 결과와 집계 단계에서 실패, 오류, 판단을 보류한 상태를 구별하는 설계를 참고했다.
+- [Probabilistic Cross-Identification in Crowded Fields as an Assignment Problem](https://arxiv.org/abs/1609.03065) — 여러 후보의 관계를 보존한다. 업무 키의 일치 여부는 기존의 결정적 규칙으로 검사한다.
+- [pandas merge](https://github.com/pandas-dev/pandas/blob/c00460c6f8607524c07f0b506fb232256e1dded2/pandas/core/reshape/merge.py#L2000) — 양쪽 키의 유일성을 먼저 판단한다. 중복은 진단에 남기고 일대일 대응만 값 비교에 사용한다.
+- [Faro의 과학 데이터 품질 측정](https://arxiv.org/abs/2206.15447) — 전체 합계가 같아도 개별 단위에서 불일치하는 반례를 검사한다.
+- [Faro](https://github.com/lsst/faro/blob/fb624419d0d111c41870e859829fc0c987b6d33c/pipelines/measurement/measurement_visit.yaml#L1) — 측정 단위를 명시하고 개별 대조 및 여러 대조를 합친 집계에서 각각 건수를 확인한다.
+- [BioQ](https://bioq.bio/docs) — 명세가 허용한 결과와 실제로 확보한 근거를 구분한다. 필터 값을 생략한 계약에는 부분 보존을 명시한다.
+- [AstroQ](https://astroq.ai3discovery.com/docs#cli) — `xmatch`의 입력 수, 대응 행 수, 고유 대상 수를 구별하고 `revisit`처럼 비교 가능한 범위의 변화를 따로 기록한다.
+
+두 조사 API는 실행 환경에 필요하지 않다. 기존 참고 자료 네 건은 다음 범위로 활용을 확장했다.
+
+- [ODCS 스키마](https://github.com/bitol-io/open-data-contract-standard) — 같은 열에 연결된 지표 선언의 구조를 v3.2.0 확장 속성으로 보존한다.
+- [datacontract-cli](https://github.com/datacontract/datacontract-cli) — 문서 형식 검증과 원본 선언의 보존 여부를 별도 결과로 남긴다.
+- [Morph-KGC](https://github.com/morph-kgc/morph-kgc) — 빈 노드가 들어간 매핑을 선택적 비교 사례에 추가했다.
+- [Oxigraph](https://github.com/oxigraph/oxigraph) — N-Triples를 엄격히 읽은 뒤 RDFC-1.0으로 정규화해 빈 노드 이름만 달라진 경우를 확인한다.

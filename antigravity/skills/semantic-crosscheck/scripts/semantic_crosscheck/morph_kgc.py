@@ -5,7 +5,8 @@ cross-checks that derivation against an independent R2RML/RML engine.
 Morph-KGC (https://github.com/morph-kgc/morph-kgc, Apache-2.0, pinned
 2.10.0) materializes mappings to N-Triples; this stage runs fixed synthetic
 cases through it and compares the normalized triple set with independently
-authored expectations.
+authored expectations. In graph mode, a fourth case uses a shared blank
+node and all cases must parse as N-Triples before RDFC-1.0 comparison.
 
 The upstream RML test-case corpus (kg-construct/rml-core) is CC-BY-SA-4.0,
 so no corpus files are vendored here; the cases below are synthetic and
@@ -32,7 +33,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import procutil
+from . import oxigraph_oracle, procutil
 from .result import EXIT_CONFIG, Result, StageError
 
 MORPH_KGC_ENV = "SXC_MORPH_KGC_PYTHON"
@@ -155,7 +156,8 @@ def normalize_ntriples(text: str) -> set[str]:
     terminating dot. Blank-node labels are kept verbatim, so cases that
     would generate blank nodes cannot pass by accident."""
     triples = set()
-    for line in text.splitlines():
+    # N-Triples delimiters are CR and LF. Unicode line separators may be literal data.
+    for line in text.replace("\r", "\n").split("\n"):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -198,11 +200,51 @@ def materialize(python: str, data_name: str, data_text: str, mapping_text: str) 
         return normalize_ntriples(raw.decode("utf-8"))
 
 
-def evaluate(env=None) -> Result:
+# This case is meaningful only with graph comparison. A producer chooses its own
+# blank-node labels. Both predicates must still share the very same subject.
+_GRAPH_CASES = {
+    "csv_blank_node": (
+        "part.csv",
+        "id,name\np1,bolt\n",
+        _PREFIXES + """
+<#AnonymousPart> a rr:TriplesMap ;
+  rml:logicalSource [ rml:source "part.csv" ; rml:referenceFormulation ql:CSV ] ;
+  rr:subjectMap [ rr:template "node{id}" ; rr:termType rr:BlankNode ; rr:class ex:Part ] ;
+  rr:predicateObjectMap [ rr:predicate ex:name ; rr:objectMap [ rml:reference "name" ] ] .
+""",
+        [
+            '_:part <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.org/sxc#Part> .',
+            '_:part <https://example.org/sxc#name> "bolt" .',
+        ],
+    )
+}
+
+
+def compare_triples(actual: set[str], expected: set[str], *, rdf_isomorphic: bool = False) -> tuple[str, dict]:
+    """Keep lexical diagnostics even when the RDFC-1.0 result decides the verdict."""
+    detail = {"lexical_equal": actual == expected, "expected_triples": len(expected),
+              "actual_triples": len(actual)}
+    if not rdf_isomorphic:
+        if actual == expected:
+            return "pass", {"triples": len(expected)}
+        return "fail", {"expected_triples": len(expected), "actual_triples": len(actual),
+                        "missing": len(expected - actual), "unexpected": len(actual - expected)}
+    try:
+        lhs = oxigraph_oracle.canonical_nquads("\n".join(sorted(actual)), ntriples=True)
+        rhs = oxigraph_oracle.canonical_nquads("\n".join(sorted(expected)), ntriples=True)
+    except ValueError:
+        return "error", dict(detail, reason="ntriples_canonicalization_failed")
+    if lhs is None or rhs is None:
+        return "not_run", dict(detail, reason="pyoxigraph_unavailable")
+    return ("pass" if lhs == rhs else "fail"), dict(detail, graph_equal=lhs == rhs)
+
+
+def evaluate(env=None, *, rdf_isomorphic: bool = False) -> Result:
+    cases = {**CASES, **_GRAPH_CASES} if rdf_isomorphic else CASES
     res = Result("morph_kgc")
     found = interpreter(env)
     if found is None:
-        for case_id in CASES:
+        for case_id in cases:
             res.add(f"morph_kgc:{case_id}", "not_run", "", reason="morph_kgc_unavailable",
                     pinned_version=PINNED_VERSION)
         res.next_safe_action = (
@@ -211,7 +253,7 @@ def evaluate(env=None) -> Result:
         )
     else:
         python, version = found
-        for case_id, (data_name, data_text, mapping_text, expected) in CASES.items():
+        for case_id, (data_name, data_text, mapping_text, expected) in cases.items():
             try:
                 actual = materialize(python, data_name, data_text, mapping_text)
             except ValueError as exc:
@@ -220,22 +262,21 @@ def evaluate(env=None) -> Result:
                 res.add(f"morph_kgc:{case_id}", status, "", reason=reason,
                         morph_kgc_version=version)
                 continue
-            want = set(expected)
-            if actual == want:
-                res.add(f"morph_kgc:{case_id}", "pass", "", triples=len(want),
-                        morph_kgc_version=version)
-            else:
-                res.add(f"morph_kgc:{case_id}", "fail", "",
-                        expected_triples=len(want), actual_triples=len(actual),
-                        missing=len(want - actual), unexpected=len(actual - want),
-                        morph_kgc_version=version)
-    res.inputs = {"morph_kgc": {"pinned_version": PINNED_VERSION, "cases": sorted(CASES),
+            status, detail = compare_triples(actual, set(expected), rdf_isomorphic=rdf_isomorphic)
+            res.add(f"morph_kgc:{case_id}", status, "", morph_kgc_version=version, **detail)
+            if detail.get("reason") == "pyoxigraph_unavailable":
+                res.next_safe_action = "install the pinned pyoxigraph in the harness environment and rerun morph-kgc"
+    res.inputs = {"morph_kgc": {"pinned_version": PINNED_VERSION, "cases": sorted(cases),
                                 "corpus": "synthetic (upstream RML test cases are CC-BY-SA-4.0, not vendored)"}}
     res.not_proven = [
         "Synthetic cases check the materialization oracle wiring only; they do not prove a production mapping.",
-        "Blank-node-generating mappings are out of scope: normalization keeps blank-node labels verbatim.",
         "Morph-KGC is an external optional process; its absence is not_run, never a pass.",
     ]
+    if rdf_isomorphic:
+        res.inputs["morph_kgc"]["comparison"] = "rdfc-1.0"
+        res.not_proven.append("RDFC-1.0 checks graph equality for the fixtures only. It does not infer OWL entailment.")
+    else:
+        res.not_proven.append("Lexical mode keeps blank-node labels verbatim. Use --rdf-isomorphic for graph equality.")
     return res
 
 
@@ -249,4 +290,4 @@ def run(cfg=None, args=None, out=None):
         raise StageError("morph-kgc rejects configuration", EXIT_CONFIG)
     if args is not None:
         prepare_run(args, out)
-    return evaluate()
+    return evaluate(rdf_isomorphic=bool(getattr(args, "rdf_isomorphic", False)))

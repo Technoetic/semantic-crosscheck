@@ -60,9 +60,9 @@ default.
 | `robot` (since v0.50.0) | [xc-robot.md](../../../commands/xc-robot.md) | `sxc.py robot --config crosscheck.toml --other-config crosscheck-alt.toml` |
 | `rdfunit` (since v0.50.0) | [xc-rdfunit.md](../../../commands/xc-rdfunit.md) | `sxc.py rdfunit --config crosscheck.toml` |
 | `contracts` (since v0.52.0) | [xc-contracts.md](../../../commands/xc-contracts.md) | `sxc.py contracts --config crosscheck.toml --snapshot contracts.lock.json` |
-| `self-audit` (since v0.52.0) | [xc-self-audit.md](../../../commands/xc-self-audit.md) | `sxc.py self-audit --falsify` |
-| `morph-kgc` (since v0.56.0) | [xc-morph-kgc.md](../../../commands/xc-morph-kgc.md) | `sxc.py morph-kgc --out .sxc --quiet` |
-| `odcs` (since v0.56.0) | [xc-odcs.md](../../../commands/xc-odcs.md) | `sxc.py odcs --config crosscheck.toml --export datacontract.yaml` |
+| `self-audit` (since v0.52.0) | [xc-self-audit.md](../../../commands/xc-self-audit.md) | `sxc.py self-audit --falsify` or `sxc.py self-audit --revisit-before before.json --revisit-after after.json --fail-on-coverage-loss` |
+| `morph-kgc` (since v0.56.0) | [xc-morph-kgc.md](../../../commands/xc-morph-kgc.md) | `sxc.py morph-kgc --out .sxc --quiet` (optional `--rdf-isomorphic`) |
+| `odcs` (since v0.56.0) | [xc-odcs.md](../../../commands/xc-odcs.md) | `sxc.py odcs --config crosscheck.toml --export datacontract.yaml` (optional `--require-full-coverage`) |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

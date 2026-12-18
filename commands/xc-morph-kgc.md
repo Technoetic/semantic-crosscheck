@@ -1,6 +1,6 @@
 ---
 description: "Run the Morph-KGC RML materialization oracle on fixed synthetic cases"
-argument-hint: "[--out DIR] [--quiet]"
+argument-hint: "[--rdf-isomorphic] [--out DIR] [--quiet]"
 ---
 
 Run the optional `morph-kgc` diagnostic (since 0.56.0). Pass user arguments
@@ -17,7 +17,15 @@ expectations. Set `SXC_MORPH_KGC_PYTHON` to a Python that has
 `morph-kgc==2.10.0` installed (it conflicts with the reason requirements, so
 use a separate environment); without it every case is `not_run`, never a
 pass. `--config` is rejected. Output is `<out>/morph_kgc/result.json` with
-counts only.
+counts and status flags only.
+
+Use `--rdf-isomorphic` to add a fourth synthetic case with a shared blank
+node. The harness checks strict N-Triples syntax, then compares canonical
+graphs with RDFC-1.0. Each successful comparison records `lexical_equal`
+and `graph_equal` independently. The graph verdict decides the check in
+this mode. Literal whitespace and numeric lexical forms remain significant.
+Install the pinned pyoxigraph in the harness interpreter. If unavailable,
+the requested check is `not_run`, even when the two line sets match.
 
 The upstream RML test-case corpus (`kg-construct/rml-core`) is CC-BY-SA-4.0,
 so no corpus files are vendored; the cases are synthetic. PASS checks the

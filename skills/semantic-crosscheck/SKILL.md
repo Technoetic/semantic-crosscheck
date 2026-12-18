@@ -298,6 +298,14 @@ Source restoration never promotes retained not_run evidence. See
 [offline replay](../../docs/knowledge-evolution.md) and
 [authored source binding scope](../../docs/knowledge-sources.md).
 
+In v0.57.0 the ODCS receipt distinguishes retained measure IDs from
+partial definitions and unsupported rules. Require full coverage with
+`odcs --require-full-coverage`. Compare two report files with
+`self-audit --revisit-before FILE --revisit-after FILE --fail-on-coverage-loss`
+to gate on required-stage evidence loss. For a graph comparison, use
+`morph-kgc --rdf-isomorphic` with the existing pyoxigraph pin.
+Duplicate keys still fail. Value evidence requires a unique pair.
+
 Since v0.56.0: [xc-morph-kgc](../../commands/xc-morph-kgc.md) materializes
 three fixed synthetic RML cases through an external Morph-KGC 2.10.0
 (`SXC_MORPH_KGC_PYTHON`; `not_run` when absent, rejects `--config`) and

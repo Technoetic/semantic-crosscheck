@@ -408,7 +408,7 @@ configuration ids; `<member>` is a Cube member (`cube.member`); `<stratum>` is a
 | okf | `okf:profile` | since v0.15.0: selected metadata export or local preview completed within the closed profile | `error` for unsupported profiles, noncurrent inputs, unsafe output or exceeded bounds; runtime, correctness, authenticity and application remain unproven |
 | knowledge-evolution | `knowledge_evolution:<checkpoint>:<contract>` | since v0.15.0: fixed synthetic observation agrees with independent literal oracle; five checkpoints, 26 contracts | `fail` on disagreement, `error` on missing/unavailable observations; no engine or semantic coverage claim |
 | morph-kgc | `morph_kgc:<case>` | since v0.56.0: fixed synthetic RML case materialized by external Morph-KGC 2.10.0 equals the independently authored N-Triples set | `fail` on triple-set difference (counts only); `error` on engine failure or malformed output; `not_run` (`morph_kgc_unavailable`, timeout) when no Morph-KGC Python is configured; synthetic wiring only, no production mapping claim |
-| odcs | `odcs:export`, `odcs:datacontract_lint` | since v0.56.0: ODCS v3.2.0 YAML export of entities/measures/shape bounds written with recorded SHA-256; external datacontract-cli 1.2.12 lint agrees the document is valid | `fail` on lint rejection; lint `not_run` (`datacontract_unavailable`) when the CLI is absent; metadata only, trusted SQL never exported |
+| odcs | `odcs:export`, `odcs:datacontract_lint`, `odcs:coverage` | since v0.56.0: ODCS v3.2.0 YAML export of entities/measures/shape bounds written with recorded SHA-256; external datacontract-cli 1.2.12 lint agrees the document is valid | `fail` on lint rejection; lint `not_run` (`datacontract_unavailable`) when the CLI is absent; metadata only, trusted SQL never exported |
 | shacl-repair | `fixture:<case>:profile` | local graph and shapes are inside the supported nonrecursive profile | `not_run` for unsupported profile; `error` for malformed input |
 | shacl-repair | `fixture:<case>:before`, `fixture:<case>:after` | actual normalized report bags equal independent authored expectations | `fail` on disagreement; `error` on validation/protocol failure |
 | shacl-repair | `fixture:<case>:retention` | explicit shape targets remain targeted before and after | `fail` when an obligation is absent or erased |
@@ -1746,3 +1746,27 @@ For declared view dependencies, per-fact contributions, as-of stock and executed
 Gold lineage uses a fresh traversal budget for each reference query. The [date-window example](parameter-pair-coverage.md) combines V2 comparison coverage with independently authored expected rows to detect a shared filter omission. See the [v0.41.0 checks](releases/v0.41.0.md).
 
 The [deployed view check](gold-lineage.md) compares direct relation dependencies before crediting the declared lineage. The [parameter audit](parameter-pair-coverage.md) can measure explicitly selected triples on the same V2 schedule. The [temporal BOM example](temporal-bom.md) independently checks how overlapping validity intervals affect scalar and grouped counts.
+
+## Declaration and evidence coverage in v0.57.0
+
+A property may represent several named measures. The ODCS emitter groups
+by entity and column, keeps independent `sxcMeasures` bindings and places
+all numeric checks on the same property. The readback walks the original
+declarations independently. Unsupported and partial declarations are named
+in the receipt. The stricter `--require-full-coverage` policy rejects them.
+ODCS lint and disclosure of information loss are separate checks.
+
+The revisit diagnostic keeps raw regressions separate from changes in
+`counted_as`. `--fail-on-coverage-loss` gates on required stages only. It needs
+comparable reports. A stale optional stage is an exclusion. See the
+[command](../commands/xc-self-audit.md) for handling legacy reports.
+
+When either side contains duplicate canonical keys, `key_cardinality` counts
+`gold_only`, `cube_only`, `one_to_one`, `one_to_many`, `many_to_one` and
+`many_to_many`. Each key belongs to one class per binding. Across strata
+these counts are sums over bindings. `matched_rows` counts only comparable
+pairs, independent of input order. Existing duplicate guards still fail.
+
+`morph-kgc --rdf-isomorphic` requires a strict N-Triples parse for both
+inputs before applying RDFC-1.0. Default comparisons retain line-set
+semantics. Neither mode entails arbitrary statements about production data.

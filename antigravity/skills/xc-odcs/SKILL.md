@@ -1,6 +1,6 @@
 ---
 name: xc-odcs
-description: "Export crosscheck.toml as an ODCS v3.2.0 data contract and lint it Arguments: --config FILE --export FILE [--out DIR] [--quiet]"
+description: "Export crosscheck.toml as an ODCS v3.2.0 data contract and lint it Arguments: --config FILE --export FILE [--require-full-coverage] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -23,7 +23,18 @@ records `odcs:export` with the export SHA-256. When datacontract-cli 1.2.12
 is available (`SXC_DATACONTRACT` or `datacontract` on PATH) it also lints the
 export (`odcs:datacontract_lint`); without it the lint check is `not_run`,
 never a pass. `--export` must not overwrite the config. Output is
-`<out>/odcs/result.json` with counts and digests only.
+`<out>/odcs/result.json` with counts, structural IDs and digests.
+
+`odcs:coverage` reads back the generated schema before publishing the file.
+The YAML 1.2 document uses a JSON flow collection for `schema`. One physical
+column may have multiple `sxcMeasures` bindings in `customProperties` and
+multiple numeric rules in `quality`. A generated check retains its severity.
+Inspect `complete` for the supported projection and `full_coverage` for
+the absence of known omissions. Missing or changed bindings fail the stage
+and leave the previous export in place. Filter values, reference checks and
+trusted SQL remain outside the supported projection. Use
+`--require-full-coverage` to fail on those partial or unsupported declarations
+too. The demo deliberately exercises that stricter failure.
 
 The export is a derived view; `crosscheck.toml` stays authoritative. Lint
 validates the export document only, not the data behind it. Required report

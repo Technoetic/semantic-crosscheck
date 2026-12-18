@@ -73,8 +73,8 @@ def query(data_ttl: str, sparql: str, *, max_rows: int = MAX_ROWS) -> dict:
     return {"status": "pass", "rows": rows, "boolean": None, "reason": ""}
 
 
-def canonical_nquads(data_ttl: str) -> str | None:
-    """The RDFC-1.0 canonical N-Quads form of a Turtle graph, lines sorted,
+def canonical_nquads(data_ttl: str, *, ntriples: bool = False) -> str | None:
+    """The RDFC-1.0 canonical N-Quads form of a Turtle or strict N-Triples graph, lines sorted,
     or None when pyoxigraph is unavailable. Two graphs that differ only in
     blank-node labels or triple order canonicalize to the same text.
     Raises ValueError on a malformed graph."""
@@ -83,12 +83,14 @@ def canonical_nquads(data_ttl: str) -> str | None:
     except ImportError:
         return None
     try:
-        dataset = pyoxigraph.Dataset(pyoxigraph.parse(data_ttl, pyoxigraph.RdfFormat.TURTLE))
+        syntax = pyoxigraph.RdfFormat.N_TRIPLES if ntriples else pyoxigraph.RdfFormat.TURTLE
+        dataset = pyoxigraph.Dataset(pyoxigraph.parse(data_ttl, syntax))
         dataset.canonicalize(pyoxigraph.CanonicalizationAlgorithm.RDFC_1_0)
         text = pyoxigraph.serialize(dataset, format=pyoxigraph.RdfFormat.N_QUADS).decode("utf-8")
     except Exception as e:  # noqa: BLE001 - normalised to the documented ValueError
         raise ValueError(f"cannot canonicalize graph: {type(e).__name__}") from e
-    lines = sorted(line for line in text.splitlines() if line.strip())
+    # Only ASCII newlines delimit N-Quads. splitlines() would change literal contents.
+    lines = sorted(line for line in text.split("\n") if line)
     return "\n".join(lines) + ("\n" if lines else "")
 
 

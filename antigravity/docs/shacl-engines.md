@@ -100,7 +100,7 @@ SemOps Rust SHACL 엔진(PyPI `shacl` 0.34.2, MIT OR Apache-2.0)은
 기능을 구현하지 않아 초안 코퍼스가 전부 `unsupported`였는데,
 SemOps는 `sh:targetWhere`, `sh:values` 파생값, 명시적 `sh:shape`
 타깃을 이미 지원해 양성 대조가 된다. 공식 SHACL 1.2 시험 모음
-approved Core 레인도 이 엔진으로 기록한다
+approved 전 레인(core/sparql/node-expr/inference-rules/ui, v0.58.0부터)도 이 엔진으로 기록한다
 (`shacl-corpus --shacl12-suite`, [코퍼스 계약](shacl-corpus.md)).
 
 측정된 차이(0.34.2)를 게이트로 오인하지 않게 기록한다.

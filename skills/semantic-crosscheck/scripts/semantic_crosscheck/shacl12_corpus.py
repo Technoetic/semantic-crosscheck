@@ -17,15 +17,23 @@ expectations are attainable; its inference-rule case stays unsupported,
 because rules do not run under the default inference and the wheel's rule
 runner rejects the draft rule's prefix declaration.
 
-Since v0.54.0 the module also runs the official SHACL 1.2 test suite's
-approved Core lane (``shacl-corpus --shacl12-suite``): the w3c/data-shapes
-checkout is read in place and digest-pinned exactly like the SHACL 1.0
-suite (W3C Software and Document License; no suite file is copied into
-this repository), and the SemOps engine is recorded per approved case
-against the suite's own expected report. Only the SemOps engine runs the
-suite lane: it is in-process and fast, while the subprocess engines would
-make 162 cases a process-per-case matrix; they keep the four-case draft
-matrix above. A case whose expected path is a blank node (complex paths)
+Since v0.54.0 the module also runs the official SHACL 1.2 test suite
+(``shacl-corpus --shacl12-suite``): the w3c/data-shapes checkout is read
+in place and digest-pinned exactly like the SHACL 1.0 suite (W3C Software
+and Document License; no suite file is copied into this repository), and
+the SemOps engine is recorded per approved case against the suite's own
+expected report. Since v0.58.0 every lane the suite's top manifest
+includes is enumerated (core, sparql, node-expr, inference-rules, ui;
+the sparql-rl directory is not in that manifest and stays out), pinned
+2026-12-19 ahead of the Data Shapes WG charter expiry 2026-12-31. Only
+``sht:Validate`` entries run: ``sht:EvalNodeExpr`` and ``sht:Infer``
+entries need a node-expression evaluator and an inference runner no
+recorded engine exposes, so they are ``not_run`` with their entry type as
+the reason, never silently dropped. A ``sht:Failure`` expected result
+runs too: support means the engine actually failed. Only the SemOps
+engine runs the suite: it is in-process and fast, while the subprocess
+engines would make hundreds of cases a process-per-case matrix; they
+keep the four-case draft matrix above. A case whose expected path is a blank node (complex paths)
 is compared on (focus, component, severity) only, because no two engines
 render a complex path alike; the conforms flag is recorded but does not
 decide support (SemOps, like shacl-engine, reports conforms=false for
@@ -261,12 +269,15 @@ def run_draft(args, timeout_ms) -> Result:
     return result
 
 
-# The official SHACL 1.2 suite, approved Core lane only. The checkout is the
-# same w3c/data-shapes pin the SHACL 1.0 suite uses (shacl_corpus.
-# W3C_SUITE_COMMIT); the digest covers every Turtle file under the Core lane,
-# framed like shacl_corpus.suite_digest, and alone decides "pinned".
-SHACL12_CORE = "shacl12-test-suite/tests/core/"
-SHACL12_SUITE_SHA256 = "5b9e0c5ca3dac2c40cc03e4de7d1c443de2e7235ddb845df49a440b1f9762021"
+# The official SHACL 1.2 suite, every lane its top manifest includes. The
+# checkout is the same w3c/data-shapes pin the SHACL 1.0 suite uses
+# (shacl_corpus.W3C_SUITE_COMMIT); the digest covers every Turtle file under
+# those lanes, framed like shacl_corpus.suite_digest, and alone decides
+# "pinned". Core case ids keep their pre-v0.58.0 form (no lane prefix) so
+# check ids stay continuous; other lanes carry their lane as prefix.
+SHACL12_TESTS = "shacl12-test-suite/tests/"
+SHACL12_LANES = ("core", "sparql", "node-expr", "inference-rules", "ui")
+SHACL12_SUITE_SHA256 = "70cd081dfafdf0dbadaec4fa175e4edb848e390ec083edde960460247479ab2a"
 _SUITE_BASE = "http://sxc.invalid/shacl12-suite/"
 _MF = "http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#"
 _SHT = "http://www.w3.org/ns/shacl-test#"
@@ -286,20 +297,25 @@ class SuiteCase:
     # the suite's path is a blank node (complex path) or absent, so that
     # result is compared without a path.
     expected: tuple = ()
+    # The suite expects the engine to fail (mf:result sht:Failure).
+    expected_failure: bool = False
 
 
 def _suite_files(root):
-    """{suite-relative path: bytes} for every Turtle file under the Core
-    lane, bounded like the SHACL 1.0 suite reads. A missing lane is a
-    StageError: the argument does not name a data-shapes checkout."""
+    """{suite-relative path: bytes} for every Turtle file under the lanes
+    the suite's top manifest includes, bounded like the SHACL 1.0 suite
+    reads. A missing top manifest is a StageError: the argument does not
+    name a data-shapes checkout."""
     root = Path(root)
-    core = root.joinpath(*SHACL12_CORE.split("/"))
-    if not (core / "manifest.ttl").is_file():
+    tests = root.joinpath(*SHACL12_TESTS.split("/"))
+    if not (tests / "manifest.ttl").is_file():
         raise StageError("--shacl12-suite must name a w3c/data-shapes checkout containing "
-                         "shacl12-test-suite/tests/core/manifest.ttl", EXIT_ENV)
+                         "shacl12-test-suite/tests/manifest.ttl", EXIT_ENV)
     real = root.resolve()
     files = {}
-    for path in sorted(core.rglob("*.ttl")):
+    paths = [path for lane in SHACL12_LANES
+             for path in sorted((tests / lane).rglob("*.ttl"))]
+    for path in paths:
         if len(files) >= _MAX_SUITE_FILES or path.stat().st_size > _MAX_SUITE_FILE_BYTES:
             raise StageError("the SHACL 1.2 suite exceeds the file count or file size limit", EXIT_CONFIG)
         if not path.resolve().is_relative_to(real):
@@ -326,28 +342,35 @@ def _one(store, subject, predicate):
 
 def _relative(iri):
     """The suite-relative path an IRI resolved against _SUITE_BASE names, or
-    None outside the Core lane."""
+    None outside the included lanes."""
     if not iri.startswith(_SUITE_BASE):
         return None
     rel = urllib.parse.unquote(iri[len(_SUITE_BASE):])
     segments = rel.split("/")
-    if not rel.startswith(SHACL12_CORE) or any(
+    if not rel.startswith(SHACL12_TESTS) or rel[len(SHACL12_TESTS):].split("/")[0] \
+            not in SHACL12_LANES or any(
             s in ("", ".", "..") or any(c in s for c in "\\:\0") for s in segments):
         return None
     return rel
 
 
 def _suite_case(store, entry, files):
-    """Classify one manifest entry of an approved Core case. Only approved
+    """Classify one manifest entry. Only approved
     sht:Validate entries with in-lane Turtle graphs and a readable expected
     report are runnable; everything else carries its reason."""
-    case_id = entry[len(_SUITE_BASE + SHACL12_CORE):] if entry.startswith(_SUITE_BASE + SHACL12_CORE) else entry
+    rel = entry[len(_SUITE_BASE + SHACL12_TESTS):] \
+        if entry.startswith(_SUITE_BASE + SHACL12_TESTS) else entry
+    case_id = rel[len("core/"):] if rel.startswith("core/") else rel
     if not shacl_corpus._SAFE_ID.fullmatch(case_id):
         return SuiteCase(case_id, "unsafe_case_id")
     types = {row["o"].value for row in _select(
         store, f"SELECT ?o WHERE {{ <{entry}> <{_RDF}type> ?o }}") if hasattr(row["o"], "value")}
     if _SHT + "Validate" not in types:
-        return SuiteCase(case_id, "unsupported_entry_type")
+        # EvalNodeExpr/Infer/EvalOrder entries are enumerated and recorded
+        # not_run: no recorded engine exposes the evaluator they need.
+        kind = next((name for name in ("EvalNodeExpr", "Infer", "EvalOrder")
+                     if _SHT + name in types), "unsupported_entry_type")
+        return SuiteCase(case_id, kind)
     status = _one(store, entry, _MF + "status")
     if status is None or getattr(status, "value", None) != _SHT + "approved":
         return SuiteCase(case_id, "status_not_approved")
@@ -359,6 +382,9 @@ def _suite_case(store, entry, files):
     shapes = _relative(rows[0]["g"].value) if hasattr(rows[0]["g"], "value") else None
     if data is None or shapes is None or data not in files or shapes not in files:
         return SuiteCase(case_id, "outside_suite")
+    failure = _one(store, entry, _MF + "result")
+    if failure is not None and getattr(failure, "value", None) == _SHT + "Failure":
+        return SuiteCase(case_id, "", data, shapes, None, (), True)
     rows = _select(store, f"SELECT ?c WHERE {{ <{entry}> <{_MF}result> ?r . ?r <{SH}conforms> ?c }}")
     if len(rows) != 1 or not hasattr(rows[0]["c"], "value"):
         return SuiteCase(case_id, "malformed_expected")
@@ -378,9 +404,9 @@ def _suite_case(store, entry, files):
 
 
 def load_shacl12_suite(root):
-    """(cases, files, sha256) for the approved Core lane of a checkout.
+    """(cases, files, sha256) for every included lane of a checkout.
 
-    Manifests are followed through mf:include from the Core manifest; a
+    Manifests are followed through mf:include from the top manifest; a
     manifest that is missing or unparsable makes the suite unusable
     (StageError), because its entries could not be enumerated. Parsing is
     pyoxigraph's: suite files use RDF 1.2 reifier syntax rdflib rejects.
@@ -419,11 +445,12 @@ def load_shacl12_suite(root):
         for row in _select(store, f"SELECT ?o WHERE {{ <{me}> <{_MF}include> ?o }}"):
             target = _relative(row["o"].value) if hasattr(row["o"], "value") else None
             if target is None or not target.endswith(".ttl"):
-                raise StageError("a SHACL 1.2 suite manifest includes a file outside the Core lane",
+                raise StageError("a SHACL 1.2 suite manifest includes a file outside the included lanes",
                                  EXIT_CONFIG)
             manifest(target, depth + 1)
 
-    manifest(SHACL12_CORE + "manifest.ttl", 0)
+    for lane in SHACL12_LANES:
+        manifest(SHACL12_TESTS + lane + "/manifest.ttl", 0)
     return (tuple(cases[key] for key in sorted(cases)), files,
             shacl_corpus.suite_digest(files))
 
@@ -448,7 +475,7 @@ def _suite_supported(case, tuples):
 
 def run_suite(root, allow_unpinned, timeout_ms) -> Result:
     """The ``shacl-corpus --shacl12-suite`` mode: the SemOps engine recorded
-    per approved Core case of the official SHACL 1.2 suite, against the
+    per approved case of the official SHACL 1.2 suite lanes, against the
     suite's own expected reports. Like the draft matrix, a case passes when
     its outcome was classified (supported/unsupported); an engine error or
     a missing engine stays error/not_run. An unpinned suite runs nothing
@@ -462,10 +489,12 @@ def run_suite(root, allow_unpinned, timeout_ms) -> Result:
                      "shacl12_suite_pinned": pinned, "semops_version": semops_shacl.version() or ""}
     approved = [case for case in cases if not case.reason]
     result.not_proven.append(
-        f"SHACL 1.2 official suite, approved Core lane only ({len(approved)} of {len(cases)} entries; "
-        "the rest are not_run), SemOps engine only: this records one engine's draft support against "
-        "the suite's expected reports. It is not SHACL 1.2 conformance (the drafts and the suite "
-        "still move), not the other engines, and not SXC's exporter.")
+        f"SHACL 1.2 official suite, lanes {', '.join(SHACL12_LANES)} "
+        f"({len(approved)} runnable of {len(cases)} entries; EvalNodeExpr/Infer/EvalOrder and "
+        "unapproved entries are not_run), SemOps engine only: this records one engine's draft "
+        "support against the suite's expected reports. It is not SHACL 1.2 conformance (the "
+        "drafts and the suite still move; pinned 2026-12-19 ahead of the Data Shapes WG "
+        "charter expiry 2026-12-31), not the other engines, and not SXC's exporter.")
     if not pinned:
         result.not_proven.append(
             "The SHACL 1.2 suite content digest differs from the pinned commit, so its expected "
@@ -490,6 +519,11 @@ def run_suite(root, allow_unpinned, timeout_ms) -> Result:
                 continue
             got = semops_shacl.validate_files(copy.joinpath(*case.data.split("/")),
                                               copy.joinpath(*case.shapes.split("/")))
+            if case.expected_failure and got["status"] != "not_run":
+                support = "supported" if got["status"] == "error" else "unsupported"
+                result.add(check_id, "pass", "", support=support, expected_failure=True,
+                           reason=got["reason"])
+                continue
             if got["status"] != "pass":
                 result.add(check_id, got["status"], "", support=got["status"], reason=got["reason"])
                 continue

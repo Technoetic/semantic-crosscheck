@@ -224,8 +224,8 @@ runtime are not bundled with this repository. CI verifies the pinned archive's S
 
 | Data | Version | Licence | Used for |
 |---|---|---|---|
-| [W3C SHACL test suite](https://github.com/w3c/data-shapes) (`data-shapes-test-suite/tests/core`) | commit `6c5ff04017834bc6db71dec88bdbbb02402a4e5c` | W3C Software and Document License | Expected reports for `shacl-corpus --w3c-suite` (test time only; since 0.9.0) |
-| [W3C SHACL 1.2 test suite](https://github.com/w3c/data-shapes) (`shacl12-test-suite/tests/core`) | commit `6c5ff04017834bc6db71dec88bdbbb02402a4e5c` | W3C Software and Document License | Expected reports for `shacl-corpus --shacl12-suite` (test time only; since 0.54.0) |
+| [W3C SHACL test suite](https://github.com/w3c/data-shapes) (`data-shapes-test-suite/tests/core`) | commit `41980211ea54266a7d882ecd82844e99ba3d8bc4` | W3C Software and Document License | Expected reports for `shacl-corpus --w3c-suite` (test time only; since 0.9.0) |
+| [W3C SHACL 1.2 test suite](https://github.com/w3c/data-shapes) (`shacl12-test-suite/tests/{core,sparql,node-expr,inference-rules,ui}`) | commit `41980211ea54266a7d882ecd82844e99ba3d8bc4` | W3C Software and Document License | Expected reports for `shacl-corpus --shacl12-suite` (test time only; since 0.54.0, all lanes since 0.58.0) |
 
 The suite is not redistributed: no file of it is in this repository or its release archives. The unit tests use
 original synthetic manifests in the suite's Turtle format, and CI downloads the pinned commit's source tarball,

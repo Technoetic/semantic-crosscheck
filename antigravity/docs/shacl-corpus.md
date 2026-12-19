@@ -324,39 +324,56 @@ rule runner rejects the draft rule's prefix declaration). Re-check the
 matrix when the drafts or an engine release moves; do not build on
 draft semantics until they stabilize.
 
-## SHACL 1.2 official suite, approved Core lane (`--shacl12-suite`, since 0.54.0)
+## SHACL 1.2 official suite, all lanes (`--shacl12-suite`, since 0.54.0)
 
-`--shacl12-suite [DIR]` runs the SemOps engine over the approved Core
-lane of the official SHACL 1.2 test suite (`shacl12-test-suite/tests/core`
-in the same pinned w3c/data-shapes checkout as `--w3c-suite`; without
-`DIR`, `SXC_W3C_SHACL_SUITE` supplies it). The suite is read in place
-under the W3C Software and Document License and never copied into this
-repository; a digest over every Turtle file in the lane decides
-"pinned", exactly like the SHACL 1.0 suite, and an unpinned suite runs
-nothing unless `--allow-unpinned-suite` is given, in which case
-`shacl12_suite:suite` is `not_run` and the stage cannot pass. Manifests
-are parsed with pyoxigraph, because suite files use RDF 1.2 reifier
-syntax rdflib rejects.
+`--shacl12-suite [DIR]` runs the SemOps engine over the official SHACL 1.2
+test suite in the same pinned w3c/data-shapes checkout as `--w3c-suite`
+(without `DIR`, `SXC_W3C_SHACL_SUITE` supplies it). Since 0.58.0 every
+lane the suite's top manifest includes is enumerated — `core`, `sparql`,
+`node-expr`, `inference-rules` and `ui` under `shacl12-test-suite/tests/`
+(the `sparql-rl` directory is not in that manifest and stays out). The
+pin moved to `4198021` (2026-12-19), ahead of the Data Shapes WG charter
+expiry 2026-12-31; SHACL 1.2 is still a Working Draft family, so this is
+draft tracking against a moving suite, not conformance. The suite is read
+in place under the W3C Software and Document License and never copied
+into this repository; a digest over every Turtle file in those lanes
+decides "pinned", exactly like the SHACL 1.0 suite, and an unpinned
+suite runs nothing unless `--allow-unpinned-suite` is given, in which
+case `shacl12_suite:suite` is `not_run` and the stage cannot pass.
+Manifests are parsed with pyoxigraph, because suite files use RDF 1.2
+reifier syntax rdflib rejects.
 
 Checks are `shacl12_suite:semops:<case>` with `support`
 (`supported`/`unsupported`/`error`) in the detail; a case passes when
-its outcome was classified. Only the SemOps engine runs this lane: it
-is in-process, while the subprocess engines would make 162 cases a
-process-per-case matrix; they keep the four-case draft matrix above.
-A result whose expected path is a blank node (complex paths) is
-compared on (focus, component, severity) only, and the conforms flag
-is recorded but does not decide support (SemOps reports conforms=false
-for Warning-only reports).
+its outcome was classified. Core case ids keep their pre-0.58.0 form;
+other lanes carry their lane as prefix. Only `sht:Validate` entries run:
+`sht:EvalNodeExpr` (276) and `sht:Infer` (42) entries need a
+node-expression evaluator and an inference runner no recorded engine
+exposes, and `sht:EvalOrder` (4, proposed) likewise, so they are
+`not_run` with their entry type as the reason — enumerated, never
+silently dropped. A `sht:Failure` expected result runs too: support
+means the engine actually failed. Only the SemOps engine runs the
+suite: it is in-process, while the subprocess engines would make
+hundreds of cases a process-per-case matrix; they keep the four-case
+draft matrix above. A result whose expected path is a blank node
+(complex paths) is compared on (focus, component, severity) only, and
+the conforms flag is recorded but does not decide support (SemOps
+reports conforms=false for Warning-only reports).
 
 ```console
 python skills/semantic-crosscheck/scripts/sxc.py shacl-corpus --shacl12-suite
 ```
 
-Measured 2026-12-15 on the pinned suite with `shacl` 0.34.2: of 162
-approved Core cases, 137 `supported`, 24 `unsupported` and 1 engine
-error (`property/nodeKind-002`, an unknown node kind the engine
-rejects); 11 proposed entries are `not_run`. This is draft tracking
-against a moving suite, not SHACL 1.2 conformance.
+Measured 2026-12-19 on the pinned suite (`4198021`) with `shacl` 0.35.0,
+609 entries in all: core 137 `supported`, 24 `unsupported`, 1 engine
+error of 162 approved (11 proposed `not_run`); sparql 71 `supported`
+(62 reports and 9 expected failures), 16 `unsupported`, 10 engine
+errors of 98 approved (2 proposed and 1 reifier-focus case whose
+expected report is not readable as tuples are `not_run`); node-expr
+6 `supported`, 2 `unsupported` of 8 approved `sht:Validate` entries;
+inference-rules 0 `supported`, 6 `unsupported` of 6 approved
+`sht:Validate` entries. This is draft tracking, not SHACL 1.2
+conformance.
 
 ## Runtime verification
 

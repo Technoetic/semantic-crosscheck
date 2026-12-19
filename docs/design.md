@@ -346,7 +346,7 @@ configuration ids; `<member>` is a Cube member (`cube.member`); `<stratum>` is a
 | expect | `expect:spec_source:<gold-id>[<case-index>]` | since v0.15.0: authored source bytes match the pin at observation boundaries | `not_run` when changed, missing, blocked or unavailable; affected passing cases become `not_run`; no semantic validity, object existence, approval or operational report authority |
 | shacl-corpus | `pyshacl:<case>`, `jena:<case>` | each actual engine independently matches the case's hand-written canonical constraint-report multiset | `fail` on a constraint, path, severity or semantic value mismatch; `error` on timeout, nonzero engine exit, malformed/missing report or cleanup failure; valid conforming empty reports are compared explicitly |
 | shacl-corpus | `shacl12:<engine>:<case>` | since 0.53.0, `--shacl12`: per-engine (pySHACL, Jena, shacl-engine, since 0.54.0 SemOps as positive control, and since 0.55.0 optional `rudof` with `--include-rudof`) support for SHACL 1.2 Working Draft features against hand-written draft expectations | `pass` when the outcome is classified (`supported` or `unsupported` in the detail); `not_run` when the engine is unavailable; unsupported is a recorded fact, not a conformance failure |
-| shacl-corpus | `shacl12_suite:semops:<case>` | since 0.54.0, `--shacl12-suite`: SemOps engine support per approved Core case of the official SHACL 1.2 test suite against its expected reports | `pass` when the outcome is classified (`supported` or `unsupported` in the detail); `not_run` for proposed entries, an unpinned suite, or a missing engine; unsupported is a recorded fact, not a conformance failure |
+| shacl-corpus | `shacl12_suite:semops:<case>` | since 0.54.0, `--shacl12-suite`: SemOps engine support per approved case of every lane (core, sparql, node-expr, inference-rules, ui; since 0.58.0) of the official SHACL 1.2 test suite against its expected reports | `pass` when the outcome is classified (`supported` or `unsupported` in the detail); `not_run` for proposed entries, EvalNodeExpr/Infer/EvalOrder entries, an unpinned suite, or a missing engine; unsupported is a recorded fact, not a conformance failure |
 | shacl-corpus | `w3c:<engine>:<case>` | since 0.9.0, with `--w3c-suite`: the engine (`pyshacl` or `jena`) matches the W3C suite's expected report for an approved core `sht:Validate` entry inside the sxc profile (canonical multiset; absent path/value compared, `sh:sourceShape` ignored) | `not_run` with `reason` for every entry outside the profile, and for every entry of an unpinned suite without `--allow-unpinned-suite` (`suite_not_pinned`, `duplicate_entry`, `unsupported_component`, `complex_path`, `non_iri_focus`, ...); `fail` on a mismatch; `error` as for the fixed corpus |
 | shacl-corpus | `shacl12_suite:suite` | never passes | `not_run` (`suite_not_pinned`): an unpinned SHACL 1.2 suite ran under `--allow-unpinned-suite`, so its expected reports are not verified as the suite's and the stage cannot pass |
 | shacl-corpus | `w3c:suite` | never passes | `not_run` (`suite_not_pinned`): an unpinned suite ran under `--allow-unpinned-suite`, so its expected reports are not verified as the W3C suite's and the stage cannot pass |
@@ -1770,3 +1770,16 @@ pairs, independent of input order. Existing duplicate guards still fail.
 `morph-kgc --rdf-isomorphic` requires a strict N-Triples parse for both
 inputs before applying RDFC-1.0. Default comparisons retain line-set
 semantics. Neither mode entails arbitrary statements about production data.
+
+## SHACL 1.2 suite lanes in v0.58.0
+
+The official suite pin moves to `4198021` (2026-12-19), ahead of the
+Data Shapes WG charter expiry 2026-12-31, and `--shacl12-suite`
+enumerates every lane the top manifest includes (core, sparql,
+node-expr, inference-rules, ui; 609 entries). Only `sht:Validate`
+entries run; `sht:EvalNodeExpr`/`sht:Infer`/`sht:EvalOrder` entries are
+`not_run` with their entry type as the reason, and `sht:Failure`
+expectations run as expected engine failures. Core check ids are
+unchanged. SHACL 1.2 remains a Working Draft: the matrix is draft
+tracking, not conformance. See the
+[corpus contract](shacl-corpus.md) for the measured counts.

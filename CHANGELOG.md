@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.58.0] - 2026-12-19
+
+- Move the w3c/data-shapes pin to `4198021` (2026-12-19), ahead of the Data Shapes WG charter expiry 2026-12-31. The SHACL 1.0 core content is unchanged, so its digest did not move.
+- Extend `shacl-corpus --shacl12-suite` from the approved Core lane to every lane the suite's top manifest includes (`core`, `sparql`, `node-expr`, `inference-rules`, `ui`; 609 entries): `sht:Validate` entries run against the SemOps engine, `sht:Failure` expectations run as expected engine failures, and `sht:EvalNodeExpr`/`sht:Infer`/`sht:EvalOrder` entries are enumerated as `not_run` with their entry type as the reason. Core check ids are unchanged. Measured with `shacl` 0.35.0: core 137 supported / 24 unsupported / 1 error, sparql 71 / 16 / 10, node-expr 6 / 2, inference-rules 0 / 6. SHACL 1.2 is still a Working Draft; this is draft tracking, not conformance.
+- [Release notes and verification](docs/releases/v0.58.0.md)
+
 ## [0.57.0] - 2026-12-18
 
 - Preserve distinct ODCS measure bindings and numeric checks on shared columns and keys. Audit the exported schema against the source declarations and expose partial or unsupported declarations. Remove the undeclared default latency SLA.
@@ -1469,6 +1475,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.58.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.58.0
 [0.57.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.57.0
 [0.56.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.56.0
 [0.55.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.55.0

@@ -175,16 +175,20 @@ class Shacl12SuiteRealTest(unittest.TestCase):
         self.assertTrue(result.inputs["shacl12_suite_pinned"],
                         "SXC_W3C_SHACL_SUITE must hold the pinned commit")
         self.assertEqual(result.inputs["semops_version"], "0.35.0")
+        self.assertEqual(result.inputs["purrdf_version"], "5.1.1")
         supports = {}
         for check in result.checks:
             supports[check.detail.get("support")] = supports.get(check.detail.get("support"), 0) + 1
-        # Measured 2026-12-19 on the pinned suite (4198021) with shacl
-        # 0.35.0, all lanes (609 entries): core 137 supported / 24
-        # unsupported / 1 error, sparql 71 / 16 / 10, node-expr 6 / 2,
-        # inference-rules 0 / 6; EvalNodeExpr/Infer/EvalOrder and
-        # unapproved entries are not_run (no support detail).
-        self.assertEqual(supports, {"supported": 214, "unsupported": 48,
-                                    "error": 11, None: 336})
+        # Measured 2026-12-19 on the pinned suite (4198021), all lanes
+        # (609 entries). SemOps shacl 0.35.0 Validate: core 137
+        # supported / 24 unsupported / 1 error, sparql 71 / 16 / 10,
+        # node-expr 6 / 2, inference-rules 0 / 6 (214 / 48 / 11).
+        # PurRDF 5.1.1 (since v0.59.0) EvalNodeExpr 264 / 9 / 3 and
+        # Infer 41 / 1 / 0 add 305 / 10 / 3. EvalOrder, unapproved
+        # entries and the semops lines of EvalNodeExpr/Infer entries
+        # are not_run (no support detail).
+        self.assertEqual(supports, {"supported": 519, "unsupported": 58,
+                                    "error": 14, None: 336})
 
 
 class JenaServiceGuardTest(unittest.TestCase):

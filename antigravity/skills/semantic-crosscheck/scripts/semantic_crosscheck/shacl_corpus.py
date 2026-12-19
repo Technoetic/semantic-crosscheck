@@ -47,13 +47,14 @@ MF = 'http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#'
 SHT = 'http://www.w3.org/ns/shacl-test#'
 RDFS_CLASS = 'http://www.w3.org/2000/01/rdf-schema#Class'
 OWL_CLASS = 'http://www.w3.org/2002/07/owl#Class'
-# w3c/data-shapes at this commit (2026-12-15; the SHACL 1.0 core content is unchanged
-# from the previous pin 1dfcd9f, so W3C_SUITE_SHA256 did not move, but the same checkout
-# now also carries the SHACL 1.2 suite shacl12_corpus pins). The digest covers the sorted
+# w3c/data-shapes at this commit (2026-12-19, pinned 2026-12-19 ahead of the Data
+# Shapes WG charter expiry 2026-12-31; the SHACL 1.0 core content is unchanged
+# from the previous pin 6c5ff04, so W3C_SUITE_SHA256 did not move, but the same
+# checkout carries the SHACL 1.2 lanes shacl12_corpus pins). The digest covers the sorted
 # suite-relative paths and bytes of every core manifest and graph file load_w3c_suite
 # reads; it alone decides "pinned", and only a pinned suite is recorded with this commit
 # (no commit label in the checkout is trusted).
-W3C_SUITE_COMMIT = '6c5ff04017834bc6db71dec88bdbbb02402a4e5c'
+W3C_SUITE_COMMIT = '41980211ea54266a7d882ecd82844e99ba3d8bc4'
 W3C_SUITE_SHA256 = '27d212e662936162ed5707f57ab927e1a6a33e7e487844c71d2e0b704e53725b'
 W3C_TESTS = 'data-shapes-test-suite/tests/'
 W3C_CORE = W3C_TESTS + 'core/'

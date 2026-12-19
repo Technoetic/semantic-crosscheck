@@ -139,13 +139,13 @@ jobs:
           import tarfile
           import urllib.request
 
-          commit = "6c5ff04017834bc6db71dec88bdbbb02402a4e5c"
+          commit = "41980211ea54266a7d882ecd82844e99ba3d8bc4"
           url = f"https://codeload.github.com/w3c/data-shapes/legacy.tar.gz/{commit}"
           # SHA-256 of this commit's GitHub source tarball, verified before pinning. Should GitHub ever
           # regenerate the bytes, this fails closed; shacl-corpus separately checks the extracted content.
           # To re-pin: download the archive, check that load_w3c_suite on its extract still gives
           # shacl_corpus.W3C_SUITE_SHA256, and only then replace this archive checksum.
-          expected = "dfa8c181d671910d4d069f5839c6947d93ffde962525f970be4efde8d05388cb"
+          expected = "55ba256c252e411606dad98da38717a2d8e64fe6e9d0e7302fe76c8b821670b8"
           with urllib.request.urlopen(url, timeout=60) as response:
               archive = response.read(32 * 1024 * 1024 + 1)
           if len(archive) > 32 * 1024 * 1024:

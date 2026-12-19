@@ -216,3 +216,7 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 - [datacontract-cli](https://github.com/datacontract/datacontract-cli) — 문서 형식 검증과 원본 선언의 보존 여부를 별도 결과로 남긴다.
 - [Morph-KGC](https://github.com/morph-kgc/morph-kgc) — 빈 노드가 들어간 매핑을 선택적 비교 사례에 추가했다.
 - [Oxigraph](https://github.com/oxigraph/oxigraph) — N-Triples를 엄격히 읽은 뒤 RDFC-1.0으로 정규화해 빈 노드 이름만 달라진 경우를 확인한다.
+
+## v0.58.0 — SHACL 1.2 시험 모음 전 레인
+
+- [W3C SHACL 1.2 test suite](https://github.com/w3c/data-shapes/tree/41980211ea54266a7d882ecd82844e99ba3d8bc4/shacl12-test-suite) — commit `4198021` (2026-12-19) 고정. core/sparql/node-expr/inference-rules/ui 전 레인을 열거하고 `sht:Validate`만 SemOps 엔진으로 실행한다. EvalNodeExpr/Infer/EvalOrder 항목은 실행기가 없어 `not_run`으로 기록한다. W3C Software and Document License, 시험 시점에만 읽고 저장소에 복사하지 않는다.

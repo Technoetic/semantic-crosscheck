@@ -54,8 +54,15 @@ DATA = PREFIXES + "ex:alice rdf:type ex:Person .\n"
 
 
 def write_mini_suite(root):
-    core = Path(root) / "shacl12-test-suite" / "tests" / "core"
+    tests = Path(root) / "shacl12-test-suite" / "tests"
+    core = tests / "core"
     (core / "node").mkdir(parents=True)
+    (tests / "manifest.ttl").write_text(
+        PREFIXES + "<> rdf:type mf:Manifest ; mf:include <core/manifest.ttl> .\n", encoding="utf-8")
+    for lane in ("sparql", "node-expr", "inference-rules", "ui"):
+        (tests / lane).mkdir()
+        (tests / lane / "manifest.ttl").write_text(
+            PREFIXES + "<> rdf:type mf:Manifest .\n", encoding="utf-8")
     (core / "manifest.ttl").write_text(
         PREFIXES + "<> rdf:type mf:Manifest ; mf:include <node/manifest.ttl> .\n", encoding="utf-8")
     (core / "node" / "manifest.ttl").write_text(
@@ -120,7 +127,7 @@ class Shacl12SuiteLoaderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             write_mini_suite(tmp)
             cases, files, sha256 = shacl12_corpus.load_shacl12_suite(tmp)
-        self.assertEqual(len(files), 4)
+        self.assertEqual(len(files), 8)
         self.assertRegex(sha256, r"^[0-9a-f]{64}$")
         by_id = {case.id: case for case in cases}
         self.assertEqual(by_id["node/name-001"].reason, "")
@@ -162,7 +169,7 @@ class Shacl12SuiteLoaderTest(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("SXC_W3C_SHACL_SUITE") or FULLSTACK,
                      "the pinned W3C checkout is provisioned only in the integration job")
 class Shacl12SuiteRealTest(unittest.TestCase):
-    def test_approved_core_lane_matrix(self):
+    def test_all_lanes_matrix(self):
         root = os.environ["SXC_W3C_SHACL_SUITE"]
         result = shacl12_corpus.run_suite(root, False, 30000)
         self.assertTrue(result.inputs["shacl12_suite_pinned"],
@@ -171,10 +178,13 @@ class Shacl12SuiteRealTest(unittest.TestCase):
         supports = {}
         for check in result.checks:
             supports[check.detail.get("support")] = supports.get(check.detail.get("support"), 0) + 1
-        # Measured 2026-12-15 on the pinned suite with shacl 0.34.2: of 162
-        # approved Core cases, 137 supported, 24 unsupported, 1 engine error
-        # (property/nodeKind-002); 11 proposed entries are not_run.
-        self.assertEqual(supports, {"supported": 137, "unsupported": 24, "error": 1, None: 11})
+        # Measured 2026-12-19 on the pinned suite (4198021) with shacl
+        # 0.35.0, all lanes (609 entries): core 137 supported / 24
+        # unsupported / 1 error, sparql 71 / 16 / 10, node-expr 6 / 2,
+        # inference-rules 0 / 6; EvalNodeExpr/Infer/EvalOrder and
+        # unapproved entries are not_run (no support detail).
+        self.assertEqual(supports, {"supported": 214, "unsupported": 48,
+                                    "error": 11, None: 336})
 
 
 class JenaServiceGuardTest(unittest.TestCase):

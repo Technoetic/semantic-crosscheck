@@ -1475,6 +1475,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.58.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.58.0
 [0.57.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.57.0
 [0.56.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.56.0
 [0.55.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.55.0

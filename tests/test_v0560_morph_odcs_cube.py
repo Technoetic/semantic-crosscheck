@@ -33,7 +33,8 @@ class MorphKgcTests(unittest.TestCase):
 
     def test_cases_are_synthetic_and_bounded(self):
         self.assertEqual(sorted(morph_kgc.CASES),
-                         ["csv_hierarchy", "csv_join", "json_typed_literal"])
+                         ["csv_directional_literal", "csv_hierarchy", "csv_join",
+                          "csv_reifying_map", "json_typed_literal"])
         for _name, _data, _mapping, expected in morph_kgc.CASES.values():
             self.assertEqual(len(expected), len(set(expected)))
 

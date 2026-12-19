@@ -74,7 +74,7 @@ Additional standalone synthetic stages are available when explicitly requested:
 - `cube-replay`: actual compiled Cube original/mutant replay against independent gold on owned synthetic data ([command](../../commands/xc-cube-replay.md)). Require a dedicated `SXC_CUBE_REPLAY_DSN` and explicit `--allow-scratch-schema`; never select an operational DSN. Only this invocation's private schema may be removed.
 - `tlp`: trusted nonrecursive COUNT/SUM and row-multiset consistency under true/false/NULL partitioning ([command](../../commands/xc-tlp.md)). Use reviewed SQL and a dedicated `SXC_TLP_DSN`; observable stability is not proof that functions have no external effects.
 - Since 0.10.0, `tlp --oracle norec` optionally compares independent WHERE and CASE predicate counts, supports only `count(*)`, and binds the oracle in its result and replay identity. It does not expand operational V1-V5 or prove query correctness. Default TLP and existing TLP replay artifacts remain compatible.
-- `shacl-corpus`: independent nonrecursive expected reports compared with pySHACL and Apache Jena ([command](../../commands/xc-shacl-corpus.md)). Set `SXC_JENA_HOME` for the optional distribution; tested Jena 6.3.0 uses a Java 21 runtime. No production database is accessed. Since 0.9.0, `--w3c-suite [DIR]` (or `SXC_W3C_SHACL_SUITE` with a bare `--w3c-suite`) instead compares both engines with the pinned W3C SHACL core suite's expected reports for the cases inside the sxc profile; out-of-profile cases are `not_run`, so the stage never passes as a whole. It validates the suite's own graphs and does not exercise sxc's exporter, so run the fixed corpus as well (each with its own `--out`). Use `--allow-unpinned-suite` only when the user asks to run a different suite version; such a run cannot pass (`w3c:suite` is `not_run`). Since 0.53.0, `--shacl12` instead records per-engine (pySHACL/Jena/shacl-engine, and since 0.54.0 the SemOps Rust engine as positive control) support for SHACL 1.2 Working Draft features against hand-written draft expectations; unsupported is a recorded fact, not a conformance failure. Since 0.54.0, `--shacl12-suite [DIR]` records the SemOps engine per approved case of the official SHACL 1.2 test suite in the same pinned checkout; since 0.58.0 every lane its top manifest includes (core, sparql, node-expr, inference-rules, ui) is enumerated, with EvalNodeExpr/Infer/EvalOrder entries `not_run`.
+- `shacl-corpus`: independent nonrecursive expected reports compared with pySHACL and Apache Jena ([command](../../commands/xc-shacl-corpus.md)). Set `SXC_JENA_HOME` for the optional distribution; tested Jena 6.3.0 uses a Java 21 runtime. No production database is accessed. Since 0.9.0, `--w3c-suite [DIR]` (or `SXC_W3C_SHACL_SUITE` with a bare `--w3c-suite`) instead compares both engines with the pinned W3C SHACL core suite's expected reports for the cases inside the sxc profile; out-of-profile cases are `not_run`, so the stage never passes as a whole. It validates the suite's own graphs and does not exercise sxc's exporter, so run the fixed corpus as well (each with its own `--out`). Use `--allow-unpinned-suite` only when the user asks to run a different suite version; such a run cannot pass (`w3c:suite` is `not_run`). Since 0.53.0, `--shacl12` instead records per-engine (pySHACL/Jena/shacl-engine, and since 0.54.0 the SemOps Rust engine as positive control) support for SHACL 1.2 Working Draft features against hand-written draft expectations; unsupported is a recorded fact, not a conformance failure. Since 0.54.0, `--shacl12-suite [DIR]` records the SemOps engine per approved case of the official SHACL 1.2 test suite in the same pinned checkout; since 0.58.0 every lane its top manifest includes (core, sparql, node-expr, inference-rules, ui) is enumerated, with EvalOrder entries `not_run`; since 0.59.0 EvalNodeExpr/Infer entries run against the PurRDF oracle (`purrdf` 5.1.1, Python 3.13+, `not_run` without it).
 
 All three reject `--config`, ignore default operational configuration, and remain outside the required pipeline. Their passes must not erase real-data `not_proven` disclosures. Missing engines, malformed output, timeout or partial comparison cannot pass. Synthetic rows remain in labelled replay artifacts, never count-only results.
 
@@ -307,13 +307,17 @@ to gate on required-stage evidence loss. For a graph comparison, use
 Duplicate keys still fail. Value evidence requires a unique pair.
 
 Since v0.56.0: [xc-morph-kgc](../../commands/xc-morph-kgc.md) materializes
-three fixed synthetic RML cases through an external Morph-KGC 2.10.0
+five fixed synthetic RML cases (since 0.59.0 including RML 1.2 reifying-map and directional-literal cases) through an external Morph-KGC 2.11.0
 (`SXC_MORPH_KGC_PYTHON`; `not_run` when absent, rejects `--config`) and
 compares normalized N-Triples sets with authored expectations.
 [xc-odcs](../../commands/xc-odcs.md) exports `crosscheck.toml` as an ODCS
 v3.2.0 data contract (metadata only, trusted SQL never copied) and lints it
-with datacontract-cli 1.2.12 when available (`not_run` otherwise). Both are
-opt-in diagnostics outside operational report gates.
+with datacontract-cli 1.3.0 when available (`not_run` otherwise). Both are
+opt-in diagnostics outside operational report gates. Since 0.59.0,
+[xc-pgvector-defaults](../../commands/xc-pgvector-defaults.md) detects
+pgvector 1.0.0 default changes (`hnsw.iterative_scan`, `ivfflat.probes`)
+from a captured fixture and scans SQL for WHERE distance filters; no
+database connection, rejects `--config`.
 
 Since v0.15.0: [xc-okf](../../commands/xc-okf.md) exports explicitly selected
 Gold contracts as a closed metadata-only OKF profile, or previews a local bundle

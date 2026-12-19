@@ -45,7 +45,8 @@ LINK = re.compile(r"\]\(([^)\s]+)\)")
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
 PINNED_ACTION = re.compile(r"[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}")
 VERSION_COMMENT = re.compile(r"\s*#\s*v\d+(?:\.\d+){0,2}\s*")
-PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][0-9A-Za-z.+!-]*)")
+PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][0-9A-Za-z.+!-]*)"
+                 r"(?:;\s*python_version\s*>=\s*\"[0-9.]+\")?")
 # Words that promise more than a check can show; "not proof", "no proof" and "not proven" state a limit.
 # "certify" is not in the pattern: see the docstring of test_descriptions_do_not_promise_proof.
 PROOF_PROMISE = re.compile(r"\b(?:prov(?:e|es|ed|ing)|guarantee\w*)\b|(?<!not )(?<!no )\b(?:proofs?|proven)\b", re.I)

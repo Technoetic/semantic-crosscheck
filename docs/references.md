@@ -220,3 +220,11 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 ## v0.58.0 — SHACL 1.2 시험 모음 전 레인
 
 - [W3C SHACL 1.2 test suite](https://github.com/w3c/data-shapes/tree/41980211ea54266a7d882ecd82844e99ba3d8bc4/shacl12-test-suite) — commit `4198021` (2026-12-19) 고정. core/sparql/node-expr/inference-rules/ui 전 레인을 열거하고 `sht:Validate`만 SemOps 엔진으로 실행한다. EvalNodeExpr/Infer/EvalOrder 항목은 실행기가 없어 `not_run`으로 기록한다. W3C Software and Document License, 시험 시점에만 읽고 저장소에 복사하지 않는다.
+
+## v0.59.0 — PurRDF 실행기, RML 1.2, pgvector 기본값 감지
+
+- [PurRDF](https://github.com/Blackcat-Informatics/purrdf) 5.1.1 (MIT OR Apache-2.0 OR MulanPSL-2.0, Python 3.13+) — SHACL 1.2 시험 모음의 `sht:EvalNodeExpr` 276건·`sht:Infer` 42건을 실행하는 선택 오라클. 고정 스위트 실측(2026-12-19): EvalNodeExpr 264 supported / 9 unsupported / 3 error, Infer 41 supported / 1 unsupported. EvalOrder는 실행기가 없어 `not_run` 유지.
+- [Morph-KGC](https://github.com/morph-kgc/morph-kgc) 2.11.0 (Apache-2.0) — RML 1.2 어휘(`http://w3id.org/rml/`) 합성 케이스 2종 추가: 비단언 base에 대한 `rml:reifyingMap`(트리플 항)과 방향성 언어태그 리터럴. RML-Core/IO/FNML은 Final Community Group Report이며 W3C Recommendation이 아니다.
+- [datacontract-cli](https://github.com/datacontract/datacontract-cli) 1.3.0 (MIT) — breaking 변경은 `api`/`test` 중심이라 `lint` 경로는 그대로다.
+- [pgvector](https://github.com/pgvector/pgvector) 1.0.0 (PostgreSQL License) — `hnsw.iterative_scan` off→strict_order, `ivfflat.probes` 1→-1 기본값 변화와 거리 필터 경고를 캡처 fixture + SQL 어휘 스캔으로 감지한다. 데이터베이스에 접속하지 않는다.
+- Cube는 1.8.41 유지: 1.8.45는 native fallback 자산이 4종뿐이라(darwin-x64는 1.8.42부터 소멸) 범프하면 macOS Intel 지원을 버리게 된다.

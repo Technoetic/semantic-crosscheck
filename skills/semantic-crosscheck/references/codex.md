@@ -62,6 +62,7 @@ default.
 | `contracts` (since v0.52.0) | [xc-contracts.md](../../../commands/xc-contracts.md) | `sxc.py contracts --config crosscheck.toml --snapshot contracts.lock.json` |
 | `self-audit` (since v0.52.0) | [xc-self-audit.md](../../../commands/xc-self-audit.md) | `sxc.py self-audit --falsify` or `sxc.py self-audit --revisit-before before.json --revisit-after after.json --fail-on-coverage-loss` |
 | `morph-kgc` (since v0.56.0) | [xc-morph-kgc.md](../../../commands/xc-morph-kgc.md) | `sxc.py morph-kgc --out .sxc --quiet` (optional `--rdf-isomorphic`) |
+| `pgvector-defaults` (since v0.59.0) | [xc-pgvector-defaults.md](../../../commands/xc-pgvector-defaults.md) | `sxc.py pgvector-defaults --show fixture.json --out .sxc --quiet` (optional `--sql FILE`, `--fail-on-warning`) |
 | `odcs` (since v0.56.0) | [xc-odcs.md](../../../commands/xc-odcs.md) | `sxc.py odcs --config crosscheck.toml --export datacontract.yaml` (optional `--require-full-coverage`) |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw

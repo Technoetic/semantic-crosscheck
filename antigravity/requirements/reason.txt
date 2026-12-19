@@ -1,6 +1,7 @@
 # reason stage: SHACL with pySHACL/rdflib, OWL with HermiT through owlready2 (HermiT also needs Java 11+),
 # the embedded Oxigraph SPARQL oracle / RDFC-1.0 canonicalization through pyoxigraph, and the
-# SemOps Rust SHACL engine (shacl) as the SHACL 1.2 positive-control oracle.
+# SemOps Rust SHACL engine (shacl) as the SHACL 1.2 positive-control oracle, and
+# PurRDF (purrdf, Python 3.13+ only) as the EvalNodeExpr/Infer oracle.
 -r core.txt
 owlready2==0.51
 owlrl==7.6.2
@@ -8,3 +9,4 @@ pyshacl==0.40.2
 pyoxigraph==0.5.14
 rdflib==7.6.0
 shacl==0.35.0
+purrdf==5.1.1; python_version >= "3.13"

@@ -25,11 +25,13 @@ the SemOps engine is recorded per approved case against the suite's own
 expected report. Since v0.58.0 every lane the suite's top manifest
 includes is enumerated (core, sparql, node-expr, inference-rules, ui;
 the sparql-rl directory is not in that manifest and stays out), pinned
-2026-12-19 ahead of the Data Shapes WG charter expiry 2026-12-31. Only
-``sht:Validate`` entries run: ``sht:EvalNodeExpr`` and ``sht:Infer``
-entries need a node-expression evaluator and an inference runner no
-recorded engine exposes, so they are ``not_run`` with their entry type as
-the reason, never silently dropped. A ``sht:Failure`` expected result
+2026-12-19 (the Data Shapes WG charter runs to 2027-06-30).
+``sht:Validate`` entries run against SemOps; since v0.59.0
+``sht:EvalNodeExpr`` and ``sht:Infer`` entries run against the PurRDF
+oracle (``purrdf_shacl``), which exposes the evaluator and rule runner
+they need, and stay ``not_run`` without it (Python 3.13+).
+``sht:EvalOrder`` entries have no recorded runner and are ``not_run``
+with their entry type as the reason, never silently dropped. A ``sht:Failure`` expected result
 runs too: support means the engine actually failed. Only the SemOps
 engine runs the suite: it is in-process and fast, while the subprocess
 engines would make hundreds of cases a process-per-case matrix; they
@@ -69,7 +71,7 @@ from pathlib import Path
 import tempfile
 import urllib.parse
 
-from . import owl, rudof_shacl, semops_shacl, shacl_corpus, shacl_engine
+from . import owl, purrdf_shacl, rudof_shacl, semops_shacl, shacl_corpus, shacl_engine
 from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError
 
 SH = shacl_corpus.SH
@@ -299,6 +301,20 @@ class SuiteCase:
     expected: tuple = ()
     # The suite expects the engine to fail (mf:result sht:Failure).
     expected_failure: bool = False
+    # EvalNodeExpr/Infer entries (since v0.59.0) run through the PurRDF
+    # oracle instead of SemOps: kind names the entry type, entry_file and
+    # entry_iri locate the anonymous expression, and the expected outputs
+    # are NT term strings (EvalNodeExpr, order matters unless
+    # ignore_order) or NT triple tuples (Infer, compared as a set up to
+    # blank-node isomorphism).
+    kind: str = "Validate"
+    entry_file: str = ""
+    entry_iri: str = ""
+    focus_nt: str = ""
+    ignore_order: bool = False
+    scope: tuple = ()
+    expected_terms: tuple = ()
+    expected_triples: tuple = ()
 
 
 def _suite_files(root):
@@ -354,10 +370,170 @@ def _relative(iri):
     return rel
 
 
-def _suite_case(store, entry, files):
-    """Classify one manifest entry. Only approved
-    sht:Validate entries with in-lane Turtle graphs and a readable expected
-    report are runnable; everything else carries its reason."""
+_XSD = "http://www.w3.org/2001/XMLSchema#"
+
+
+def _nt_term(term):
+    """One pyoxigraph term as an NT string; a simple literal and its
+    xsd:string spelling are the same term."""
+    if hasattr(term, "subject"):  # an RDF 1.2 triple term
+        return f"<<( {_nt_term(term.subject)} {_nt_term(term.predicate)} {_nt_term(term.object)} )>>"
+    text = str(term)
+    suffix = f"^^<{_XSD}string>"
+    return text[:-len(suffix)] if text.endswith(suffix) else text
+
+
+def _term_key(text):
+    """Comparison key for one NT term: numeric and boolean literals by
+    value (engines and the suite spell 42.0, "00"^^decimal and 42
+    differently for the same value), everything else by spelling."""
+    from decimal import Decimal, InvalidOperation
+
+    if text.startswith('"') and '"^^<' in text:
+        lex, datatype = text[1:].split('"^^<', 1)
+        datatype = datatype.rstrip(">")
+        if datatype.startswith(_XSD) and datatype[len(_XSD):] in (
+                "integer", "decimal", "double", "float", "long", "int", "short",
+                "byte", "nonNegativeInteger", "positiveInteger",
+                "nonPositiveInteger", "negativeInteger", "unsignedLong",
+                "unsignedInt", "unsignedShort", "unsignedByte"):
+            try:
+                return ("num", Decimal(lex))
+            except InvalidOperation:
+                pass
+        if datatype == _XSD + "boolean":
+            return ("bool", lex in ("true", "1"))
+    return ("nt", text)
+
+
+def _store_objects(store, subject_iri, predicate_iri):
+    return [row["o"] for row in _select(
+        store, f"SELECT ?o WHERE {{ <{subject_iri}> <{predicate_iri}> ?o }}")]
+
+
+def _node_key(node):
+    """Identity key for a store term: IRIs by value, blank nodes by label
+    (SPARQL results and quad iteration do not share blank-node objects)."""
+    value = getattr(node, "value", None)
+    return ("iri", value) if value is not None else ("blank", str(node))
+
+
+def _list_items(store, node):
+    """An RDF collection's items in order, walking first/rest in the store.
+    Blank-node subjects cannot be named in SPARQL, so the walk reads quads
+    directly and matches subjects by label."""
+    items, seen = [], set()
+    while node is not None and getattr(node, "value", None) != _RDF + "nil":
+        key = _node_key(node)
+        if key in seen or len(items) > 100_000:
+            return None
+        seen.add(key)
+        first = rest = None
+        for quad in store:
+            if _node_key(quad.subject) != key:
+                continue
+            if quad.predicate.value == _RDF + "first":
+                first = quad.object
+            elif quad.predicate.value == _RDF + "rest":
+                rest = quad.object
+        if first is None:
+            return None
+        items.append(first)
+        node = rest
+    return items
+
+
+def _action_node(store, entry):
+    """The entry's mf:action blank node, or None."""
+    for quad in store:
+        if getattr(quad.subject, "value", None) == entry \
+                and quad.predicate.value == _MF + "action":
+            return quad.object
+    return None
+
+
+def _blank_objects(store, node, predicate_iri):
+    key = _node_key(node)
+    return [quad.object for quad in store
+            if _node_key(quad.subject) == key and quad.predicate.value == predicate_iri]
+
+
+def _eval_infer_case(store, entry, case_id, kind, files, pyoxigraph, entry_file):
+    """An approved sht:EvalNodeExpr / sht:Infer entry as a runnable
+    SuiteCase for the PurRDF oracle, or a reasoned not_run case."""
+    status = _one(store, entry, _MF + "status")
+    if status is None or getattr(status, "value", None) != _SHT + "approved":
+        return SuiteCase(case_id, "status_not_approved", kind=kind)
+    if entry_file is None or entry_file not in files:
+        return SuiteCase(case_id, "outside_suite", kind=kind)
+    action = _action_node(store, entry)
+    if action is None:
+        return SuiteCase(case_id, "missing_action", kind=kind)
+    result_rows = _store_objects(store, entry, _MF + "result")
+    if len(result_rows) != 1:
+        return SuiteCase(case_id, "malformed_expected", kind=kind)
+    result = result_rows[0]
+    expected_failure = getattr(result, "value", None) == _SHT + "Failure"
+    base = {"kind": kind, "entry_file": entry_file, "entry_iri": entry,
+            "expected_failure": expected_failure}
+    if kind == "EvalNodeExpr":
+        focus = _blank_objects(store, action, _SHT + "focusNode")
+        ignore = any(getattr(o, "value", None) == "true"
+                     for o in _blank_objects(store, action, _SHT + "ignoreOrder"))
+        scope = tuple(sorted(
+            (quad.predicate.value[len(_SHT + "scope-"):], _nt_term(quad.object))
+            for quad in store
+            if _node_key(quad.subject) == _node_key(action)
+            and quad.predicate.value.startswith(_SHT + "scope-")))
+        expected_terms = ()
+        if not expected_failure:
+            items = _list_items(store, result)
+            if items is None:
+                return SuiteCase(case_id, "malformed_expected", kind=kind)
+            expected_terms = tuple(_nt_term(item) for item in items)
+        return SuiteCase(
+            case_id, data=entry_file, shapes=entry_file,
+            focus_nt=_nt_term(focus[0]) if focus else "<https://example.org/no-focus>",
+            ignore_order=ignore, scope=scope, expected_terms=expected_terms, **base)
+    # Infer: data/shapes graphs are the entry file (<>) or in-lane files.
+    graphs = {}
+    for name in ("dataGraph", "shapesGraph"):
+        refs = _blank_objects(store, action, _SHT + name)
+        if len(refs) != 1 or not hasattr(refs[0], "value"):
+            return SuiteCase(case_id, "missing_graph", kind=kind)
+        rel = entry_file if refs[0].value in (entry, _SUITE_BASE + urllib.parse.quote(entry_file)) else _relative(refs[0].value)
+        if rel is None or rel not in files:
+            return SuiteCase(case_id, "outside_suite", kind=kind)
+        graphs[name] = rel
+    expected_triples = ()
+    if not expected_failure:
+        if getattr(result, "value", None) == _RDF + "nil":
+            expected_triples = ()
+        elif hasattr(result, "value") and _relative(result.value) in files:
+            graph_store = _suite_store(pyoxigraph, files, _relative(result.value))
+            expected_triples = tuple(
+                (_nt_term(q.subject), _nt_term(q.predicate), _nt_term(q.object))
+                for q in graph_store)
+        else:
+            outer = _list_items(store, result)
+            if outer is None:
+                return SuiteCase(case_id, "malformed_expected", kind=kind)
+            triples = []
+            for inner in outer:
+                items = _list_items(store, inner)
+                if items is None or len(items) != 3:
+                    return SuiteCase(case_id, "malformed_expected", kind=kind)
+                triples.append(tuple(_nt_term(item) for item in items))
+            expected_triples = tuple(triples)
+    return SuiteCase(case_id, data=graphs["dataGraph"], shapes=graphs["shapesGraph"],
+                     expected_triples=expected_triples, **base)
+
+
+def _suite_case(store, entry, files, pyoxigraph=None, entry_file=""):
+    """Classify one manifest entry. Approved sht:Validate entries with
+    in-lane Turtle graphs and a readable expected report run against
+    SemOps; approved sht:EvalNodeExpr/sht:Infer entries run against the
+    PurRDF oracle (since v0.59.0); everything else carries its reason."""
     rel = entry[len(_SUITE_BASE + SHACL12_TESTS):] \
         if entry.startswith(_SUITE_BASE + SHACL12_TESTS) else entry
     case_id = rel[len("core/"):] if rel.startswith("core/") else rel
@@ -366,11 +542,13 @@ def _suite_case(store, entry, files):
     types = {row["o"].value for row in _select(
         store, f"SELECT ?o WHERE {{ <{entry}> <{_RDF}type> ?o }}") if hasattr(row["o"], "value")}
     if _SHT + "Validate" not in types:
-        # EvalNodeExpr/Infer/EvalOrder entries are enumerated and recorded
-        # not_run: no recorded engine exposes the evaluator they need.
+        # EvalNodeExpr/Infer entries run through the PurRDF oracle since
+        # v0.59.0; EvalOrder has no recorded runner and stays not_run.
         kind = next((name for name in ("EvalNodeExpr", "Infer", "EvalOrder")
                      if _SHT + name in types), "unsupported_entry_type")
-        return SuiteCase(case_id, kind)
+        if kind in ("EvalNodeExpr", "Infer") and pyoxigraph is not None:
+            return _eval_infer_case(store, entry, case_id, kind, files, pyoxigraph, entry_file)
+        return SuiteCase(case_id, kind, kind=kind if kind != "unsupported_entry_type" else "Validate")
     status = _one(store, entry, _MF + "status")
     if status is None or getattr(status, "value", None) != _SHT + "approved":
         return SuiteCase(case_id, "status_not_approved")
@@ -440,7 +618,7 @@ def load_shacl12_suite(root):
                                   f"?l <{_RDF}rest>* ?n . ?n <{_RDF}first> ?e }}"):
             if not hasattr(row["e"], "value"):
                 continue
-            case = _suite_case(store, row["e"].value, files)
+            case = _suite_case(store, row["e"].value, files, pyoxigraph, rel)
             cases[case.id] = SuiteCase(case.id, "duplicate_entry") if case.id in cases else case
         for row in _select(store, f"SELECT ?o WHERE {{ <{me}> <{_MF}include> ?o }}"):
             target = _relative(row["o"].value) if hasattr(row["o"], "value") else None
@@ -473,28 +651,142 @@ def _suite_supported(case, tuples):
     return not remaining
 
 
+def _data_nt(pyoxigraph, files, rel):
+    store = _suite_store(pyoxigraph, files, rel)
+    return store.dump(format=pyoxigraph.RdfFormat.N_TRIPLES,
+                      from_graph=pyoxigraph.DefaultGraph()).decode("utf-8")
+
+
+def _terms_supported(case, outputs):
+    expected = [_term_key(term) for term in case.expected_terms]
+    got = [_term_key(term if not term.endswith(f"^^<{_XSD}string>")
+                     else term[:-len(f"^^<{_XSD}string>")]) for term in outputs]
+    if case.ignore_order:
+        from collections import Counter
+
+        return Counter(expected) == Counter(got)
+    return expected == got
+
+
+def _triples_supported(case, inferred_nt, pyoxigraph):
+    import io
+    from collections import Counter
+
+    store = pyoxigraph.Store()
+    if inferred_nt.strip():
+        store.load(io.BytesIO(inferred_nt.encode("utf-8")), pyoxigraph.RdfFormat.N_TRIPLES)
+    got = [tuple(_term_key(_nt_term(term)) for term in (q.subject, q.predicate, q.object))
+           for q in store]
+    expected = [tuple(_term_key(term) for term in triple)
+                for triple in case.expected_triples]
+    if Counter(expected) == Counter(got):
+        return True
+    # Blank-node labels are not stable across engines or runs: match up to
+    # renaming when the expectation itself carries blank nodes.
+    if len(expected) != len(got) or not any(
+            term.startswith("_:") for triple in case.expected_triples for term in triple):
+        return False
+    raw_got = [(_nt_term(q.subject), _nt_term(q.predicate), _nt_term(q.object))
+               for q in store]
+
+    def match(index, mapping, used):
+        if index == len(case.expected_triples):
+            return True
+        for j, candidate in enumerate(raw_got):
+            if j in used:
+                continue
+            trial, ok = dict(mapping), True
+            for want, have in zip(case.expected_triples[index], candidate):
+                if want.startswith("_:"):
+                    if trial.setdefault(want, have) != have:
+                        ok = False
+                        break
+                elif _term_key(want) != _term_key(have):
+                    ok = False
+                    break
+            if ok and match(index + 1, trial, used | {j}):
+                return True
+        return False
+
+    return match(0, {}, frozenset())
+
+
+def _purrdf_check(result, case, files, pyoxigraph):
+    """Record one EvalNodeExpr/Infer entry against the PurRDF oracle."""
+    check_id = f"shacl12_suite:purrdf:{case.id}"
+    if case.reason:
+        result.add(check_id, "not_run", "", reason=case.reason, kind=case.kind)
+        return
+    shapes_text = files[case.shapes].decode("utf-8")
+    base = _SUITE_BASE + urllib.parse.quote(case.shapes)
+    try:
+        data_nt = _data_nt(pyoxigraph, files, case.data)
+    except Exception:
+        result.add(check_id, "error", "", support="error", kind=case.kind,
+                   reason="data_graph_unparsable")
+        return
+    if case.kind == "EvalNodeExpr":
+        got = purrdf_shacl.eval_node_expr(
+            shapes_text, data_nt, case.entry_iri, case.focus_nt, case.scope, base)
+        actual = len(got["outputs"])
+        expected_count = len(case.expected_terms)
+    else:
+        got = purrdf_shacl.apply_rules(data_nt, shapes_text, base)
+        actual = got["inferred"].count("\n") if got["inferred"].strip() else 0
+        expected_count = len(case.expected_triples)
+    if got["status"] == "not_run":
+        result.add(check_id, "not_run", "", support="not_run", kind=case.kind,
+                   reason=got["reason"])
+        return
+    if case.expected_failure:
+        support = "supported" if got["status"] == "error" else "unsupported"
+        result.add(check_id, "pass", "", support=support, kind=case.kind,
+                   expected_failure=True, reason=got["reason"])
+        return
+    if got["status"] != "pass":
+        result.add(check_id, "error", "", support="error", kind=case.kind,
+                   reason=got["reason"])
+        return
+    if case.kind == "EvalNodeExpr":
+        supported = _terms_supported(case, got["outputs"])
+    else:
+        try:
+            supported = _triples_supported(case, got["inferred"], pyoxigraph)
+        except Exception:
+            result.add(check_id, "error", "", support="error", kind=case.kind,
+                       reason="inferred_unparsable")
+            return
+    result.add(check_id, "pass", "", support="supported" if supported else "unsupported",
+               kind=case.kind, expected_outputs=expected_count, actual_outputs=actual)
+
+
 def run_suite(root, allow_unpinned, timeout_ms) -> Result:
-    """The ``shacl-corpus --shacl12-suite`` mode: the SemOps engine recorded
-    per approved case of the official SHACL 1.2 suite lanes, against the
-    suite's own expected reports. Like the draft matrix, a case passes when
-    its outcome was classified (supported/unsupported); an engine error or
-    a missing engine stays error/not_run. An unpinned suite runs nothing
-    unless explicitly allowed, and an allowed one can never pass."""
+    """The ``shacl-corpus --shacl12-suite`` mode: approved Validate cases
+    recorded against the SemOps engine and, since v0.59.0, approved
+    EvalNodeExpr/Infer entries against the PurRDF oracle, each against
+    the suite's own expectations. Like the draft matrix, a case passes
+    when its outcome was classified (supported/unsupported); an engine
+    error or a missing engine stays error/not_run. An unpinned suite runs
+    nothing unless explicitly allowed, and an allowed one can never pass."""
+    import pyoxigraph
+
     cases, files, sha256 = load_shacl12_suite(root)
     pinned = sha256 == SHACL12_SUITE_SHA256
     runnable = pinned or allow_unpinned
     result = Result("shacl_corpus")
     result.inputs = {"shacl12_suite_commit": shacl_corpus.W3C_SUITE_COMMIT if pinned else "",
                      "shacl12_suite_sha256": sha256, "shacl12_suite_files": len(files),
-                     "shacl12_suite_pinned": pinned, "semops_version": semops_shacl.version() or ""}
+                     "shacl12_suite_pinned": pinned, "semops_version": semops_shacl.version() or "",
+                     "purrdf_version": purrdf_shacl.version() or ""}
     approved = [case for case in cases if not case.reason]
     result.not_proven.append(
         f"SHACL 1.2 official suite, lanes {', '.join(SHACL12_LANES)} "
-        f"({len(approved)} runnable of {len(cases)} entries; EvalNodeExpr/Infer/EvalOrder and "
-        "unapproved entries are not_run), SemOps engine only: this records one engine's draft "
+        f"({len(approved)} runnable of {len(cases)} entries; EvalOrder and unapproved "
+        "entries are not_run): Validate cases record the SemOps engine, EvalNodeExpr/Infer "
+        "entries the PurRDF oracle (Python 3.13+; not_run without it). This records draft "
         "support against the suite's expected reports. It is not SHACL 1.2 conformance (the "
-        "drafts and the suite still move; pinned 2026-12-19 ahead of the Data Shapes WG "
-        "charter expiry 2026-12-31), not the other engines, and not SXC's exporter.")
+        "drafts and the suite still move; pinned 2026-12-19, Data Shapes WG charter "
+        "extended to 2027-06-30), not the other engines, and not SXC's exporter.")
     if not pinned:
         result.not_proven.append(
             "The SHACL 1.2 suite content digest differs from the pinned commit, so its expected "
@@ -513,6 +805,15 @@ def run_suite(root, allow_unpinned, timeout_ms) -> Result:
             check_id = f"shacl12_suite:semops:{case.id}"
             if not runnable:
                 result.add(check_id, "not_run", "", reason="suite_not_pinned")
+                if case.kind in ("EvalNodeExpr", "Infer"):
+                    result.add(f"shacl12_suite:purrdf:{case.id}", "not_run", "",
+                               reason="suite_not_pinned", kind=case.kind)
+                continue
+            if case.kind in ("EvalNodeExpr", "Infer"):
+                # SemOps exposes no evaluator/rule runner; PurRDF records
+                # these entries. The semops line stays for id continuity.
+                result.add(check_id, "not_run", "", reason=case.kind)
+                _purrdf_check(result, case, files, pyoxigraph)
                 continue
             if case.reason:
                 result.add(check_id, "not_run", "", reason=case.reason)
@@ -536,5 +837,5 @@ def run_suite(root, allow_unpinned, timeout_ms) -> Result:
         result.add("shacl12_suite:suite", "not_run", "", reason="suite_not_pinned")
     result.next_safe_action = (
         "Read the suite matrix as draft tracking only; re-pin and re-check it when the "
-        "SHACL 1.2 drafts, the suite, or the SemOps engine moves.")
+        "SHACL 1.2 drafts, the suite, or an engine moves.")
     return result

@@ -6,7 +6,7 @@
 Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counterexample,
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
 sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
-contracts, self-audit, morph-kgc, odcs.
+contracts, self-audit, morph-kgc, odcs, pgvector-defaults.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -47,6 +47,7 @@ _UNRESOLVED = object()
 _STANDALONE_NO_CFG = {
     "counterexample", "cube-replay", "tlp", "shacl-corpus",
     "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc",
+    "pgvector-defaults",
 }
 
 STAGES = {
@@ -80,12 +81,13 @@ STAGES = {
     "self-audit": "stage_self_audit",
     "morph-kgc": "morph_kgc",
     "odcs": "odcs",
+    "pgvector-defaults": "pgvector_defaults",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
                 "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
                      "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit",
-                     "morph-kgc", "odcs"}
+                     "morph-kgc", "odcs", "pgvector-defaults"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -401,6 +403,18 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="write the ODCS YAML export to FILE (never the config itself)")
     s.add_argument("--require-full-coverage", action="store_true",
                    help="also fail ODCS coverage on partial or unsupported measure and shape declarations")
+    s = sub.add_parser("pgvector-defaults", parents=[common], allow_abbrev=False,
+                       help="detect pgvector 1.0.0 default changes (hnsw.iterative_scan, "
+                            "ivfflat.probes) from a captured fixture and scan SQL for "
+                            "distance filters (diagnostic; no database connection)")
+    s.add_argument("--show", required=True, metavar="FILE",
+                   help="captured fixture JSON (pg_settings rows + extversion; "
+                        "see docs/pgvector-defaults.md for the capture SQL)")
+    s.add_argument("--sql", action="append", default=[], metavar="FILE",
+                   help="SQL file to scan for WHERE-clause distance filters (repeatable)")
+    s.add_argument("--fail-on-warning", action="store_true",
+                   help="fail instead of only reporting a changed default or a "
+                        "distance-filter pattern")
     return p
 
 
@@ -412,7 +426,7 @@ def config_path(stage: str, given: str | None) -> Path | None:
             raise StageError("counterexample uses synthetic fixtures, not --config; pass the trusted SQL instead "
                              "(--reference-sql and --candidate-sql, or --metamorphic-sql)", EXIT_CONFIG)
         return None
-    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc"}:
+    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc", "pgvector-defaults"}:
         if given is not None:
             raise StageError(f"{stage} uses standalone synthetic inputs, not --config", EXIT_CONFIG)
         return None
@@ -1021,7 +1035,7 @@ def main(argv=None) -> int:
             res.inputs["configuration"] = inputs
         if stage == "knowledge-evolution":
             res.inputs = {'knowledge_evolution': res.inputs['knowledge_evolution']}
-        if stage in ("morph-kgc", "odcs"):
+        if stage in ("morph-kgc", "odcs", "pgvector-defaults"):
             key = stage.replace("-", "_")
             res.inputs = {key: res.inputs[key]}
         res = provenance.finish(None if diagnostic_mode else cfg, res, revision_start)

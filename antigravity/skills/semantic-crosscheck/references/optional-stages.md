@@ -95,13 +95,17 @@ to gate on required-stage evidence loss. For a graph comparison, use
 Duplicate keys still fail. Value evidence requires a unique pair.
 
 Since v0.56.0: [xc-morph-kgc](../../xc-morph-kgc/SKILL.md) materializes
-three fixed synthetic RML cases through an external Morph-KGC 2.10.0
+five fixed synthetic RML cases (since 0.59.0 including RML 1.2 reifying-map and directional-literal cases) through an external Morph-KGC 2.11.0
 (`SXC_MORPH_KGC_PYTHON`; `not_run` when absent, rejects `--config`) and
 compares normalized N-Triples sets with authored expectations.
 [xc-odcs](../../xc-odcs/SKILL.md) exports `crosscheck.toml` as an ODCS
 v3.2.0 data contract (metadata only, trusted SQL never copied) and lints it
-with datacontract-cli 1.2.12 when available (`not_run` otherwise). Both are
-opt-in diagnostics outside operational report gates.
+with datacontract-cli 1.3.0 when available (`not_run` otherwise). Both are
+opt-in diagnostics outside operational report gates. Since 0.59.0,
+[xc-pgvector-defaults](../../xc-pgvector-defaults/SKILL.md) detects
+pgvector 1.0.0 default changes (`hnsw.iterative_scan`, `ivfflat.probes`)
+from a captured fixture and scans SQL for WHERE distance filters; no
+database connection, rejects `--config`.
 
 Since v0.15.0: [xc-okf](../../xc-okf/SKILL.md) exports explicitly selected
 Gold contracts as a closed metadata-only OKF profile, or previews a local bundle

@@ -19,7 +19,7 @@ python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" odcs --config c
 The stage exports the configured entities, measures and numeric shape bounds
 as a deterministic Open Data Contract Standard (ODCS) v3.2.0 YAML document
 (metadata only: no row values, no credentials, no trusted SQL text) and
-records `odcs:export` with the export SHA-256. When datacontract-cli 1.2.12
+records `odcs:export` with the export SHA-256. When datacontract-cli 1.3.0
 is available (`SXC_DATACONTRACT` or `datacontract` on PATH) it also lints the
 export (`odcs:datacontract_lint`); without it the lint check is `not_run`,
 never a pass. `--export` must not overwrite the config. Output is

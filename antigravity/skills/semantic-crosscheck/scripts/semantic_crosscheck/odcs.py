@@ -7,12 +7,12 @@ exports a deterministic ODCS v3.2.0 YAML subset with the standard library
 only -- schema objects per entity, key properties as dimensions, measures
 as measure properties, numeric shape bounds as SQL quality checks -- and
 optionally lints the export with the external datacontract-cli
-(https://github.com/datacontract/datacontract-cli, MIT, pinned 1.2.12).
+(https://github.com/datacontract/datacontract-cli, MIT, pinned 1.3.0).
 
 Export rules (metadata only, never row values or credentials):
   - ``apiVersion`` is pinned to ``v3.2.0``; ``semanticType`` uses the ODCS
     enumeration (``column``/``measure``/``dimension``) verified against
-    datacontract-cli 1.2.12;
+    datacontract-cli 1.3.0;
   - trusted SQL (``sql_violation`` predicates, gold SQL) is never copied
     into the export; only generated bound checks over declared columns;
   - the export file is written atomically and never overwrites the config.
@@ -39,7 +39,7 @@ from .result import EXIT_CONFIG, Result, StageError
 
 DATACONTRACT_ENV = "SXC_DATACONTRACT"
 ODCS_API_VERSION = "v3.2.0"
-PINNED_CLI_VERSION = "1.2.12"
+PINNED_CLI_VERSION = "1.3.0"
 TIMEOUT_S = 120
 
 def _quality(cfg, shape) -> dict:

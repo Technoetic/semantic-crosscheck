@@ -3,16 +3,20 @@
 Why: the semantic layer derives RDF from relational sources, but nothing
 cross-checks that derivation against an independent R2RML/RML engine.
 Morph-KGC (https://github.com/morph-kgc/morph-kgc, Apache-2.0, pinned
-2.10.0) materializes mappings to N-Triples; this stage runs fixed synthetic
+2.11.0 since v0.59.0) materializes mappings to N-Triples; this stage runs
+fixed synthetic
 cases through it and compares the normalized triple set with independently
 authored expectations. In graph mode, a fourth case uses a shared blank
 node and all cases must parse as N-Triples before RDFC-1.0 comparison.
 
 The upstream RML test-case corpus (kg-construct/rml-core) is CC-BY-SA-4.0,
 so no corpus files are vendored here; the cases below are synthetic and
-authored for this repository. Morph-KGC also conflicts with the reason
-requirements (pyshacl), so it is never a declared dependency: it runs only
-through an external Python that has it installed.
+authored for this repository. Morph-KGC is never a declared dependency: it runs only through an
+external Python that has it installed. Since v0.59.0 two cases use the
+RML 1.2 vocabulary (``http://w3id.org/rml/``): a reifying map over a
+non-asserted base (triple term) and a directional language-tagged
+literal. RML-Core/IO/FNML are Final Community Group Reports, not W3C
+Recommendations; the cases record engine support, not conformance.
 
 Adapter contract (external process, never bundled):
   - interpreter is ``SXC_MORPH_KGC_PYTHON`` (an absolute path) or, when the
@@ -37,7 +41,7 @@ from . import oxigraph_oracle, procutil
 from .result import EXIT_CONFIG, Result, StageError
 
 MORPH_KGC_ENV = "SXC_MORPH_KGC_PYTHON"
-PINNED_VERSION = "2.10.0"
+PINNED_VERSION = "2.11.0"
 TIMEOUT_S = 120
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 MAX_TRIPLES = 100_000
@@ -111,6 +115,48 @@ CASES = {
         ],
     ),
 }
+
+_RML12_PREFIXES = """@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <https://example.org/sxc#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+"""
+
+CASES["csv_reifying_map"] = (
+    "claims.csv",
+    "id,name,certainty\n1,root,0.9\n",
+    _RML12_PREFIXES + """
+<#Base> a rml:NonAssertedTriplesMap ;
+  rml:logicalSource [ rml:source "claims.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "https://example.org/sxc#node/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] .
+<#Claim> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "claims.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "https://example.org/sxc#claim/{id}" ] ;
+  rml:reifyingMap <#Base> ;
+  rml:predicateObjectMap [ rml:predicate ex:certainty ;
+    rml:objectMap [ rml:reference "certainty" ; rml:datatype xsd:decimal ] ] .
+""",
+    [
+        '<https://example.org/sxc#claim/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> '
+        '<<( <https://example.org/sxc#node/1> <https://example.org/sxc#name> "root" )>> .',
+        '<https://example.org/sxc#claim/1> <https://example.org/sxc#certainty> '
+        '"0.9"^^<http://www.w3.org/2001/XMLSchema#decimal> .',
+    ],
+)
+CASES["csv_directional_literal"] = (
+    "labels.csv",
+    "id,label\n1,hello\n",
+    _RML12_PREFIXES + """
+<#Node> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "labels.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "https://example.org/sxc#node/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:label ;
+    rml:objectMap [ rml:reference "label" ; rml:language "ar" ; rml:direction "rtl" ] ] .
+""",
+    [
+        '<https://example.org/sxc#node/1> <https://example.org/sxc#label> "hello"@ar--rtl .',
+    ],
+)
 
 
 def _probe(python: str) -> str | None:

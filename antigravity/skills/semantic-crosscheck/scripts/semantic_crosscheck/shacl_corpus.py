@@ -48,7 +48,7 @@ SHT = 'http://www.w3.org/ns/shacl-test#'
 RDFS_CLASS = 'http://www.w3.org/2000/01/rdf-schema#Class'
 OWL_CLASS = 'http://www.w3.org/2002/07/owl#Class'
 # w3c/data-shapes at this commit (2026-12-19, pinned 2026-12-19 ahead of the Data
-# Shapes WG charter expiry 2026-12-31; the SHACL 1.0 core content is unchanged
+# Shapes WG charter runs to 2027-06-30; the SHACL 1.0 core content is unchanged
 # from the previous pin 6c5ff04, so W3C_SUITE_SHA256 did not move, but the same
 # checkout carries the SHACL 1.2 lanes shacl12_corpus pins). The digest covers the sorted
 # suite-relative paths and bytes of every core manifest and graph file load_w3c_suite

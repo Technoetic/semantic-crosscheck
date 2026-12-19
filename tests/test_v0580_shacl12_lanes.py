@@ -113,8 +113,11 @@ class Shacl12LanesTest(unittest.TestCase):
         self.assertEqual(by_id["name-001"].reason, "")
         self.assertTrue(by_id["sparql/failure-001"].expected_failure)
         self.assertEqual(by_id["sparql/failure-001"].reason, "")
-        self.assertEqual(by_id["node-expr/sum-001"].reason, "EvalNodeExpr")
-        self.assertEqual(by_id["inference-rules/infer-001"].reason, "Infer")
+        # Since v0.59.0 EvalNodeExpr/Infer entries are runnable PurRDF cases.
+        self.assertEqual(by_id["node-expr/sum-001"].reason, "")
+        self.assertEqual(by_id["node-expr/sum-001"].kind, "EvalNodeExpr")
+        self.assertEqual(by_id["inference-rules/infer-001"].reason, "")
+        self.assertEqual(by_id["inference-rules/infer-001"].kind, "Infer")
 
     def test_lane_run_records_not_run_reasons(self):
         with tempfile.TemporaryDirectory() as tmp:

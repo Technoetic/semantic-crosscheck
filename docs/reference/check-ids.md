@@ -33,7 +33,9 @@
 | rdfunit | `rdfunit:<entity>` | 0.50.0부터: 엔터티 테이블 행 수가 최소 개수(`--minimum`, 기본 1)에 닿으면 pass, 못 미치면 fail. 빈 레이어는 fail이며 not_proven에 공허 통과 경고를 남김 |
 | contracts | `contracts:snapshot`, `contracts:integrity`, `contracts:drift`, `contracts:move`, `contracts:graph_digest` | 0.52.0부터: `crosscheck.toml`과 gold SQL 선언의 SHA-256 명세 잠금 생성·무결성·드리프트 0건·동일 다이제스트 경로 이동 |
 | shacl_corpus | `shacl12:<engine>:<case>` | 0.53.0부터: SHACL 1.2 Working Draft 기능(targetWhere, derived values, 추론 규칙, 명시적 shape 타깃)에 대한 엔진별(pySHACL/Jena/shacl-engine, 0.54.0부터 SemOps 양성 대조 포함) 지원 현황 기록. unsupported는 적합성 실패가 아님 |
-| shacl_corpus | `shacl12_suite:semops:<case>` | 0.54.0부터, `--shacl12-suite`일 때만: 공식 SHACL 1.2 시험 모음 전 레인(core/sparql/node-expr/inference-rules/ui, 0.58.0부터) approved 사례마다 SemOps 엔진의 지원 현황 기록. EvalNodeExpr/Infer/EvalOrder 항목은 not_run. unsupported는 적합성 실패가 아님 |
+| shacl_corpus | `shacl12_suite:semops:<case>` | 0.54.0부터, `--shacl12-suite`일 때만: 공식 SHACL 1.2 시험 모음 전 레인(core/sparql/node-expr/inference-rules/ui, 0.58.0부터) approved 사례마다 SemOps 엔진의 지원 현황 기록. EvalNodeExpr/Infer/EvalOrder 항목은 SemOps 줄에서 not_run. unsupported는 적합성 실패가 아님 |
+| shacl_corpus | `shacl12_suite:purrdf:<case>` | 0.59.0부터, `--shacl12-suite`일 때만: approved EvalNodeExpr/Infer 항목마다 PurRDF 오라클의 지원 현황 기록. purrdf(Python 3.13+) 없으면 not_run |
+| pgvector_defaults | `pgvector:hnsw_iterative_scan`, `pgvector:ivfflat_probes`, `pgvector:distance_filter` | 0.59.0부터: 캡처 fixture로 pgvector 1.0.0 기본값 변화 감지 + SQL 거리 필터 어휘 스캔. 기본값 변화는 경고 기록이며 `--fail-on-warning`일 때만 fail |
 | self-audit | `self_audit:falsify`, `self_audit:ast_no_assert`, `self_audit:optimize_guard`, `self_audit:sql_anti_cheat`, `self_audit:seam_assembly` | 0.52.0부터: 오프라인 음의 대조군 변조 거부, 런타임 패키지 bare `assert` 0건, 선택적 `python -O` 거부, 어휘 SQL 금지·제한 토큰 검사, 단계 간 심볼 경계 연속성 |
 | tlp | `eet:consistency`, `eet:engine`, `eet:execution` | 0.52.0부터, `--oracle eet`: 3값 논리(TRUE/FALSE/UNKNOWN) 보존 식 등가 변환의 행 다중집합·정확 집계 일치 |
 | reason | `owl:consistency`, `v5:closure:<h>`, `v5:defined:<name>` | OWL 일관성, OWL의 폐포·정의 클래스가 SQL과 일치 |

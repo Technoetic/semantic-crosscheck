@@ -332,8 +332,8 @@ test suite in the same pinned w3c/data-shapes checkout as `--w3c-suite`
 lane the suite's top manifest includes is enumerated — `core`, `sparql`,
 `node-expr`, `inference-rules` and `ui` under `shacl12-test-suite/tests/`
 (the `sparql-rl` directory is not in that manifest and stays out). The
-pin moved to `4198021` (2026-12-19), ahead of the Data Shapes WG charter
-expiry 2026-12-31; SHACL 1.2 is still a Working Draft family, so this is
+pin moved to `4198021` (2026-12-19); the Data Shapes WG charter runs to
+2027-06-30. SHACL 1.2 is still a Working Draft family, so this is
 draft tracking against a moving suite, not conformance. The suite is read
 in place under the W3C Software and Document License and never copied
 into this repository; a digest over every Turtle file in those lanes
@@ -346,16 +346,19 @@ reifier syntax rdflib rejects.
 Checks are `shacl12_suite:semops:<case>` with `support`
 (`supported`/`unsupported`/`error`) in the detail; a case passes when
 its outcome was classified. Core case ids keep their pre-0.58.0 form;
-other lanes carry their lane as prefix. Only `sht:Validate` entries run:
-`sht:EvalNodeExpr` (276) and `sht:Infer` (42) entries need a
-node-expression evaluator and an inference runner no recorded engine
-exposes, and `sht:EvalOrder` (4, proposed) likewise, so they are
-`not_run` with their entry type as the reason — enumerated, never
+other lanes carry their lane as prefix. `sht:Validate` entries run
+against SemOps. Since 0.59.0 `sht:EvalNodeExpr` (276) and `sht:Infer`
+(42) entries run against the PurRDF oracle (`purrdf` 5.1.1, Python
+3.13+; `not_run` without it) as `shacl12_suite:purrdf:<case>`, compared
+on expected outputs with numeric literals by value and blank nodes up
+to isomorphism; measured 2026-12-19: EvalNodeExpr 264 supported / 9
+unsupported / 3 engine errors, Infer 41 supported / 1 unsupported.
+`sht:EvalOrder` (4, proposed) has no recorded runner and stays
+`not_run` with its entry type as the reason — enumerated, never
 silently dropped. A `sht:Failure` expected result runs too: support
-means the engine actually failed. Only the SemOps engine runs the
-suite: it is in-process, while the subprocess engines would make
-hundreds of cases a process-per-case matrix; they keep the four-case
-draft matrix above. A result whose expected path is a blank node
+means the engine actually failed. Both suite engines are in-process,
+while the subprocess engines would make hundreds of cases a
+process-per-case matrix; they keep the four-case draft matrix above. A result whose expected path is a blank node
 (complex paths) is compared on (focus, component, severity) only, and
 the conforms flag is recorded but does not decide support (SemOps
 reports conforms=false for Warning-only reports).

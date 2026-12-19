@@ -15,9 +15,14 @@ semantic-crosscheck vendors no third-party code. Its dependencies are installed 
 - optional ELK, Ontop (with the PostgreSQL JDBC driver for Ontop) and `rudof` (`rudof-project/rudof`,
   Apache-2.0 OR MIT) distributions, supplied separately and never bundled; CI downloads the pinned ELK and
   Ontop archives and verifies their SHA-256 before use;
-- optional Morph-KGC (`morph-kgc` 2.10.0, Apache-2.0) in a separate Python environment for `morph-kgc`,
-  and optional datacontract-cli (1.2.12, MIT) for `odcs` lint; neither is a declared dependency and
+- optional Morph-KGC (`morph-kgc` 2.11.0, Apache-2.0) in a separate Python environment for `morph-kgc`,
+  and optional datacontract-cli (1.3.0, MIT) for `odcs` lint; neither is a declared dependency and
   neither is bundled;
+- optional PurRDF (`purrdf` 5.1.1, MIT OR Apache-2.0 OR MulanPSL-2.0, Python 3.13+ only) through
+  `requirements/reason.txt` behind a `python_version >= "3.13"` marker, as the SHACL 1.2
+  EvalNodeExpr/Infer oracle for `shacl-corpus --shacl12-suite` (since 0.59.0);
+- pgvector (PostgreSQL License) is not installed or bundled: `pgvector-defaults` (since 0.59.0)
+  only reads a captured settings fixture and scans SQL text for its 1.0.0 default changes;
 - the optional W3C SHACL test suite for `shacl-corpus --w3c-suite` (since 0.9.0), read at test time
   from a separately downloaded w3c/data-shapes checkout (below) and never copied into this repository;
 - the runtimes (Java for HermiT, Node.js for Cube, the PostgreSQL server).
@@ -106,6 +111,7 @@ background. See [fixture scope](docs/provenance-fixtures.md).
 | rdflib | 7.6.0 | BSD-3-Clause | RDF graphs for SHACL (`reason`) |
 | pyoxigraph | 0.5.14 | MIT OR Apache-2.0 | Embedded Oxigraph SPARQL oracle and RDFC-1.0 canonicalization (`contracts` graph digest) |
 | shacl | 0.35.0 | MIT OR Apache-2.0 | SemOps Rust SHACL engine, SHACL 1.2 positive-control oracle (`shacl-corpus --shacl12`, `--shacl12-suite`) |
+| purrdf | 5.1.1 | MIT OR Apache-2.0 OR MulanPSL-2.0 | PurRDF SHACL 1.2 EvalNodeExpr/Infer oracle (`shacl-corpus --shacl12-suite`, Python 3.13+ only) |
 | z3-solver | 4.15.3.0 | MIT | Optional finite-domain integrity-valid synthetic inputs (`--witness-schema`) |
 | pglast | 7.22 | GPL-3.0-or-later | Optional offline PostgreSQL 17 SQL AST check (`sql-structure`, imported only by that stage) |
 
@@ -413,17 +419,21 @@ code from any third-party GPL repository is copied, installed or bundled.
 ## v0.56.0 Morph-KGC, ODCS and Cube pin
 
 The `morph-kgc` diagnostic runs fixed synthetic RML cases through an external
-[Morph-KGC](https://github.com/morph-kgc/morph-kgc) 2.10.0 (Apache-2.0)
-installation (`SXC_MORPH_KGC_PYTHON`); Morph-KGC conflicts with the reason
-requirements, so it is never declared in `requirements/*.txt`. The upstream
+[Morph-KGC](https://github.com/morph-kgc/morph-kgc) 2.11.0 (Apache-2.0,
+since v0.59.0; 2.10.0 before) installation (`SXC_MORPH_KGC_PYTHON`); it is
+never declared in `requirements/*.txt`. Since v0.59.0 two cases use the
+RML 1.2 vocabulary (reifying map over a non-asserted base, directional
+language-tagged literal); RML-Core/IO/FNML are Final Community Group
+Reports, not W3C Recommendations. The upstream
 RML test-case corpus in `kg-construct/rml-core` is CC-BY-SA-4.0, so no corpus
 files are vendored; the cases are synthetic and authored for this repository.
 
 The `odcs` diagnostic exports `crosscheck.toml` as an
 [Open Data Contract Standard](https://bitol.io/odcs/) v3.2.0 document
 (Apache-2.0) with the standard library only, and optionally lints it with
-[datacontract-cli](https://github.com/datacontract/datacontract-cli) 1.2.12
-(MIT, `SXC_DATACONTRACT` or PATH). No ODCS or datacontract-cli code is copied
+[datacontract-cli](https://github.com/datacontract/datacontract-cli) 1.3.0
+(MIT, since v0.59.0; 1.2.12 before, `SXC_DATACONTRACT` or PATH). Its 1.3.0
+breaking changes are in `api`/`test`, not the `lint` path used here. No ODCS or datacontract-cli code is copied
 or bundled.
 
 The Cube adapter pin moves from 1.8.3 to 1.8.41: the first line with Sigstore
@@ -439,3 +449,25 @@ assets. Image attestation verification for operators: `cosign verify` /
 itself installs from npm with `npm ci --ignore-scripts` and the pinned
 native module, so image attestations are an operator-side check, not a
 runtime dependency.
+
+## v0.59.0 PurRDF oracle and pgvector default detection
+
+[PurRDF](https://github.com/Blackcat-Informatics/purrdf) 5.1.1 (MIT OR
+Apache-2.0 OR MulanPSL-2.0 by its license expression; the wheel also
+carries CC-BY-4.0, Unicode-3.0 and BSD-3-Clause components) is the
+optional SHACL 1.2 EvalNodeExpr/Infer oracle. It requires Python 3.13+,
+so `requirements/reason.txt` pins it behind a
+`python_version >= "3.13"` marker and it is imported lazily; without it
+those entries are `not_run`. Measured 2026-12-19 against the pinned
+suite: EvalNodeExpr 264/276 supported, Infer 41/42.
+
+[pgvector](https://github.com/pgvector/pgvector) 1.0.0 (PostgreSQL
+License, LICENSE body verified; GitHub SPDX reports NOASSERTION) is
+not a dependency: `pgvector-defaults` reads a captured `pg_settings`
+fixture and scans SQL text for the 1.0.0 default changes
+(`hnsw.iterative_scan`, `ivfflat.probes`) and WHERE-clause distance
+filters. No pgvector code is copied, installed or bundled.
+
+Cube stays pinned at 1.8.41 in v0.59.0: 1.8.45 ships only four native
+fallback assets (darwin-x64 disappeared in 1.8.42), so bumping would
+drop macOS Intel support, a decision left to the operator.

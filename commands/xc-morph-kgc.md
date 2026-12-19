@@ -10,16 +10,17 @@ Run the optional `morph-kgc` diagnostic (since 0.56.0). Pass user arguments
 python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" morph-kgc --out .sxc --quiet
 ```
 
-The stage materializes three fixed synthetic RML cases (CSV hierarchy, JSON
-typed literal, CSV join) through an external Morph-KGC 2.10.0 installation
+The stage materializes five fixed synthetic RML cases (CSV hierarchy, JSON
+typed literal, CSV join, and since 0.59.0 an RML 1.2 reifying map over a
+non-asserted base and a directional language-tagged literal) through an
+external Morph-KGC 2.11.0 installation
 and compares the normalized N-Triples set with independently authored
 expectations. Set `SXC_MORPH_KGC_PYTHON` to a Python that has
-`morph-kgc==2.10.0` installed (it conflicts with the reason requirements, so
-use a separate environment); without it every case is `not_run`, never a
+`morph-kgc==2.11.0` installed (use a separate environment); without it every case is `not_run`, never a
 pass. `--config` is rejected. Output is `<out>/morph_kgc/result.json` with
 counts and status flags only.
 
-Use `--rdf-isomorphic` to add a fourth synthetic case with a shared blank
+Use `--rdf-isomorphic` to add a sixth synthetic case with a shared blank
 node. The harness checks strict N-Triples syntax, then compares canonical
 graphs with RDFC-1.0. Each successful comparison records `lexical_equal`
 and `graph_equal` independently. The graph verdict decides the check in

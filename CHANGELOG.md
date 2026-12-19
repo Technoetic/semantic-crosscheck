@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.0] - 2026-12-19
+
+- Run the SHACL 1.2 suite's approved EvalNodeExpr (276) and Infer (42) entries through the PurRDF 5.1.1 oracle (`shacl12_suite:purrdf:<case>`; MIT OR Apache-2.0 OR MulanPSL-2.0, Python 3.13+, pinned in `requirements/reason.txt` behind a marker, `not_run` without it). Measured 2026-12-19 on the pinned suite: EvalNodeExpr 264 supported / 9 unsupported / 3 engine errors, Infer 41 / 1. EvalOrder stays `not_run`. The CI integration job moves to Python 3.13. The Data Shapes WG charter runs to 2027-06-30, correcting the v0.58.0 note.
+- Move the Morph-KGC pin to 2.11.0 and add two RML 1.2 synthetic cases (reifying map over a non-asserted base, directional language-tagged literal). RML-Core/IO/FNML are Final Community Group Reports, not W3C Recommendations. Move the datacontract-cli pin to 1.3.0 (breaking changes are outside the `lint` path). Cube stays at 1.8.41: 1.8.45 drops the darwin-x64 native fallback asset.
+- Add the `pgvector-defaults` diagnostic: pgvector 1.0.0 default-change detection (`hnsw.iterative_scan` off→strict_order, `ivfflat.probes` 1→-1) from a captured `pg_settings` fixture plus a lexical WHERE distance-filter scan of `--sql` files. No database connection; changed defaults warn unless `--fail-on-warning`.
+- [Release notes and verification](docs/releases/v0.59.0.md)
+
 ## [0.58.0] - 2026-12-19
 
 - Move the w3c/data-shapes pin to `4198021` (2026-12-19), ahead of the Data Shapes WG charter expiry 2026-12-31. The SHACL 1.0 core content is unchanged, so its digest did not move.
@@ -1475,6 +1482,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.59.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.59.0
 [0.58.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.58.0
 [0.57.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.57.0
 [0.56.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.56.0

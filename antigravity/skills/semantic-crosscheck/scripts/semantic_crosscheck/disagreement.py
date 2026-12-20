@@ -36,8 +36,9 @@ cohort names, generation strings, or paths.
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import math
+import statistics
 from typing import Any
 
 SCHEMA_VERSION = 1
@@ -2114,7 +2115,7 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
 REPRESENTATION_STATUSES = ("healthy", "degenerate", "uninitialized", "invalid_input")
 CONTROL_BALANCE_STATUSES = ("balanced", "imbalanced", "shortfall", "underpowered", "undetermined")
 CONTROL_TOLERANCE_KINDS = ("standardized", "absolute")
-BASIS_TIERS = ("execution_oracle", "recomputed", "static_declaration", "heuristic")
+BASIS_TIERS = ("execution_oracle", "recomputed", "static_declaration", "heuristic", "undeclared")
 _EXECUTION_BASIS_TIERS = frozenset({"execution_oracle", "recomputed"})
 QUERY_PROVENANCE_STATUSES = (
     "verified",
@@ -2194,7 +2195,7 @@ def representation_provenance_audit(spec: Any, *, norm_floor: float = 1e-12) -> 
             non_finite += 1
             continue
         parsed_rows.append(nums)
-        norm = math.sqrt(sum(v * v for v in nums))
+        norm = math.hypot(*nums)
         if norm <= floor:
             zero_norm += 1
         if len(nums) >= 2 and (max(nums) - min(nums)) <= floor:
@@ -2256,10 +2257,20 @@ def representation_provenance_audit(spec: Any, *, norm_floor: float = 1e-12) -> 
     }
 
 
-def _mean_std(values: list[float]) -> tuple[float, float]:
-    mean = sum(values) / len(values)
-    var = sum((x - mean) ** 2 for x in values) / len(values)
-    return mean, math.sqrt(var)
+def _mean_std(values: list[float]) -> tuple[float, float] | None:
+    try:
+        mean = statistics.fmean(values)
+        if not math.isfinite(mean):
+            return None
+        diffs = [x - mean for x in values]
+        if any(not math.isfinite(d) for d in diffs):
+            return None
+        std = math.hypot(*diffs) / math.sqrt(len(values))
+    except (ValueError, OverflowError, ArithmeticError):
+        return None
+    if not math.isfinite(std):
+        return None
+    return mean, std
 
 
 def _finite_series(raw: Any) -> list[float] | None:
@@ -2281,8 +2292,9 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
     `candidates_per_target`, `balance.<cov>`). Accepts either summary statistics
     (`targets_mean`, `controls_mean`, `targets_std`, `controls_std`) or raw
     numeric `targets`/`controls` series (recomputed independently). Returns only
-    counts, booleans, rounded dimensionless balance statistics and closed caveat
-    codes; never covariate names or raw values.
+    counts, booleans, rounded balance statistics (standardized SMD and raw-unit
+    max mean difference) and closed caveat codes; never covariate names or raw
+    input series.
     """
     undetermined: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -2317,10 +2329,26 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
     shortfall = spec.get("shortfall", 0)
     if type(shortfall) is not int or shortfall < 0:
         return undetermined
-    if "targets_requested" in spec and "targets_matched" in spec:
+
+    zero_targets = False
+    has_req = "targets_requested" in spec
+    has_matched = "targets_matched" in spec
+    if has_req:
+        req = spec["targets_requested"]
+        if type(req) is not int or req < 0:
+            return undetermined
+        if req == 0:
+            zero_targets = True
+    if has_matched:
+        matched = spec["targets_matched"]
+        if type(matched) is not int or matched < 0:
+            return undetermined
+        if matched == 0:
+            zero_targets = True
+    if has_req and has_matched:
         req = spec["targets_requested"]
         matched = spec["targets_matched"]
-        if type(req) is not int or type(matched) is not int or req < 0 or matched < 0 or matched > req:
+        if matched > req:
             return undetermined
         derived = req - matched
         if "shortfall" in spec and shortfall != derived:
@@ -2342,6 +2370,7 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
 
     imbalanced = 0
     zero_var_mismatch = 0
+    smd_overflow = False
     max_smd: float | None = None
     max_diff: float | None = None
 
@@ -2360,8 +2389,12 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
             c_series = _finite_series(entry.get("controls"))
             if t_series is None or c_series is None:
                 return undetermined
-            t_mean, t_std = _mean_std(t_series)
-            c_mean, c_std = _mean_std(c_series)
+            t_stats = _mean_std(t_series)
+            c_stats = _mean_std(c_series)
+            if t_stats is None or c_stats is None:
+                return undetermined
+            t_mean, t_std = t_stats
+            c_mean, c_std = c_stats
         else:
             t_mean = _value(entry.get("targets_mean"))
             c_mean = _value(entry.get("controls_mean"))
@@ -2371,15 +2404,20 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
                 return undetermined
 
         diff = abs(t_mean - c_mean)
+        pooled = math.hypot(t_std, c_std) / math.sqrt(2.0)
+        if not (math.isfinite(diff) and math.isfinite(pooled)):
+            return undetermined
         max_diff = diff if max_diff is None else max(max_diff, diff)
-        pooled = math.sqrt(0.5 * (t_std * t_std + c_std * c_std))
 
         if tol_kind == "absolute":
             if diff > tol:
                 imbalanced += 1
             if pooled > 0.0:
                 smd = diff / pooled
-                max_smd = smd if max_smd is None else max(max_smd, smd)
+                if math.isfinite(smd):
+                    max_smd = smd if max_smd is None else max(max_smd, smd)
+                else:
+                    smd_overflow = True
         else:
             if pooled == 0.0:
                 if diff > 0.0:
@@ -2389,19 +2427,27 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
                     max_smd = 0.0 if max_smd is None else max_smd
             else:
                 smd = diff / pooled
-                max_smd = smd if max_smd is None else max(max_smd, smd)
-                if smd > tol:
+                if not math.isfinite(smd):
                     imbalanced += 1
+                    smd_overflow = True
+                else:
+                    max_smd = smd if max_smd is None else max(max_smd, smd)
+                    if smd > tol:
+                        imbalanced += 1
 
     caveats: list[str] = []
     if not seeded:
         caveats.append("unseeded_sampling")
+    if zero_targets:
+        caveats.append("zero_targets")
     if shortfall > 0:
         caveats.append("control_shortfall")
     if imbalanced > 0:
         caveats.append("covariate_imbalance")
     if zero_var_mismatch > 0:
         caveats.append("zero_variance_covariate_mismatch")
+    if smd_overflow:
+        caveats.append("smd_overflow_imbalance")
     if thin_pool:
         caveats.append("thin_candidate_pool")
 
@@ -2409,7 +2455,7 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
         status = "shortfall"
     elif imbalanced > 0:
         status = "imbalanced"
-    elif thin_pool:
+    elif thin_pool or zero_targets:
         status = "underpowered"
     else:
         status = "balanced"
@@ -2422,7 +2468,7 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
         "shortfall": shortfall,
         "covariates_checked": len(covariates),
         "imbalanced_covariates": imbalanced,
-        "max_abs_smd": None if max_smd is None else round(max_smd, 6),
+        "max_abs_smd": None if (max_smd is None or smd_overflow) else round(max_smd, 6),
         "max_abs_diff": None if max_diff is None else round(max_diff, 6),
         "thin_pool": thin_pool,
         "caveats": caveats,
@@ -2436,8 +2482,28 @@ def _nonempty_build_map(raw: Any) -> tuple[bool, dict[str, str]]:
     for k, v in raw.items():
         if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
             return False, {}
-        out[k.strip()] = v.strip()
+        nk = k.strip()
+        if nk in out:
+            return False, {}
+        out[nk] = v.strip()
     return True, out
+
+
+def _exact_decimal(value: Any) -> Decimal | None:
+    if type(value) is bool:
+        return None
+    if isinstance(value, int):
+        return Decimal(value)
+    if isinstance(value, Decimal):
+        return value if value.is_finite() else None
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        try:
+            return Decimal(str(value))
+        except InvalidOperation:
+            return None
+    return None
 
 
 def query_provenance_audit(spec: Any) -> dict[str, Any]:
@@ -2446,8 +2512,8 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
     Informed by AstroQ `POST /api/v1/query` (`truncated`, `tables: {layer: build_id}`,
     `provenance[]`), Fang Zhou (arXiv:2611.05251, two-point reported-vs-artifact count
     binding), and BioQ `/ot_stage_basis` (`execution_oracle`/`recomputed` vs
-    `static_declaration`/`heuristic`). Emits counts, booleans, closed status and
-    caveats only; never table names, build IDs, keys or values.
+    `static_declaration`/`heuristic`/`undeclared`). Emits counts, booleans, closed status
+    and caveats only; never table names, build IDs, keys or values.
     """
     undetermined: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -2461,6 +2527,7 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
         "incomplete_records": 0,
         "execution_backed_records": 0,
         "static_or_heuristic_records": 0,
+        "undeclared_basis_records": 0,
         "execution_backed_share": None,
         "static_only_warning": False,
         "bound_metrics_checked": 0,
@@ -2497,13 +2564,14 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
     incomplete = 0
     exec_backed = 0
     static_backed = 0
+    undeclared_basis = 0
     for rec in records:
         if not isinstance(rec, dict):
             return undetermined
         bid = rec.get("build_id")
         ret = rec.get("retrieved_at")
         lic = rec.get("license")
-        tier = rec.get("basis_tier", "execution_oracle")
+        tier = rec.get("basis_tier", "undeclared")
         if not isinstance(tier, str) or tier not in BASIS_TIERS:
             return undetermined
         if not (isinstance(bid, str) and bid.strip() and isinstance(ret, str) and ret.strip()
@@ -2513,6 +2581,8 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
             exec_backed += 1
         else:
             static_backed += 1
+            if tier == "undeclared":
+                undeclared_basis += 1
 
     bound_checked = 0
     binding_mismatches = 0
@@ -2524,12 +2594,12 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
         for key, r_val in rep.items():
             if not isinstance(key, str) or not key.strip():
                 return undetermined
-            r_num = _value(r_val)
-            a_num = _value(art.get(key)) if key in art else None
-            if r_num is None:
+            r_dec = _exact_decimal(r_val)
+            a_dec = _exact_decimal(art.get(key)) if key in art else None
+            if r_dec is None:
                 return undetermined
             bound_checked += 1
-            if a_num is None or abs(r_num - a_num) > 1e-9:
+            if a_dec is None or r_dec != a_dec:
                 binding_mismatches += 1
 
     total_recs = len(records)
@@ -2545,6 +2615,8 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
         caveats.append("reported_artifact_count_mismatch")
     if incomplete > 0:
         caveats.append("incomplete_provenance_record")
+    if undeclared_basis > 0:
+        caveats.append("undeclared_basis_tier")
     if static_only:
         caveats.append("static_or_heuristic_basis_only")
 
@@ -2571,6 +2643,7 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
         "incomplete_records": incomplete,
         "execution_backed_records": exec_backed,
         "static_or_heuristic_records": static_backed,
+        "undeclared_basis_records": undeclared_basis,
         "execution_backed_share": exec_share,
         "static_only_warning": static_only,
         "bound_metrics_checked": bound_checked,

@@ -7,8 +7,11 @@ so both the unit matrix and the no-skip integration job execute every test.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -85,6 +88,55 @@ class PgvectorSqlScanV0600Test(unittest.TestCase):
         self.assertEqual(scanned["non_materialized_cte_filters"], 1)
         self.assertEqual(scanned["lines"], [1])
         self.assertEqual(scanned["high_risk"], [1])
+
+    def test_audit_regressions_quoted_ids_cte_where_bounds_cast_and_linear_time(self):
+        # M1.1: double-quoted identifiers and reversed schema-qualified function call
+        sql_quoted = (
+            'SELECT id FROM items WHERE 5 > "public"."l2_distance"(embedding, \'[1,2,3]\');\n'
+            'WITH "cand" AS (SELECT id, CAST(embedding <-> \'[1,2,3]\' AS float8) AS "dist", '
+            'ROUND(l2_distance(embedding, $1), 2) AS rounded_d FROM items)\n'
+            'SELECT id FROM "cand" WHERE "dist" < 4 ORDER BY "dist" LIMIT 5;\n'
+        )
+        sc_q = pgvector_defaults._scan_distance_filters(sql_quoted)
+        self.assertEqual(sc_q["function_filters"], 1)
+        self.assertEqual(sc_q["non_materialized_cte_filters"], 1)
+        self.assertEqual(sc_q["lines"], [1, 3])
+        self.assertEqual(sc_q["high_risk"], [3])
+
+        # M1.2: CTE WHERE does not bleed into outer WHERE (no false positive on line 2)
+        sql_bleed = (
+            "WITH filtered AS (\n"
+            "  SELECT id, embedding FROM items WHERE active = true\n"
+            ")\n"
+            "SELECT id FROM filtered WHERE l2_distance(embedding, $1) < 5 "
+            "ORDER BY l2_distance(embedding, $1) LIMIT 5;\n"
+        )
+        sc_b = pgvector_defaults._scan_distance_filters(sql_bleed)
+        self.assertEqual(sc_b["lines"], [4])
+        self.assertEqual(sc_b["function_filters"], 1)
+
+        # M1.4: earlier CTE WHERE must not match a later CTE's alias
+        sql_order = (
+            "WITH a AS (SELECT id FROM t WHERE dist < 4),\n"
+            "     b AS (SELECT id, embedding <-> $1 AS dist FROM t)\n"
+            "SELECT * FROM a JOIN b USING (id);\n"
+        )
+        sc_o = pgvector_defaults._scan_distance_filters(sql_order)
+        self.assertEqual(sc_o["lines"], [])
+
+        # B3: linear-time behavior on adversarial long inputs (no quadratic ReDoS)
+        t0 = time.monotonic()
+        pgvector_defaults._scan_distance_filters("SELECT " + ("a" * 30_000) + " FROM t;")
+        pgvector_defaults._scan_distance_filters(
+            "WITH c AS (SELECT " + ("embedding <-> $1 + " * 500) + "0 FROM t) SELECT * FROM c;"
+        )
+        self.assertLess(time.monotonic() - t0, 2.0)
+
+        # Minor 1: unclosed SQL comment/string/NUL raises StageError(EXIT_CONFIG)
+        for bad_sql in ("SELECT /* unclosed", "SELECT 'unclosed", "SELECT \x00"):
+            with self.assertRaises(StageError) as ctx:
+                pgvector_defaults._scan_distance_filters(bad_sql)
+            self.assertEqual(ctx.exception.exit_code, EXIT_CONFIG)
 
 
 class PgvectorTailRecallAndBoundaryTest(unittest.TestCase):
@@ -213,6 +265,77 @@ class PgvectorTailRecallAndBoundaryTest(unittest.TestCase):
                 pgvector_defaults._load_recall_fixture(dup_json)
             self.assertEqual(ctx.exception.exit_code, EXIT_CONFIG)
 
+            # B1: CLI usage failure must NEVER delete or overwrite --sql or --allowlist aliasing result.json.
+            sql_target = out_dir / "pgvector_defaults" / "result.json"
+            sentinel_sql = "-- SENTINEL_DO_NOT_OVERWRITE\nSELECT 1;\n"
+            sql_target.write_text(sentinel_sql, encoding="utf-8")
+            buf_err = io.StringIO()
+            with contextlib.redirect_stderr(buf_err):
+                rc_bad_usage = sxc.main([
+                    "pgvector-defaults", "--show", str(show_p), "--sql", str(sql_target),
+                    "--out", str(out_dir), "--min-mean-recall", "not-a-float", "--quiet",
+                ])
+            self.assertEqual(rc_bad_usage, EXIT_CONFIG)
+            self.assertEqual(sql_target.read_text(encoding="utf-8"), sentinel_sql)
+
+            # B2: pgvector-defaults never leaks local filesystem paths to stdout/stderr.
+            buf_out = io.StringIO()
+            with contextlib.redirect_stdout(buf_out):
+                rc_ok = sxc.main(["pgvector-defaults", "--show", str(show_p), "--out", str(root / "secret_dir")])
+            self.assertEqual(rc_ok, 0)
+            self.assertNotIn("secret_dir", buf_out.getvalue())
+            self.assertNotIn(str(root), buf_out.getvalue())
+
+    def test_audit_regressions_version_bool_unrounded_threshold_and_dim_counts(self):
+        # M3.1: version must be exact int 1 (reject bool True and float 1.0)
+        for bad_ver in (True, 1.0, "1"):
+            with self.assertRaises(StageError):
+                pgvector_defaults.evaluate_tail_recall(
+                    {"version": bad_ver, "k": 1, "queries": [{"exact_ids": [1], "ann_ids": [1]}]}
+                )
+
+        # M3.2: unrounded recall 2/3 < 0.6666668 must fail under --fail-on-warning
+        two_thirds = {
+            "version": 1, "k": 3,
+            "queries": [{"exact_ids": [1, 2, 3], "ann_ids": [1, 2, 9]}],
+        }
+        res_unr = pgvector_defaults.evaluate(
+            _pg_fixture(), [], recall_fixture=two_thirds,
+            min_mean_recall=0.6666668, min_tail_recall=0.5, fail_on_warning=True,
+        )
+        self.assertEqual(res_unr.status, "fail")
+        chk_unr = next(c for c in res_unr.checks if c.id == "pgvector:tail_recall")
+        self.assertTrue(chk_unr.detail["mean_below_threshold"])
+
+        # M3.3: every mismatched vector counted (not only the first distinct wrong length)
+        three_bad = {
+            "version": 1, "k": 1, "dimension": 3,
+            "queries": [
+                {"exact_ids": [1], "ann_ids": [1], "dimension": 3, "query_vector": [1.0, 2.0]},
+                {"exact_ids": [1], "ann_ids": [1], "dimension": 3, "query_vector": [3.0, 4.0]},
+                {"exact_ids": [1], "ann_ids": [1], "dimension": 3, "query_vector": [5.0, 6.0]},
+            ],
+        }
+        b_three = pgvector_defaults.evaluate_boundary_invariants(three_bad)
+        self.assertEqual(b_three["dimension_mismatch"], 3)
+
+        # Minor 1: invalid bit coordinates, explicit null metric, invalid filter_selectivity on vacuous query
+        bit_bad = {
+            "version": 1, "k": 1, "vector_type": "bit",
+            "queries": [{"exact_ids": [1], "ann_ids": [1], "query_vector": [0, 2, 1]}],
+        }
+        b_bit = pgvector_defaults.evaluate_boundary_invariants(bit_bad)
+        self.assertEqual(b_bit["invalid_bit_vectors"], 1)
+        self.assertTrue(b_bit["has_structural_error"])
+        with self.assertRaises(StageError):
+            pgvector_defaults.evaluate_boundary_invariants(
+                {"version": 1, "k": 1, "queries": [{"exact_ids": [1], "ann_ids": [1], "metric": None}]}
+            )
+        with self.assertRaises(StageError):
+            pgvector_defaults.evaluate_tail_recall(
+                {"version": 1, "k": 1, "queries": [{"exact_ids": [], "ann_ids": [], "filter_selectivity": 2.0}]}
+            )
+
 
 class CompareTruncationAndBuildProvenanceTest(unittest.TestCase):
     def test_default_compare_rows_keys_unchanged(self):
@@ -251,6 +374,17 @@ class CompareTruncationAndBuildProvenanceTest(unittest.TestCase):
         self.assertFalse(mismatched["pass"])
         self.assertTrue(mismatched["build_mismatch"])
         self.assertEqual(mismatched["build_provenance"]["mismatches"], 1)
+
+        # Minor 2: trimmed-key mismatch caught and non-bool truncation flag rejected
+        padded = compare.compare_rows(
+            gold, [{"k": 1, "v": 10}], [{"k": 1, "v": 10}],
+            gold_table_builds={"orders": "b1", "items": "b_old"},
+            cube_table_builds={"orders": "b1", " items ": "b_new"},
+        )
+        self.assertFalse(padded["pass"])
+        self.assertEqual(padded["build_provenance"]["mismatches"], 1)
+        with self.assertRaises(ValueError):
+            compare.compare_rows(gold, [], [], gold_truncated=None)  # type: ignore[arg-type]
 
     def test_gold_row_limit_error_detail(self):
         err = compare.GoldRowLimitError("SECRET_ROW_VALUE")
@@ -451,6 +585,57 @@ class DisagreementV0600ContractsAndSelfAuditCliTest(unittest.TestCase):
         bad = disagreement.control_balance_audit({"seed": "bad", "balance": {"c": {"targets_mean": 1, "controls_mean": 1, "targets_std": 1, "controls_std": 1}}})
         self.assertEqual(bad["status"], "undetermined")
 
+        # B4: overflow/underflow safety (never fail-open "balanced", never NaN/Inf JSON, never uncaught OverflowError)
+        huge_imbalance = disagreement.control_balance_audit({
+            "seed": 1,
+            "balance": {"c": {"targets_mean": 1e205, "controls_mean": 0.0, "targets_std": 1e200, "controls_std": 1e200}},
+        })
+        self.assertEqual(huge_imbalance["status"], "imbalanced")
+        self.assertFalse(huge_imbalance["balanced"])
+        self.assertEqual(huge_imbalance["max_abs_smd"], 100000.0)
+
+        tiny_balanced = disagreement.control_balance_audit({
+            "seed": 1,
+            "balance": {"c": {"targets_mean": 1e-202, "controls_mean": 0.0, "targets_std": 1e-200, "controls_std": 1e-200}},
+        })
+        self.assertEqual(tiny_balanced["status"], "balanced")
+        self.assertNotIn("zero_variance_covariate_mismatch", tiny_balanced["caveats"])
+
+        extreme_diff = disagreement.control_balance_audit({
+            "seed": 1,
+            "balance": {"c": {"targets_mean": 1e308, "controls_mean": -1e308, "targets_std": 1e200, "controls_std": 1e200}},
+        })
+        self.assertEqual(extreme_diff["status"], "undetermined")
+        json.dumps(extreme_diff, allow_nan=False)
+
+        # Exact finite hypot computation avoids OverflowError on [1e308, -1e308].
+        raw_hypot = disagreement.control_balance_audit({
+            "seed": 1,
+            "balance": {"c": {"targets": [1e308, -1e308], "controls": [0.0, 0.0]}},
+        })
+        self.assertEqual(raw_hypot["status"], "balanced")
+        self.assertEqual(raw_hypot["max_abs_smd"], 0.0)
+        json.dumps(raw_hypot, allow_nan=False)
+
+        # True diff overflow on raw series fails closed as undetermined with strict finite JSON.
+        raw_overflow = disagreement.control_balance_audit({
+            "seed": 1,
+            "balance": {"c": {"targets": [1e308, 1e308], "controls": [-1e308, -1e308]}},
+        })
+        self.assertEqual(raw_overflow["status"], "undetermined")
+        json.dumps(raw_overflow, allow_nan=False)
+
+        # Minor 3: zero targets -> underpowered; single invalid targets_requested -> undetermined
+        zero_t = disagreement.control_balance_audit({
+            "seed": 1, "targets_requested": 0, "targets_matched": 0,
+            "balance": {"c": {"targets_mean": 1.0, "controls_mean": 1.0, "targets_std": 1.0, "controls_std": 1.0}},
+        })
+        self.assertEqual(zero_t["status"], "underpowered")
+        self.assertEqual(disagreement.control_balance_audit({
+            "seed": 1, "targets_requested": -5,
+            "balance": {"c": {"targets_mean": 1.0, "controls_mean": 1.0, "targets_std": 1.0, "controls_std": 1.0}},
+        })["status"], "undetermined")
+
     def test_query_provenance_audit(self):
         verified = disagreement.query_provenance_audit({
             "truncated": False,
@@ -495,6 +680,37 @@ class DisagreementV0600ContractsAndSelfAuditCliTest(unittest.TestCase):
         self.assertEqual(bad_bind["status"], "binding_mismatch")
         self.assertTrue(bad_bind["static_only_warning"])
 
+        # M2.1: omitted basis_tier never defaults to execution_oracle
+        undeclared = disagreement.query_provenance_audit({
+            "truncated": False,
+            "tables": {"t": "b1"},
+            "provenance": [{"build_id": "b1", "retrieved_at": "2026-12-20T00:00:00Z", "license": "MIT"}],
+        })
+        self.assertEqual(undeclared["execution_backed_share"], 0.0)
+        self.assertEqual(undeclared["undeclared_basis_records"], 1)
+        self.assertTrue(undeclared["static_only_warning"])
+        self.assertIn("undeclared_basis_tier", undeclared["caveats"])
+
+        # M2.2: stripped-key collision in tables fails closed as undetermined
+        colliding = disagreement.query_provenance_audit({
+            "truncated": False,
+            "tables": {"orders": "build_BAD", " orders ": "build_GOOD"},
+            "reference_tables": {"orders": "build_GOOD"},
+            "provenance": [{"build_id": "build_GOOD", "retrieved_at": "2026-12-20T00:00:00Z", "license": "MIT", "basis_tier": "execution_oracle"}],
+        })
+        self.assertEqual(colliding["status"], "undetermined")
+
+        # M2.3: 64-bit integer count difference caught exactly via Decimal
+        big_int_mismatch = disagreement.query_provenance_audit({
+            "truncated": False,
+            "tables": {"t": "b1"},
+            "provenance": [{"build_id": "b1", "retrieved_at": "2026-12-20T00:00:00Z", "license": "MIT", "basis_tier": "execution_oracle"}],
+            "reported_counts": {"rows": 9007199254740993},
+            "artifact_counts": {"rows": 9007199254740992},
+        })
+        self.assertEqual(big_int_mismatch["status"], "binding_mismatch")
+        self.assertEqual(big_int_mismatch["binding_mismatches"], 1)
+
     def test_self_audit_cli_executes_v0600_contracts_and_guards_aliases(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -534,6 +750,17 @@ class DisagreementV0600ContractsAndSelfAuditCliTest(unittest.TestCase):
             alias = out_dir / "self_audit" / "result.json"
             rc_alias = sxc.main(["self-audit", "--control-balance", str(alias), "--out", str(out_dir), "--quiet"])
             self.assertEqual(rc_alias, EXIT_CONFIG)
+
+            # B1: --allowlist aliasing self_audit/result.json on bad CLI usage must NOT overwrite allowlist.
+            sentinel_allow = "g1:TEMP\n"
+            alias.write_text(sentinel_allow, encoding="utf-8")
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc_allow_alias = sxc.main([
+                    "self-audit", "--sql-anti-cheat", "--allowlist", str(alias),
+                    "--out", str(out_dir), "--bogus-flag", "--quiet",
+                ])
+            self.assertEqual(rc_allow_alias, EXIT_CONFIG)
+            self.assertEqual(alias.read_text(encoding="utf-8"), sentinel_allow)
 
             # Malformed JSON and invalid contracts produce explicit error checks.
             bad_json = root / "bad.json"

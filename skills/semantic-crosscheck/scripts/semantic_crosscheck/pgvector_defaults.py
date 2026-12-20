@@ -28,8 +28,9 @@ A changed default or recall/boundary warning is a recorded fact, not a
 failure: checks pass with the classification in the detail and a
 ``not_proven`` warning line, unless ``--fail-on-warning`` is given.
 Structural corruption (truncated recall results, duplicate result IDs,
-dimension mismatch, non-finite vectors) always fails closed. Missing or
-unknown fixture values are ``not_run`` (fail-closed), never a pass.
+dimension mismatch, non-finite or invalid bit vectors) always fails
+closed. Missing or unknown fixture values are ``not_run`` (fail-closed),
+never a pass.
 
 Only counts, line numbers, closed-enum labels and rounded dimensionless
 statistics are emitted: never SQL text, raw vectors, result IDs or
@@ -46,7 +47,7 @@ from typing import Any
 
 from . import constraints
 from .result import EXIT_CONFIG, Result, StageError
-from .sql_anti_cheat import is_link_or_reparse, strip_sql_comments_and_strings
+from .sql_anti_cheat import is_link_or_reparse
 
 MAX_FIXTURE_BYTES = 256 * 1024
 MAX_SQL_BYTES = 1024 * 1024
@@ -80,15 +81,17 @@ _DISTANCE_FN_NAMES = (
     "hamming_distance",
     "jaccard_distance",
 )
+# Linear-time anchored function-call matcher (no optional prefix backtracking).
 _DISTANCE_FN_RE = re.compile(
-    r"(?:(?:\"[A-Za-z_][A-Za-z0-9_]*\"|[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?"
-    r"(?:\"(?:" + "|".join(_DISTANCE_FN_NAMES) + r")\"|\b(?:" + "|".join(_DISTANCE_FN_NAMES) + r"))\s*\(",
+    r'(?<![A-Za-z0-9_])(?:"(?:' + "|".join(_DISTANCE_FN_NAMES) + r')"'
+    r"|\b(?:" + "|".join(_DISTANCE_FN_NAMES) + r")\b)\s*\(",
     re.IGNORECASE,
 )
+_DOLLAR_TAG_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 _WHERE_RE = re.compile(r"\bWHERE\b", re.IGNORECASE)
 _CLAUSE_END_RE = re.compile(
     r"\b(?:GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|UNION|INTERSECT|EXCEPT|"
-    r"WINDOW|FETCH|FOR\s+UPDATE|FOR\s+SHARE)\b|;",
+    r"WINDOW|FETCH|FOR\s+UPDATE|FOR\s+SHARE|WHERE|SELECT)\b|;",
     re.IGNORECASE,
 )
 _ORDER_CLAUSE_RE = re.compile(
@@ -97,17 +100,20 @@ _ORDER_CLAUSE_RE = re.compile(
 )
 _LIMIT_RE = re.compile(r"\b(?:LIMIT|FETCH\s+(?:FIRST|NEXT))\b", re.IGNORECASE)
 _CTE_HEADER_RE = re.compile(
-    r"\b([A-Za-z_][A-Za-z0-9_]*)\s+AS\s+(?:(NOT\s+MATERIALIZED|MATERIALIZED)\s+)?\(",
+    r'(?<![A-Za-z0-9_"])(?:"[A-Za-z_][A-Za-z0-9_]*"|\b[A-Za-z_][A-Za-z0-9_]*\b)'
+    r"\s+AS\s+(?:(NOT\s+MATERIALIZED|MATERIALIZED)\s+)?\(",
     re.IGNORECASE,
 )
-_ALIAS_AFTER_DIST_RE = re.compile(
-    r"(?:DIST_OP|DIST_FN)(?:(?!\bFROM\b)[^,;])*?\bAS\s+\"?([A-Za-z_][A-Za-z0-9_]*)\"?",
+_TRAILING_AS_RE = re.compile(
+    r'\bAS\s+(?:"([A-Za-z_][A-Za-z0-9_]*)"|([A-Za-z_][A-Za-z0-9_]*))\s*$',
     re.IGNORECASE,
 )
 _FN_COMPARE_RE = re.compile(
     r"(?:\bDIST_FN\b\s*(?:<=|>=|<|>|\bBETWEEN\b)|(?:<=|>=|<|>)\s*\bDIST_FN\b)",
     re.IGNORECASE,
 )
+_SELECT_KW_RE = re.compile(r"\bSELECT\b", re.IGNORECASE)
+_FROM_KW_RE = re.compile(r"\bFROM\b", re.IGNORECASE)
 
 
 def classify(setting: str, entry: Any) -> str:
@@ -136,21 +142,164 @@ def classify(setting: str, entry: Any) -> str:
     return "unknown"
 
 
+def _strip_comments_and_string_literals(sql: str) -> str:
+    """Strip SQL comments and string/dollar literals while preserving newlines and quoted identifiers."""
+    if "\x00" in sql:
+        raise StageError("pgvector-defaults: SQL input contains NUL byte", EXIT_CONFIG)
+    out: list[str] = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        # Line comment -- ...
+        if ch == "-" and i + 1 < n and sql[i + 1] == "-":
+            while i < n and sql[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        # Nested block comment /* ... */
+        if ch == "/" and i + 1 < n and sql[i + 1] == "*":
+            depth = 1
+            out.extend((" ", " "))
+            i += 2
+            while i < n and depth > 0:
+                if sql[i] == "/" and i + 1 < n and sql[i + 1] == "*":
+                    depth += 1
+                    out.extend((" ", " "))
+                    i += 2
+                elif sql[i] == "*" and i + 1 < n and sql[i + 1] == "/":
+                    depth -= 1
+                    out.extend((" ", " "))
+                    i += 2
+                else:
+                    out.append("\n" if sql[i] == "\n" else " ")
+                    i += 1
+            if depth != 0:
+                raise StageError("pgvector-defaults: unclosed block comment in SQL input", EXIT_CONFIG)
+            continue
+        # Single-quoted string literal (including E'...' escape strings)
+        if ch == "'" or (ch in ("E", "e") and i + 1 < n and sql[i + 1] == "'"
+                         and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] == "_"))):
+            escape_mode = ch in ("E", "e")
+            if escape_mode:
+                out.append(" ")
+                i += 1
+            out.append(" ")
+            i += 1
+            closed = False
+            while i < n:
+                c = sql[i]
+                if escape_mode and c == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if sql[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if c == "'":
+                    out.append(" ")
+                    i += 1
+                    if i < n and sql[i] == "'":
+                        out.append(" ")
+                        i += 1
+                        continue
+                    closed = True
+                    break
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+            if not closed:
+                raise StageError("pgvector-defaults: unclosed string literal in SQL input", EXIT_CONFIG)
+            continue
+        # Dollar-quoted string literal $tag$...$tag$
+        if ch == "$":
+            m = _DOLLAR_TAG_RE.match(sql, i)
+            if m:
+                tag = m.group(0)
+                end = sql.find(tag, m.end())
+                if end < 0:
+                    raise StageError("pgvector-defaults: unclosed dollar-quoted literal in SQL input", EXIT_CONFIG)
+                for c in sql[i:end + len(tag)]:
+                    out.append("\n" if c == "\n" else " ")
+                i = end + len(tag)
+                continue
+        # Double-quoted identifier: preserve intact, skipping escaped "" pairs
+        if ch == '"':
+            out.append('"')
+            i += 1
+            closed = False
+            while i < n:
+                c = sql[i]
+                out.append(c)
+                i += 1
+                if c == '"':
+                    if i < n and sql[i] == '"':
+                        out.append('"')
+                        i += 1
+                        continue
+                    closed = True
+                    break
+            if not closed:
+                raise StageError("pgvector-defaults: unclosed quoted identifier in SQL input", EXIT_CONFIG)
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _find_matching_paren(text: str, open_idx: int) -> int:
     depth = 0
-    for idx in range(open_idx, len(text)):
-        ch = text[idx]
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0:
-                return idx
+    in_quote = False
+    i = open_idx
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            if in_quote and i + 1 < n and text[i + 1] == '"':
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif not in_quote:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    return i
+        i += 1
     return -1
 
 
+def _consume_schema_prefix(text: str, fn_start: int) -> int:
+    """Walk backwards from a function name in O(k) to include an immediate `schema.` qualifier."""
+    j = fn_start - 1
+    while j >= 0 and text[j].isspace():
+        j -= 1
+    if j < 0 or text[j] != ".":
+        return fn_start
+    j -= 1
+    while j >= 0 and text[j].isspace():
+        j -= 1
+    if j < 0:
+        return fn_start
+    if text[j] == '"':
+        k = j - 1
+        while k >= 0:
+            if text[k] == '"':
+                if k > 0 and text[k - 1] == '"':
+                    k -= 2
+                    continue
+                return k
+            k -= 1
+        return fn_start
+    if text[j].isalnum() or text[j] == "_":
+        k = j
+        while k > 0 and (text[k - 1].isalnum() or text[k - 1] == "_"):
+            k -= 1
+        if text[k].isalpha() or text[k] == "_":
+            return k
+    return fn_start
+
+
 def _mask_distance_functions(text: str) -> str:
-    """Replace pgvector function-form calls `l2_distance(...)` with ` DIST_FN `."""
+    """Replace pgvector function-form calls `[schema.]l2_distance(...)` with ` DIST_FN ` in O(N)."""
     out: list[str] = []
     pos = 0
     while True:
@@ -163,9 +312,69 @@ def _mask_distance_functions(text: str) -> str:
         if close_paren < 0:
             out.append(text[pos:])
             return "".join(out)
-        out.append(text[pos:match.start()])
+        start = max(pos, _consume_schema_prefix(text, match.start()))
+        out.append(text[pos:start])
         out.append(" DIST_FN ")
         pos = close_paren + 1
+
+
+def _top_level_select_items(body: str) -> list[str]:
+    """Extract top-level SELECT ... FROM projection items from a CTE body in O(N)."""
+    select_start = -1
+    depth = 0
+    in_quote = False
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if ch == '"':
+            if in_quote and i + 1 < n and body[i + 1] == '"':
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif not in_quote:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            elif depth == 0 and ch in ("S", "s"):
+                m = _SELECT_KW_RE.match(body, i)
+                if m and (i == 0 or not (body[i - 1].isalnum() or body[i - 1] == "_")):
+                    select_start = m.end()
+                    break
+        i += 1
+    if select_start < 0:
+        return []
+
+    items: list[str] = []
+    item_start = select_start
+    depth = 0
+    in_quote = False
+    i = select_start
+    while i < n:
+        ch = body[i]
+        if ch == '"':
+            if in_quote and i + 1 < n and body[i + 1] == '"':
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif not in_quote:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            elif depth == 0:
+                if ch == ",":
+                    items.append(body[item_start:i])
+                    item_start = i + 1
+                elif ch in ("F", "f"):
+                    m = _FROM_KW_RE.match(body, i)
+                    if m and (i == 0 or not (body[i - 1].isalnum() or body[i - 1] == "_")):
+                        items.append(body[item_start:i])
+                        return items
+        i += 1
+    items.append(body[item_start:n])
+    return items
 
 
 def _non_materialized_cte_aliases(statement: str) -> list[tuple[int, int, set[str]]]:
@@ -180,15 +389,64 @@ def _non_materialized_cte_aliases(statement: str) -> list[tuple[int, int, set[st
         close_paren = _find_matching_paren(statement, open_paren)
         if close_paren < 0:
             break
-        modifier = re.sub(r"\s+", " ", (match.group(2) or "").strip().upper())
+        modifier = re.sub(r"\s+", " ", (match.group(1) or "").strip().upper())
         body = statement[open_paren + 1:close_paren]
         if modifier != "MATERIALIZED":
-            masked_body = re.sub(_DISTANCE_OP, " DIST_OP ", _mask_distance_functions(body))
-            aliases = {m.group(1).lower() for m in _ALIAS_AFTER_DIST_RE.finditer(masked_body)}
+            aliases: set[str] = set()
+            for item in _top_level_select_items(body):
+                masked_item = re.sub(_DISTANCE_OP, " DIST_OP ", _mask_distance_functions(item))
+                if " DIST_OP " not in masked_item and " DIST_FN " not in masked_item:
+                    continue
+                as_match = _TRAILING_AS_RE.search(item)
+                if as_match:
+                    alias = (as_match.group(1) or as_match.group(2) or "").lower()
+                    if alias:
+                        aliases.add(alias)
             if aliases:
                 spans.append((open_paren, close_paren, aliases))
         pos = close_paren + 1
     return spans
+
+
+def _where_clause_end(statement: str, start: int) -> int:
+    """Find the end of a WHERE clause at paren depth 0 without crossing enclosing parens or clauses."""
+    depth = 0
+    in_quote = False
+    i = start
+    n = len(statement)
+    while i < n:
+        ch = statement[i]
+        if ch == '"':
+            if in_quote and i + 1 < n and statement[i + 1] == '"':
+                i += 2
+                continue
+            in_quote = not in_quote
+            i += 1
+            continue
+        if not in_quote:
+            if ch == "(":
+                depth += 1
+                i += 1
+                continue
+            if ch == ")":
+                if depth == 0:
+                    return i
+                depth -= 1
+                i += 1
+                continue
+            if depth == 0:
+                if ch == ";":
+                    return i
+                if ch.isalpha() and (i == start or not (statement[i - 1].isalnum() or statement[i - 1] == "_")):
+                    if _CLAUSE_END_RE.match(statement, i):
+                        return i
+        i += 1
+    return n
+
+
+def _alias_token_pattern(alias: str) -> str:
+    esc = re.escape(alias)
+    return r'(?:"' + esc + r'"|\b' + esc + r"\b)"
 
 
 def _statement_orders_by_distance(statement: str, cte_aliases: set[str]) -> bool:
@@ -197,14 +455,14 @@ def _statement_orders_by_distance(statement: str, cte_aliases: set[str]) -> bool
         if re.search(_DISTANCE_OP, body) or _DISTANCE_FN_RE.search(body):
             return True
         for alias in cte_aliases:
-            if re.search(r"\b" + re.escape(alias) + r"\b", body, re.IGNORECASE):
+            if re.search(_alias_token_pattern(alias), body, re.IGNORECASE):
                 return True
     return False
 
 
 def _scan_distance_filters(sql: str) -> dict[str, Any]:
     """Scan SQL for WHERE-clause distance filters (operator, function, non-materialized CTE)."""
-    stripped = strip_sql_comments_and_strings(sql)
+    stripped = _strip_comments_and_string_literals(sql)
     lines: list[int] = []
     high_risk: list[int] = []
     operator_count = 0
@@ -225,8 +483,7 @@ def _scan_distance_filters(sql: str) -> dict[str, Any]:
 
         for match in _WHERE_RE.finditer(statement):
             start = match.end()
-            end_match = _CLAUSE_END_RE.search(statement, start)
-            end = end_match.start() if end_match else len(statement)
+            end = _where_clause_end(statement, start)
             clause = statement[start:end]
 
             # 1. Operator form (v0.59.0): `<-> <#> <=> <+> <~> <%>` with comparison.
@@ -237,17 +494,17 @@ def _scan_distance_filters(sql: str) -> dict[str, Any]:
             fn_masked = _mask_distance_functions(clause)
             has_fn = bool(_FN_COMPARE_RE.search(fn_masked))
 
-            # 3. Non-materialized CTE alias (v0.60.0): outer WHERE filtering an unmaterialized distance alias.
+            # 3. Non-materialized CTE alias (v0.60.0): WHERE following a non-materialized CTE.
             has_cte = False
             if cte_spans:
                 outer_aliases: set[str] = set()
-                for c_start, c_end, names in cte_spans:
-                    if not (c_start <= match.start() <= c_end):
+                for _c_start, c_end, names in cte_spans:
+                    if match.start() > c_end:
                         outer_aliases |= names
                 for alias in outer_aliases:
+                    tok = _alias_token_pattern(alias)
                     pat = re.compile(
-                        r"(?:\b" + re.escape(alias) + r"\b\s*(?:<=|>=|<|>|\bBETWEEN\b)|"
-                        r"(?:<=|>=|<|>)\s*\b" + re.escape(alias) + r"\b)",
+                        r"(?:" + tok + r"\s*(?:<=|>=|<|>|\bBETWEEN\b)|(?:<=|>=|<|>)\s*" + tok + r")",
                         re.IGNORECASE,
                     )
                     if pat.search(clause):
@@ -288,16 +545,20 @@ def _distance_filter_lines(sql: str) -> tuple[list[int], list[int]]:
 
 
 def _read_bounded_bytes(path: Path, limit: int, label: str) -> bytes:
-    if is_link_or_reparse(path):
-        raise StageError(f"pgvector-defaults: {label} cannot be a symlink or reparse point", EXIT_CONFIG)
+    if is_link_or_reparse(path) or not path.is_file():
+        raise StageError(f"pgvector-defaults: {label}: unreadable or missing regular file", EXIT_CONFIG)
     try:
         with path.open("rb") as stream:
             raw = stream.read(limit + 1)
     except OSError:
-        raise StageError(f"pgvector-defaults: {label} {path.name}: no such file", EXIT_CONFIG) from None
+        raise StageError(f"pgvector-defaults: {label}: unreadable file", EXIT_CONFIG) from None
     if len(raw) > limit:
         raise StageError(f"pgvector-defaults: {label} exceeds the size limit", EXIT_CONFIG)
     return raw
+
+
+def _is_version_one(doc: Any) -> bool:
+    return isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] == 1
 
 
 def _load_fixture(path: Path) -> dict[str, Any]:
@@ -306,8 +567,7 @@ def _load_fixture(path: Path) -> dict[str, Any]:
         fixture = constraints.decode_json(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise StageError("pgvector-defaults: fixture is not valid JSON", EXIT_CONFIG) from None
-    if not isinstance(fixture, dict) or fixture.get("version") != 1 \
-            or not isinstance(fixture.get("settings"), dict):
+    if not _is_version_one(fixture) or not isinstance(fixture.get("settings"), dict):
         raise StageError(
             "pgvector-defaults: fixture must be a version 1 capture "
             "(see docs/pgvector-defaults.md)",
@@ -322,7 +582,7 @@ def _load_recall_fixture(path: Path) -> dict[str, Any]:
         doc = constraints.decode_json(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise StageError("pgvector-defaults: recall fixture is not valid strict JSON", EXIT_CONFIG) from None
-    if not isinstance(doc, dict) or doc.get("version") != 1:
+    if not _is_version_one(doc):
         raise StageError("pgvector-defaults: recall fixture must be version 1", EXIT_CONFIG)
     k = doc.get("k")
     if type(k) is not int or k < 1:
@@ -381,12 +641,12 @@ def evaluate_tail_recall(
     """
     min_mean = _validate_threshold(min_mean_recall, "--min-mean-recall")
     min_tail = _validate_threshold(min_tail_recall, "--min-tail-recall")
-    if not isinstance(recall_fixture, dict) or recall_fixture.get("version") != 1:
+    if not _is_version_one(recall_fixture):
         raise StageError("pgvector-defaults: recall fixture must be version 1", EXIT_CONFIG)
     k = recall_fixture.get("k")
     queries = recall_fixture.get("queries")
-    if type(k) is not int or k < 1 or not isinstance(queries, list) or not queries:
-        raise StageError("pgvector-defaults: recall fixture needs positive k and non-empty queries", EXIT_CONFIG)
+    if type(k) is not int or k < 1 or not isinstance(queries, list) or not queries or len(queries) > MAX_RECALL_QUERIES:
+        raise StageError("pgvector-defaults: recall fixture needs positive k and bounded non-empty queries", EXIT_CONFIG)
 
     recalls: list[float] = []
     vacuous = 0
@@ -411,6 +671,11 @@ def evaluate_tail_recall(
             raise StageError("pgvector-defaults: exact_ids and ann_ids must be lists of strings or integers", EXIT_CONFIG)
         if dup_ex or dup_an:
             duplicate_id_queries += 1
+        sel_f: float | None = None
+        if "filter_selectivity" in entry:
+            sel_f = _as_finite_float(entry["filter_selectivity"])
+            if sel_f is None or sel_f < 0.0 or sel_f > 1.0:
+                raise StageError("pgvector-defaults: filter_selectivity must be finite in [0, 1]", EXIT_CONFIG)
         if not exact_ids:
             vacuous += 1
             continue
@@ -424,15 +689,10 @@ def evaluate_tail_recall(
             zero_hit += 1
         if recall < min_tail:
             under_recall += 1
-        sel = entry.get("filter_selectivity")
-        if sel is not None:
-            sel_f = _as_finite_float(sel)
-            if sel_f is None or sel_f < 0.0 or sel_f > 1.0:
-                raise StageError("pgvector-defaults: filter_selectivity must be finite in [0, 1]", EXIT_CONFIG)
-            if sel_f <= LOW_SELECTIVITY_CUTOFF:
-                low_selectivity_queries += 1
-                if recall < min_tail:
-                    low_selectivity_under_recall += 1
+        if sel_f is not None and sel_f <= LOW_SELECTIVITY_CUTOFF:
+            low_selectivity_queries += 1
+            if recall < min_tail:
+                low_selectivity_under_recall += 1
 
     evaluated = len(recalls)
     if evaluated == 0:
@@ -454,6 +714,8 @@ def evaluate_tail_recall(
             "low_selectivity_queries": low_selectivity_queries,
             "low_selectivity_under_recall": low_selectivity_under_recall,
             "tail_masked_by_mean": False,
+            "mean_below_threshold": False,
+            "p10_below_threshold": False,
             "min_mean_threshold": min_mean,
             "min_tail_threshold": min_tail,
         }
@@ -465,7 +727,9 @@ def evaluate_tail_recall(
     min_val = ordered[0]
     variance = sum((r - mean_val) ** 2 for r in ordered) / evaluated
     std_val = math.sqrt(variance)
-    tail_masked = mean_val >= min_mean and p10_val < min_tail
+    mean_below = mean_val < min_mean
+    p10_below = p10_val < min_tail
+    tail_masked = (not mean_below) and p10_below
 
     return {
         "k": k,
@@ -485,6 +749,8 @@ def evaluate_tail_recall(
         "low_selectivity_queries": low_selectivity_queries,
         "low_selectivity_under_recall": low_selectivity_under_recall,
         "tail_masked_by_mean": tail_masked,
+        "mean_below_threshold": mean_below,
+        "p10_below_threshold": p10_below,
         "min_mean_threshold": min_mean,
         "min_tail_threshold": min_tail,
     }
@@ -500,6 +766,9 @@ def evaluate_boundary_invariants(
     Returns ``None`` when no query carries vector/metric/type/dimension metadata so
     recall-only fixtures stay clean. Emits counts and booleans only; never raw vectors.
     """
+    floor = _as_finite_float(norm_floor)
+    if floor is None or floor < 0.0:
+        raise StageError("pgvector-defaults: norm_floor must be finite and non-negative", EXIT_CONFIG)
     queries = recall_fixture.get("queries")
     if not isinstance(queries, list):
         return None
@@ -511,16 +780,27 @@ def evaluate_boundary_invariants(
         return None
 
     declared_dim = recall_fixture.get("dimension")
-    if declared_dim is not None and (type(declared_dim) is not int or declared_dim < 1 or declared_dim > MAX_VECTOR_DIMS):
-        raise StageError("pgvector-defaults: recall fixture dimension must be a positive integer", EXIT_CONFIG)
+    if "dimension" in recall_fixture:
+        if type(declared_dim) is not int or declared_dim < 1 or declared_dim > MAX_VECTOR_DIMS:
+            raise StageError("pgvector-defaults: recall fixture dimension must be a positive integer", EXIT_CONFIG)
+    if "metric" in recall_fixture:
+        top_metric = recall_fixture["metric"]
+        if not isinstance(top_metric, str) or top_metric not in VALID_METRICS:
+            raise StageError("pgvector-defaults: unknown vector distance metric", EXIT_CONFIG)
+    if "vector_type" in recall_fixture:
+        top_vtype = recall_fixture["vector_type"]
+        if not isinstance(top_vtype, str) or top_vtype not in VALID_VECTOR_TYPES:
+            raise StageError("pgvector-defaults: unknown pgvector vector_type", EXIT_CONFIG)
 
     vectors_checked = 0
     non_finite_vectors = 0
+    invalid_bit_vectors = 0
     dimension_mismatch = 0
     zero_norm_cosine = 0
     degenerate_near_zero_norm = 0
     constant_vectors = 0
     halfvec_overflow = 0
+    expected_dim: int | None = declared_dim
     observed_dims: set[int] = set()
     if declared_dim is not None:
         observed_dims.add(declared_dim)
@@ -528,50 +808,76 @@ def evaluate_boundary_invariants(
     for entry in queries:
         if not isinstance(entry, dict):
             continue
-        metric = entry.get("metric", recall_fixture.get("metric"))
-        if metric is not None and (not isinstance(metric, str) or metric not in VALID_METRICS):
-            raise StageError("pgvector-defaults: unknown vector distance metric", EXIT_CONFIG)
-        vtype = entry.get("vector_type", recall_fixture.get("vector_type", "vector"))
-        if vtype is not None and (not isinstance(vtype, str) or vtype not in VALID_VECTOR_TYPES):
-            raise StageError("pgvector-defaults: unknown pgvector vector_type", EXIT_CONFIG)
-        entry_dim = entry.get("dimension")
-        if entry_dim is not None:
+        if "metric" in entry:
+            metric = entry["metric"]
+            if not isinstance(metric, str) or metric not in VALID_METRICS:
+                raise StageError("pgvector-defaults: unknown vector distance metric", EXIT_CONFIG)
+        else:
+            metric = recall_fixture.get("metric")
+        if "vector_type" in entry:
+            vtype = entry["vector_type"]
+            if not isinstance(vtype, str) or vtype not in VALID_VECTOR_TYPES:
+                raise StageError("pgvector-defaults: unknown pgvector vector_type", EXIT_CONFIG)
+        else:
+            vtype = recall_fixture.get("vector_type", "vector")
+
+        entry_dim: int | None = None
+        if "dimension" in entry:
+            entry_dim = entry["dimension"]
             if type(entry_dim) is not int or entry_dim < 1 or entry_dim > MAX_VECTOR_DIMS:
                 raise StageError("pgvector-defaults: query dimension must be a positive integer", EXIT_CONFIG)
-            if observed_dims and entry_dim not in observed_dims:
+            if expected_dim is None:
+                expected_dim = entry_dim
+            elif entry_dim != expected_dim:
                 dimension_mismatch += 1
             observed_dims.add(entry_dim)
+
         vec = entry.get("query_vector")
         if vec is None:
             continue
         if not isinstance(vec, list) or not vec or len(vec) > MAX_VECTOR_DIMS:
             raise StageError("pgvector-defaults: query_vector must be a non-empty list within dimension limits", EXIT_CONFIG)
         vectors_checked += 1
-        if observed_dims and len(vec) not in observed_dims:
+        vec_len = len(vec)
+        if expected_dim is None:
+            expected_dim = vec_len
+        elif vec_len != expected_dim or (entry_dim is not None and vec_len != entry_dim):
             dimension_mismatch += 1
-        observed_dims.add(len(vec))
+        observed_dims.add(vec_len)
+
         nums: list[float] = []
         bad_num = False
+        bad_bit = False
         for coord in vec:
-            val = _as_finite_float(coord)
-            if val is None:
-                bad_num = True
-                break
-            nums.append(val)
+            if vtype == "bit":
+                if type(coord) is not int or coord not in (0, 1):
+                    bad_bit = True
+                    break
+                nums.append(float(coord))
+            else:
+                val = _as_finite_float(coord)
+                if val is None:
+                    bad_num = True
+                    break
+                nums.append(val)
+        if bad_bit:
+            invalid_bit_vectors += 1
+            continue
         if bad_num:
             non_finite_vectors += 1
             continue
-        norm = math.sqrt(sum(v * v for v in nums))
-        if vtype != "bit" and norm <= norm_floor:
+
+        norm = math.hypot(*nums)
+        if vtype != "bit" and norm <= floor:
             degenerate_near_zero_norm += 1
             if metric == "cosine":
                 zero_norm_cosine += 1
-        if vtype != "bit" and len(nums) >= 2 and (max(nums) - min(nums)) <= norm_floor:
+        if vtype != "bit" and len(nums) >= 2 and (max(nums) - min(nums)) <= floor:
             constant_vectors += 1
         if vtype == "halfvec" and max(abs(v) for v in nums) > HALFVEC_MAX_FINITE:
             halfvec_overflow += 1
 
-    has_structural_error = non_finite_vectors > 0 or dimension_mismatch > 0
+    has_structural_error = non_finite_vectors > 0 or invalid_bit_vectors > 0 or dimension_mismatch > 0
     has_boundary_warning = (
         zero_norm_cosine > 0
         or degenerate_near_zero_norm > 0
@@ -582,6 +888,7 @@ def evaluate_boundary_invariants(
         "vectors_checked": vectors_checked,
         "distinct_dimensions": len(observed_dims),
         "non_finite_vectors": non_finite_vectors,
+        "invalid_bit_vectors": invalid_bit_vectors,
         "dimension_mismatch": dimension_mismatch,
         "zero_norm_cosine": zero_norm_cosine,
         "degenerate_near_zero_norm": degenerate_near_zero_norm,
@@ -602,6 +909,7 @@ def evaluate(
     min_tail_recall: float = DEFAULT_MIN_TAIL_RECALL,
 ) -> Result:
     res = Result("pgvector_defaults")
+    setattr(res, "_suppress_paths", True)
     settings = fixture["settings"]
     extversion = fixture.get("extversion")
     warnings: list[str] = []
@@ -698,8 +1006,7 @@ def evaluate(
                     f"{recall_stats['min_mean_threshold']}, but p10={recall_stats['p10_recall']} < "
                     f"{recall_stats['min_tail_threshold']}): individual queries suffer severe ANN under-recall."
                 )
-            elif recall_stats["mean_recall"] < recall_stats["min_mean_threshold"] \
-                    or recall_stats["p10_recall"] < recall_stats["min_tail_threshold"]:
+            elif recall_stats["mean_below_threshold"] or recall_stats["p10_below_threshold"]:
                 recall_warn = True
                 warnings.append(
                     f"pgvector recall below threshold (mean={recall_stats['mean_recall']}, "
@@ -720,6 +1027,7 @@ def evaluate(
                 b_status = "fail"
                 warnings.append(
                     f"pgvector boundary structural error (non_finite={boundary['non_finite_vectors']}, "
+                    f"invalid_bit={boundary['invalid_bit_vectors']}, "
                     f"dimension_mismatch={boundary['dimension_mismatch']})."
                 )
             else:
@@ -754,15 +1062,30 @@ def evaluate(
     return res
 
 
+def _same_path(left: Path, right: Path) -> bool:
+    try:
+        if left.resolve() == right.resolve():
+            return True
+    except OSError:
+        pass
+    try:
+        return left.exists() and right.exists() and left.samefile(right)
+    except OSError:
+        return False
+
+
 def prepare_run(args: Any, out: Any) -> None:
     """Diagnostic contract: no config, and inputs must not alias outputs."""
     if getattr(args, "config", None) is not None or getattr(args, "spec", None) is not None:
         raise StageError("pgvector-defaults uses a captured fixture, not --config", EXIT_CONFIG)
     if out is not None:
-        outputs = [
-            Path(out) / "pgvector_defaults" / name
-            for name in ("result.json", "result.json.part")
-        ]
+        out_path = Path(out)
+        stage_dir = out_path / "pgvector_defaults"
+        outputs = (
+            out_path / ".gitignore",
+            stage_dir / "result.json",
+            stage_dir / "result.json.part",
+        )
         inputs = [
             getattr(args, "show", None),
             getattr(args, "recall", None),
@@ -773,9 +1096,7 @@ def prepare_run(args: Any, out: Any) -> None:
                 continue
             source = Path(value)
             for target in outputs:
-                if source.resolve() == target.resolve() or (
-                    source.exists() and target.exists() and source.samefile(target)
-                ):
+                if _same_path(source, target):
                     raise StageError("pgvector-defaults output aliases an input", EXIT_CONFIG)
 
 

@@ -261,7 +261,7 @@ def run(cfg, args, out) -> Result:
         try:
             cb_doc = _read_revisit_json(control_balance_path)
             cb_res = disagreement.control_balance_audit(cb_doc)
-        except (OSError, UnicodeError, ValueError, TypeError):
+        except (OSError, UnicodeError, ValueError, TypeError, ArithmeticError):
             res.add("self_audit:control_balance", "error", "", reason="invalid_control_balance_json")
         else:
             cb_st = cb_res["status"]
@@ -280,7 +280,7 @@ def run(cfg, args, out) -> Result:
         try:
             rp_doc = _read_revisit_json(repr_audit_path)
             rp_res = disagreement.representation_provenance_audit(rp_doc)
-        except (OSError, UnicodeError, ValueError, TypeError):
+        except (OSError, UnicodeError, ValueError, TypeError, ArithmeticError):
             res.add("self_audit:representation_provenance", "error", "", reason="invalid_representation_json")
         else:
             rp_st = rp_res["status"]
@@ -292,7 +292,7 @@ def run(cfg, args, out) -> Result:
         try:
             qp_doc = _read_revisit_json(query_prov_path)
             qp_res = disagreement.query_provenance_audit(qp_doc)
-        except (OSError, UnicodeError, ValueError, TypeError):
+        except (OSError, UnicodeError, ValueError, TypeError, ArithmeticError):
             res.add("self_audit:query_provenance", "error", "", reason="invalid_query_provenance_json")
         else:
             qp_st = qp_res["status"]

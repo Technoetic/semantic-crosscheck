@@ -476,7 +476,7 @@ def _brief(detail: dict) -> str:
 
 def _summary(res: Result, path, quiet: bool) -> str:
     standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "morph_kgc", "odcs",
-                                "knowledge_evolution", "boundary_schema", "contracts", "self_audit"}
+                                "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
     if standalone:
@@ -657,11 +657,12 @@ def _diagnostic_cli_inputs(argv):
     args = argparse.Namespace(stage=argv[offset], spec=None, config=None, out=None, quiet=False,
                               revisit_before=None, revisit_after=None, control_balance=None,
                               representation_audit=None, query_provenance=None,
-                              show=None, recall=None, _boundary_inputs=[])
+                              allowlist=None, show=None, recall=None, sql=[], _boundary_inputs=[])
     fields = {"--spec": "spec", "--config": "config", "--out": "out",
               "--revisit-before": "revisit_before", "--revisit-after": "revisit_after",
               "--control-balance": "control_balance", "--representation-audit": "representation_audit",
-              "--query-provenance": "query_provenance", "--show": "show", "--recall": "recall"}
+              "--query-provenance": "query_provenance", "--allowlist": "allowlist",
+              "--show": "show", "--recall": "recall"}
     tokens = argv[offset + 1:]
     if "--" in tokens:
         tokens = tokens[:tokens.index("--")]
@@ -669,6 +670,12 @@ def _diagnostic_cli_inputs(argv):
         option, sep, value = token.partition("=")
         if option == "--quiet":
             args.quiet = True
+        if option == "--sql":
+            if sep:
+                args.sql.append(value)
+            elif index + 1 < len(tokens) and not tokens[index + 1].startswith("--"):
+                args.sql.append(tokens[index + 1])
+            continue
         if option in fields:
             if sep:
                 setattr(args, fields[option], value)

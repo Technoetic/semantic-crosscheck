@@ -179,34 +179,37 @@ def has_value(v) -> bool:
     return True
 
 
+def _normalize_build_map(raw: dict) -> tuple[dict[str, str], int]:
+    """Normalize stripped table->build_id pairs; count empty values or stripped-key collisions."""
+    out: dict[str, str] = {}
+    errors = 0
+    for key, val in raw.items():
+        if not isinstance(key, str) or not key.strip() or not isinstance(val, str) or not val.strip():
+            errors += 1
+            continue
+        nk = key.strip()
+        if nk in out:
+            errors += 1
+            continue
+        out[nk] = val.strip()
+    return out, errors
+
+
 def _build_provenance(gold_builds: dict | None, cube_builds: dict | None) -> dict:
     """Compare per-table build IDs across gold and Cube sides (counts and booleans only)."""
     if not isinstance(gold_builds, dict) or not isinstance(cube_builds, dict):
         return {"shared_tables": 0, "mismatches": 0, "missing_build_ids": 1, "aligned": False}
+    if not gold_builds and not cube_builds:
+        return {"shared_tables": 0, "mismatches": 0, "missing_build_ids": 1, "aligned": False}
+    g_norm, g_err = _normalize_build_map(gold_builds)
+    c_norm, c_err = _normalize_build_map(cube_builds)
     shared = 0
     mismatches = 0
-    missing = 0
-    all_keys = set(gold_builds) | set(cube_builds)
-    if not all_keys:
-        return {"shared_tables": 0, "mismatches": 0, "missing_build_ids": 1, "aligned": False}
-    for key in all_keys:
-        if not isinstance(key, str) or not key.strip():
-            missing += 1
-            continue
-        in_gold = key in gold_builds
-        in_cube = key in cube_builds
-        g_val = gold_builds.get(key) if in_gold else None
-        c_val = cube_builds.get(key) if in_cube else None
-        g_ok = isinstance(g_val, str) and bool(g_val.strip())
-        c_ok = isinstance(c_val, str) and bool(c_val.strip())
-        if in_gold and not g_ok:
-            missing += 1
-        if in_cube and not c_ok:
-            missing += 1
-        if in_gold and in_cube:
-            shared += 1
-            if g_ok and c_ok and g_val.strip() != c_val.strip():
-                mismatches += 1
+    missing = g_err + c_err
+    for key in set(g_norm) & set(c_norm):
+        shared += 1
+        if g_norm[key] != c_norm[key]:
+            mismatches += 1
     aligned = shared > 0 and mismatches == 0 and missing == 0
     return {
         "shared_tables": shared,
@@ -240,6 +243,8 @@ def compare_rows(
     - ``gold_table_builds`` / ``cube_table_builds``: per-table build ID alignment across sides; any mismatch or
       missing build ID sets ``pass = False`` and ``build_mismatch = True`` without echoing table names or build IDs.
     """
+    if type(gold_truncated) is not bool or type(cube_truncated) is not bool:
+        raise ValueError("gold_truncated and cube_truncated must be booleans")
     types = types or {}
     cols = list(gold.map)
     zero = [c for c in gold.zero_if_null if c in gold.map]

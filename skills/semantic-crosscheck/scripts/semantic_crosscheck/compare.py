@@ -96,8 +96,14 @@ class GoldMetadataError(ValueError):
     """The SQL result cannot be represented faithfully using the configured mapping."""
 
 
-def gold_rows(conn, cfg, gold, params: dict) -> list[dict]:
+class GoldRowLimitError(ValueError):
+    """The gold SQL result reached an explicit row limit and may be truncated."""
+
+
+def gold_rows(conn, cfg, gold, params: dict, *, max_rows: int | None = None) -> list[dict]:
     """Rows of the gold SQL for one binding (bound parameters, READ ONLY, statement timeout)."""
+    if max_rows is not None and (isinstance(max_rows, bool) or not isinstance(max_rows, int) or max_rows < 1):
+        raise ValueError("max_rows must be a positive integer")
     reserved = sorted(RESERVED_PARAMS & set(params))
     if reserved:
         raise ValueError(f"gold {gold.id}: parameter names {reserved} are reserved by pg8000; rename them")
@@ -120,6 +126,8 @@ def gold_rows(conn, cfg, gold, params: dict) -> list[dict]:
             if not isinstance(data, (list, tuple)) or any(
                     not isinstance(row, (list, tuple)) or len(row) != len(cols) for row in data):
                 raise GoldMetadataError("invalid gold result row width")
+            if max_rows is not None and len(data) >= max_rows:
+                raise GoldRowLimitError("gold result reached row limit")
             return [dict(zip(cols, row)) for row in data]
         finally:
             ps.close()
@@ -171,14 +179,72 @@ def has_value(v) -> bool:
     return True
 
 
-def compare_rows(gold, g_rows: list[dict], c_rows: list[dict], types: dict | None = None) -> dict:
+def _normalize_build_map(raw: dict) -> tuple[dict[str, str], int]:
+    """Normalize stripped table->build_id pairs; count empty values or stripped-key collisions."""
+    out: dict[str, str] = {}
+    errors = 0
+    for key, val in raw.items():
+        if not isinstance(key, str) or not key.strip() or not isinstance(val, str) or not val.strip():
+            errors += 1
+            continue
+        nk = key.strip()
+        if nk in out:
+            errors += 1
+            continue
+        out[nk] = val.strip()
+    return out, errors
+
+
+def _build_provenance(gold_builds: dict | None, cube_builds: dict | None) -> dict:
+    """Compare per-table build IDs across gold and Cube sides (counts and booleans only)."""
+    if not isinstance(gold_builds, dict) or not isinstance(cube_builds, dict):
+        return {"shared_tables": 0, "mismatches": 0, "missing_build_ids": 1, "aligned": False}
+    if not gold_builds and not cube_builds:
+        return {"shared_tables": 0, "mismatches": 0, "missing_build_ids": 1, "aligned": False}
+    g_norm, g_err = _normalize_build_map(gold_builds)
+    c_norm, c_err = _normalize_build_map(cube_builds)
+    shared = 0
+    mismatches = 0
+    missing = g_err + c_err
+    for key in set(g_norm) & set(c_norm):
+        shared += 1
+        if g_norm[key] != c_norm[key]:
+            mismatches += 1
+    aligned = shared > 0 and mismatches == 0 and missing == 0
+    return {
+        "shared_tables": shared,
+        "mismatches": mismatches,
+        "missing_build_ids": missing,
+        "aligned": aligned,
+    }
+
+
+def compare_rows(
+    gold,
+    g_rows: list[dict],
+    c_rows: list[dict],
+    types: dict | None = None,
+    *,
+    gold_truncated: bool = False,
+    cube_truncated: bool = False,
+    gold_table_builds: dict | None = None,
+    cube_table_builds: dict | None = None,
+) -> dict:
     """Strict comparison of gold rows with Cube rows (already renamed to gold columns). Counts only.
 
     types maps gold columns to the Cube member type of their member (gold_kinds); a column without one, or every
     column when types is None, is compared untyped. Only one-to-one matches contribute to matched_rows.
     value_rows counts, per gold column, the matched rows whose gold
     value holds something (has_value): rows can be compared while no value of a measure was seen, because a Cube NULL
-    counts as 0 under zero_if_null and gold SQL usually coalesces. verify keeps it out of check details."""
+    counts as 0 under zero_if_null and gold SQL usually coalesces. verify keeps it out of check details.
+
+    Optional v0.60.0 guards (leaving default wire keys unchanged when omitted):
+    - ``gold_truncated`` / ``cube_truncated``: a truncated result never passes (``pass = False``, ``truncated = True``).
+    - ``gold_table_builds`` / ``cube_table_builds``: per-table build ID alignment across sides; any mismatch or
+      missing build ID sets ``pass = False`` and ``build_mismatch = True`` without echoing table names or build IDs.
+    """
+    if type(gold_truncated) is not bool or type(cube_truncated) is not bool:
+        raise ValueError("gold_truncated and cube_truncated must be booleans")
     types = types or {}
     cols = list(gold.map)
     zero = [c for c in gold.zero_if_null if c in gold.map]
@@ -209,8 +275,14 @@ def compare_rows(gold, g_rows: list[dict], c_rows: list[dict], types: dict | Non
     missing = sum(1 for k in g_idx if k not in c_idx)
     extra = sum(1 for k in c_idx if k not in g_idx)
     absent = sorted(col for col in cols if any(col not in row for row in g_rows))
+    truncated_sides = [side for side, flag in (("gold", gold_truncated), ("cube", cube_truncated)) if flag]
+    build_prov = None
+    build_mismatch = False
+    if gold_table_builds is not None or cube_table_builds is not None:
+        build_prov = _build_provenance(gold_table_builds, cube_table_builds)
+        build_mismatch = not build_prov["aligned"]
     out = {
-        "pass": not (missing or extra or g_dup or c_dup or mismatched or absent),
+        "pass": not (missing or extra or g_dup or c_dup or mismatched or absent or truncated_sides or build_mismatch),
         "gold_rows": len(g_rows),
         "cube_rows": len(c_rows),
         "matched_rows": matched,
@@ -233,6 +305,13 @@ def compare_rows(gold, g_rows: list[dict], c_rows: list[dict], types: dict | Non
         }
     if absent:
         out["gold_columns_missing"] = absent
+    if truncated_sides:
+        out["truncated"] = True
+        out["truncated_sides"] = truncated_sides
+    if build_prov is not None:
+        out["build_provenance"] = build_prov
+        if build_mismatch:
+            out["build_mismatch"] = True
     return out
 
 
@@ -248,10 +327,13 @@ def expected_errors() -> tuple:
 
 def error_detail(e: BaseException) -> dict:
     """Exception type plus SQLSTATE, HTTP status or Cube category; never the message, which can quote row values."""
-    d = {"error": type(e).__name__}
+    d: dict = {"error": type(e).__name__}
     arg = e.args[0] if e.args else None
     if isinstance(arg, dict) and arg.get("C"):
         d["sqlstate"] = str(arg["C"])
+    if isinstance(e, GoldRowLimitError):
+        d["gold"] = "row_limit"
+        d["truncated"] = True
     if isinstance(e, CubeError):
         text = str(e)
         m = re.match(r"HTTP (\d{3})\b", text)

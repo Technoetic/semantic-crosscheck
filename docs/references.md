@@ -228,3 +228,15 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 - [datacontract-cli](https://github.com/datacontract/datacontract-cli) 1.3.0 (MIT) — breaking 변경은 `api`/`test` 중심이라 `lint` 경로는 그대로다.
 - [pgvector](https://github.com/pgvector/pgvector) 1.0.0 (PostgreSQL License) — `hnsw.iterative_scan` off→strict_order, `ivfflat.probes` 1→-1 기본값 변화와 거리 필터 경고를 캡처 fixture + SQL 어휘 스캔으로 감지한다. 데이터베이스에 접속하지 않는다.
 - Cube는 1.8.41 유지: 1.8.45는 native fallback 자산이 4종뿐이라(darwin-x64는 1.8.42부터 소멸) 범프하면 macOS Intel 지원을 버리게 된다.
+
+## v0.60.0 — pgvector 심화 진단, 절단·빌드 프로비넌스 및 오프라인 검증 계약
+
+다음 문헌·오픈소스·API 계약에서 검증 설계를 참고했다. 외부 코드는 복사하지 않았고 새 실행 의존성도 추가하지 않았다. 각 항목의 검증 범위는 `tests/test_v0600_pgvector_contracts.py`에서 확인할 수 있다.
+
+- **RCheck** ([arXiv:2608.25185](https://arxiv.org/abs/2608.25185)) — pgvector 실측에서 전체 평균 recall이 개별 HNSW 쿼리의 꼬리 recall 급락을 가리는 현상을 근거로 `pgvector_defaults.evaluate_tail_recall` (`pgvector:tail_recall`: `mean`/`min`/`p10`/`recall_std`/`tail_gap`/`tail_masked_by_mean`)를 구현했다.
+- **VDBMS 결함 연구·테스팅 로드맵 및 MeTMaP** ([arXiv:2506.02617](https://arxiv.org/abs/2506.02617), [arXiv:2502.20812](https://arxiv.org/abs/2502.20812), [arXiv:2402.14480](https://arxiv.org/abs/2402.14480)) — 필터·ANN 결합 질의 결함 분류와 메타모픽 관계를 참고해 `pgvector-defaults --sql`을 함수형 거리(`l2_distance` 등)와 비물질화 CTE 별칭으로 확장하고 저선택도(`filter_selectivity <= 0.1`) recall 저하를 분리 집계했다.
+- **VDBFuzz** ([security-pride/VDBFuzz](https://github.com/security-pride/VDBFuzz), Apache-2.0) 및 **pgvector-bench** ([Rivestack/pgvector-bench](https://github.com/Rivestack/pgvector-bench), MIT) — 영벡터 코사인·`halfvec` 유한 범위 초과(`|x| > 65504`)·차원 불일치 경계 조건(`pgvector:boundary_invariants`)과 exact-vs-ANN recall@k fixture 규격을 참고했다.
+- **표현 출처 감사** ([arXiv:2601.11415](https://arxiv.org/abs/2601.11415), AstroQ 문헌 검색) — 체크포인트 키 불일치로 미초기화(`<= 1e-12` 노름)된 표현이 수치 재현을 통과한 사례를 근거로 `disagreement.representation_provenance_audit`(`self-audit --representation-audit`)와 `epistemic_audit` 퇴화 입력 경고를 구현했다.
+- **강제 프로비넌스 2단 바인딩** ([arXiv:2611.05251](https://arxiv.org/abs/2611.05251), AstroQ 문헌 검색) — 보고 수치와 실행 산출물 건수의 2단 일치 검증을 `disagreement.query_provenance_audit`에 반영했다.
+- **AstroQ 미흡수 계약 확장** ([AstroQ Docs](https://astroq.ai3discovery.com/docs)) — 기존 반영분(`v0.47.0`·`v0.49.0`·`v0.55.0`·`v0.57.0`) 외에 `POST /api/v1/controls/sample`(`seed`·`shortfall`·후보 풀·공변량 SMD 균형 → `disagreement.control_balance_audit`, `self-audit --control-balance`)와 `POST /api/v1/query`(`truncated`·테이블별 `build_id` 프로비넌스 → `compare.compare_rows`·`compare.GoldRowLimitError`·`epistemic_audit`·`disagreement.query_provenance_audit`, `self-audit --query-provenance`) 계약을 순수 표준 라이브러리로 흡수했다.
+- **BioQ 근거 계층 확장** ([BioQ Docs](https://bioq.bio/docs)) — `/ot_stage_basis`·`/ot_evidence`의 실행 근거 대 정적 선언 구분을 `query_provenance_audit`의 `basis_tier`(`execution_oracle`/`recomputed` 대 `static_declaration`/`heuristic`)로 확장했다.

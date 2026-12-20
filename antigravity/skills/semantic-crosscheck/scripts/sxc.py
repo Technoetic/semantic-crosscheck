@@ -222,6 +222,12 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
 
     s.add_argument("--fail-on-coverage-loss", action="store_true",
                    help="fail on loss of current required-stage evidence in two reports (not_run if unavailable)")
+    s.add_argument("--control-balance", default=None, metavar="FILE",
+                   help="audit a covariate-matched control sample JSON contract (seed, shortfall, SMD balance)")
+    s.add_argument("--representation-audit", default=None, metavar="FILE",
+                   help="audit numeric representation vectors JSON for uninitialized or degenerate outputs")
+    s.add_argument("--query-provenance", default=None, metavar="FILE",
+                   help="audit query truncation, table build provenance, basis tier and reported-vs-artifact count bindings")
 
     sub.add_parser("cube", parents=[common], help="generate the Cube model, start Cube and check its metadata")
 
@@ -405,16 +411,22 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="also fail ODCS coverage on partial or unsupported measure and shape declarations")
     s = sub.add_parser("pgvector-defaults", parents=[common], allow_abbrev=False,
                        help="detect pgvector 1.0.0 default changes (hnsw.iterative_scan, "
-                            "ivfflat.probes) from a captured fixture and scan SQL for "
-                            "distance filters (diagnostic; no database connection)")
+                            "ivfflat.probes), scan SQL for distance filters, and audit "
+                            "captured recall/boundary fixtures (diagnostic; no database connection)")
     s.add_argument("--show", required=True, metavar="FILE",
                    help="captured fixture JSON (pg_settings rows + extversion; "
                         "see docs/pgvector-defaults.md for the capture SQL)")
     s.add_argument("--sql", action="append", default=[], metavar="FILE",
                    help="SQL file to scan for WHERE-clause distance filters (repeatable)")
+    s.add_argument("--recall", default=None, metavar="FILE",
+                   help="captured exact-vs-ANN recall@k and optional vector boundary fixture JSON (version 1)")
+    s.add_argument("--min-mean-recall", type=float, default=0.9, metavar="FLOAT",
+                   help="minimum acceptable mean recall@k for --recall (default: 0.9)")
+    s.add_argument("--min-tail-recall", type=float, default=0.5, metavar="FLOAT",
+                   help="minimum acceptable p10 tail recall@k for --recall (default: 0.5)")
     s.add_argument("--fail-on-warning", action="store_true",
-                   help="fail instead of only reporting a changed default or a "
-                        "distance-filter pattern")
+                   help="fail instead of only reporting a changed default, a "
+                        "distance-filter pattern, or a recall/boundary warning")
     return p
 
 
@@ -464,7 +476,7 @@ def _brief(detail: dict) -> str:
 
 def _summary(res: Result, path, quiet: bool) -> str:
     standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "morph_kgc", "odcs",
-                                "knowledge_evolution", "boundary_schema", "contracts", "self_audit"}
+                                "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
     if standalone:
@@ -643,9 +655,14 @@ def _diagnostic_cli_inputs(argv):
             return None
         offset = found[0]
     args = argparse.Namespace(stage=argv[offset], spec=None, config=None, out=None, quiet=False,
-                              revisit_before=None, revisit_after=None, _boundary_inputs=[])
+                              revisit_before=None, revisit_after=None, control_balance=None,
+                              representation_audit=None, query_provenance=None,
+                              allowlist=None, show=None, recall=None, sql=[], _boundary_inputs=[])
     fields = {"--spec": "spec", "--config": "config", "--out": "out",
-              "--revisit-before": "revisit_before", "--revisit-after": "revisit_after"}
+              "--revisit-before": "revisit_before", "--revisit-after": "revisit_after",
+              "--control-balance": "control_balance", "--representation-audit": "representation_audit",
+              "--query-provenance": "query_provenance", "--allowlist": "allowlist",
+              "--show": "show", "--recall": "recall"}
     tokens = argv[offset + 1:]
     if "--" in tokens:
         tokens = tokens[:tokens.index("--")]
@@ -653,6 +670,12 @@ def _diagnostic_cli_inputs(argv):
         option, sep, value = token.partition("=")
         if option == "--quiet":
             args.quiet = True
+        if option == "--sql":
+            if sep:
+                args.sql.append(value)
+            elif index + 1 < len(tokens) and not tokens[index + 1].startswith("--"):
+                args.sql.append(tokens[index + 1])
+            continue
         if option in fields:
             if sep:
                 setattr(args, fields[option], value)

@@ -51,8 +51,11 @@ KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "grain",
     "knowledge_evolution",
     "measure_oracle",
+    "morph_kgc",
+    "odcs",
     "okf",
     "ontop",
+    "pgvector_defaults",
     "plan_compare",
     "rdfunit",
     "robot",
@@ -373,6 +376,16 @@ def _classify_passing_check(
 ) -> None:
     if kind == "unclassified":
         needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "unclassified_evidence_kind"})
+    if detail.get("truncated") is True:
+        needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "truncated_result_pass"})
+    if detail.get("build_mismatch") is True:
+        needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "build_mismatch_pass"})
+    if (
+        detail.get("degenerate_input") is True
+        or detail.get("constant_values") is True
+        or (type(detail.get("zero_norm_vectors")) is int and detail["zero_norm_vectors"] > 0)
+    ):
+        needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "degenerate_input_pass"})
     if kind == "authored" and _is_zero_row_check(cid, detail, zero_ids):
         needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "zero_row_pass"})
     elif kind != "authored" and detail.get("empty") is True:

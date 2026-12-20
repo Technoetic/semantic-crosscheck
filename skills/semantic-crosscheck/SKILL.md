@@ -313,11 +313,15 @@ compares normalized N-Triples sets with authored expectations.
 [xc-odcs](../../commands/xc-odcs.md) exports `crosscheck.toml` as an ODCS
 v3.2.0 data contract (metadata only, trusted SQL never copied) and lints it
 with datacontract-cli 1.3.0 when available (`not_run` otherwise). Both are
-opt-in diagnostics outside operational report gates. Since 0.59.0,
+opt-in diagnostics outside operational report gates. Since 0.59.0 (extended in 0.60.0),
 [xc-pgvector-defaults](../../commands/xc-pgvector-defaults.md) detects
 pgvector 1.0.0 default changes (`hnsw.iterative_scan`, `ivfflat.probes`)
-from a captured fixture and scans SQL for WHERE distance filters; no
-database connection, rejects `--config`.
+from a captured fixture, scans SQL for WHERE distance filters (operators,
+distance functions, non-materialized CTE aliases), and audits captured
+tail-recall and vector boundary fixtures (`--recall`); no database
+connection, rejects `--config`. Since 0.60.0, [xc-self-audit](../../commands/xc-self-audit.md)
+also supports offline `--control-balance`, `--representation-audit`, and
+`--query-provenance` contract checks.
 
 Since v0.15.0: [xc-okf](../../commands/xc-okf.md) exports explicitly selected
 Gold contracts as a closed metadata-only OKF profile, or previews a local bundle

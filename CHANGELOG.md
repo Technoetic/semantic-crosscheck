@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.60.0] - 2026-12-20
+
+- Extend `pgvector-defaults` (`pgvector_defaults.py`, offline diagnostic, zero database connections):
+  - Expand the lexical SQL distance-filter scan (`--sql`) from operator forms to pgvector distance functions (`l2_distance`, `inner_product`, `cosine_distance`, `l1_distance`, `hamming_distance`, `jaccard_distance`) and non-materialized CTE distance aliases (`WITH ... AS (...)` / `AS NOT MATERIALIZED (...)`), while keeping `AS MATERIALIZED` CTEs exempt as recommended upstream.
+  - Add `--recall FILE` (`--min-mean-recall`, `--min-tail-recall`) for captured exact-vs-ANN recall@k and optional vector boundary fixtures (`pgvector:tail_recall`, `pgvector:boundary_invariants`): independently recomputes per-query `recall@k` (`mean`, `min`, `p10`, `recall_std`, `tail_gap`, `zero_hit_rate`, `low_selectivity_under_recall`, `tail_masked_by_mean`), fails closed on truncated results, duplicate result IDs, dimension mismatches, or non-finite vectors, and flags zero-norm cosine, near-zero-norm (`<= 1e-12`), constant vectors, and `halfvec` finite-range overflows (`|x| > 65504`). Conceptually informed by RCheck (`arXiv:2608.25185`), VDBMS fault/testing analyses (`arXiv:2506.02617`, `arXiv:2502.20812`), MeTMaP (`arXiv:2402.14480`), VDBFuzz, `Rivestack/pgvector-bench`, and representation provenance auditing (`arXiv:2601.11415`).
+- Harden comparison truncation, build provenance and opt-in epistemic auditing (`compare.py`, `epistemic_audit.py`):
+  - Add optional fail-closed truncation (`gold_truncated`, `cube_truncated`, `GoldRowLimitError` via `gold_rows(..., max_rows=N)`) and per-table build ID alignment (`gold_table_builds`, `cube_table_builds`, counts-only) to `compare.compare_rows`, leaving default wire keys unchanged when omitted.
+  - Register `morph_kgc`, `odcs`, and `pgvector_defaults` in `epistemic_audit.KNOWN_OPTIONAL_DISK_STAGES` so on-disk diagnostic outputs no longer trigger false `FAIL:wiring`, and flag passing checks carrying `truncated`, `build_mismatch`, or degenerate-input markers under `needs_confirmation` so `all_checked_agree` never becomes `True`.
+- Add three pure-stdlib offline verification contracts to `disagreement.py` and expose them via `self-audit` (`--control-balance FILE`, `--representation-audit FILE`, `--query-provenance FILE`; `self_audit:control_balance`, `self_audit:representation_provenance`, `self_audit:query_provenance`):
+  - `representation_provenance_audit` (Sánchez Andreu `arXiv:2601.11415`): catches uninitialized `<= 1e-12` norm vectors, unloaded weights, constant vectors, and collapsed cross-row feature spread.
+  - `control_balance_audit` (AstroQ `POST /api/v1/controls/sample` contract): verifies seed presence, control shortfall, candidate pool depth, and standardized/absolute covariate balance (summary or independently recomputed raw series).
+  - `query_provenance_audit` (AstroQ `POST /api/v1/query`, Fang Zhou `arXiv:2611.05251`, BioQ `/ot_stage_basis`): enforces explicit `truncated: bool`, cross-side table build parity, `execution_oracle`/`recomputed` vs `static_declaration`/`heuristic` basis-tier separation, and reported-vs-artifact numeric count bindings.
+- Rebuild the deterministic Antigravity package. Zero new runtime dependencies; Cube stays pinned at `1.8.41`; default `build` and `report` outputs remain byte-identical to `compat_v0_21_1`.
+- [Release notes and verification](docs/releases/v0.60.0.md)
+
 ## [0.59.0] - 2026-12-19
 
 - Run the SHACL 1.2 suite's approved EvalNodeExpr (276) and Infer (42) entries through the PurRDF 5.1.1 oracle (`shacl12_suite:purrdf:<case>`; MIT OR Apache-2.0 OR MulanPSL-2.0, Python 3.13+, pinned in `requirements/reason.txt` behind a marker, `not_run` without it). Measured 2026-12-19 on the pinned suite: EvalNodeExpr 264 supported / 9 unsupported / 3 engine errors, Infer 41 / 1. EvalOrder stays `not_run`. The CI integration job moves to Python 3.13. The Data Shapes WG charter runs to 2027-06-30, correcting the v0.58.0 note.
@@ -1482,6 +1497,7 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.38.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.38.0
 
 [0.51.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.51.0
+[0.60.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.60.0
 [0.59.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.59.0
 [0.58.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.58.0
 [0.57.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.57.0

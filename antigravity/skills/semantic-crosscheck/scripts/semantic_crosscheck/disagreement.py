@@ -1,4 +1,4 @@
-"""Not-applicable layer status and three-way error separation (v0.45.0–v0.49.0).
+"""Not-applicable layer status and three-way error separation (v0.45.0–v0.60.0).
 
 Pure-stdlib module importing no generator module:
 
@@ -21,6 +21,13 @@ Pure-stdlib module importing no generator module:
     cycle audit (`supersession_audit`: BioQ `/pubchem_preferred`), and
     pre-flip positive-control / serving freshness audit
     (`serving_freshness_audit`: AstroQ `/freshness`).
+  * v0.60.0: representation provenance & degenerate-input audit
+    (`representation_provenance_audit`: Sánchez Andreu arXiv 2601.11415),
+    seeded covariate-matched control balance audit (`control_balance_audit`:
+    AstroQ `POST /api/v1/controls/sample`), and truncated-query / build
+    provenance / basis-tier / two-point binding audit
+    (`query_provenance_audit`: AstroQ `POST /api/v1/query`, Fang Zhou
+    arXiv 2611.05251, BioQ `/ot_stage_basis`).
 
 Only counts, booleans, rounded dimensionless statistics, and closed-enum
 labels are returned: never ids, keys, values, sigmas, SQL, table names,
@@ -29,6 +36,7 @@ cohort names, generation strings, or paths.
 
 from __future__ import annotations
 
+from decimal import Decimal
 import math
 from typing import Any
 
@@ -164,10 +172,13 @@ def not_applicable_caveats(employment: dict[str, Any]) -> list[str]:
 
 
 def _value(value: Any) -> float | None:
-    if type(value) is bool or not isinstance(value, (int, float)):
+    if type(value) is bool or not isinstance(value, (int, float, Decimal)):
         return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if not math.isfinite(number):
         return None
     return number
 
@@ -2095,4 +2106,474 @@ def revisit_diff(before_doc: Any, after_doc: Any) -> dict[str, Any]:
         "appeared": appeared,
         "vanished": vanished,
         "changed": changed,
+    }
+
+
+# --- v0.60.0: representation provenance, covariate control balance, query provenance ---
+
+REPRESENTATION_STATUSES = ("healthy", "degenerate", "uninitialized", "invalid_input")
+CONTROL_BALANCE_STATUSES = ("balanced", "imbalanced", "shortfall", "underpowered", "undetermined")
+CONTROL_TOLERANCE_KINDS = ("standardized", "absolute")
+BASIS_TIERS = ("execution_oracle", "recomputed", "static_declaration", "heuristic")
+_EXECUTION_BASIS_TIERS = frozenset({"execution_oracle", "recomputed"})
+QUERY_PROVENANCE_STATUSES = (
+    "verified",
+    "truncated",
+    "build_mismatch",
+    "binding_mismatch",
+    "incomplete",
+    "undetermined",
+)
+_MAX_AUDIT_VECTORS = 100_000
+_MAX_AUDIT_DIMS = 16_384
+
+
+def representation_provenance_audit(spec: Any, *, norm_floor: float = 1e-12) -> dict[str, Any]:
+    """Audit numeric representation vectors for degenerate or uninitialized outputs (v0.60.0).
+
+    Informed by Sánchez Andreu (arXiv:2601.11415), where a checkpoint key
+    mismatch left encoder weights uninitialized (~1e-12 norms) while downstream
+    numerical metrics still reproduced cleanly. Emits counts, booleans, rounded
+    dimensionless shares and closed caveat codes only; never raw vectors, values
+    or field names.
+    """
+    invalid_base: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "invalid_input",
+        "healthy": False,
+        "vectors_checked": 0,
+        "distinct_dimensions": 0,
+        "non_finite_vectors": 0,
+        "zero_norm_vectors": 0,
+        "constant_vectors": 0,
+        "collapsed_feature_spread": False,
+        "zero_norm_share": None,
+        "constant_vector_share": None,
+        "weights_loaded": None,
+        "checkpoint_bound": False,
+        "caveats": ["invalid_representation_spec"],
+    }
+    if not isinstance(spec, dict):
+        return invalid_base
+    floor = _value(norm_floor)
+    if floor is None or floor < 0.0:
+        return invalid_base
+
+    raw_vectors = spec.get("vectors")
+    if not isinstance(raw_vectors, list) or not raw_vectors or len(raw_vectors) > _MAX_AUDIT_VECTORS:
+        return invalid_base
+
+    weights_loaded = spec.get("weights_loaded")
+    if weights_loaded is not None and type(weights_loaded) is not bool:
+        return invalid_base
+    checkpoint_sha = spec.get("checkpoint_sha256")
+    if checkpoint_sha is not None and (not isinstance(checkpoint_sha, str) or not checkpoint_sha.strip()):
+        return invalid_base
+    checkpoint_bound = isinstance(checkpoint_sha, str) and len(checkpoint_sha.strip()) == 64 \
+        and all(ch in "0123456789abcdefABCDEF" for ch in checkpoint_sha.strip())
+
+    parsed_rows: list[list[float]] = []
+    dims: set[int] = set()
+    non_finite = 0
+    zero_norm = 0
+    constant_vecs = 0
+
+    for vec in raw_vectors:
+        if not isinstance(vec, list) or not vec or len(vec) > _MAX_AUDIT_DIMS:
+            return invalid_base
+        dims.add(len(vec))
+        nums: list[float] = []
+        bad = False
+        for coord in vec:
+            val = _value(coord)
+            if val is None:
+                bad = True
+                break
+            nums.append(val)
+        if bad:
+            non_finite += 1
+            continue
+        parsed_rows.append(nums)
+        norm = math.sqrt(sum(v * v for v in nums))
+        if norm <= floor:
+            zero_norm += 1
+        if len(nums) >= 2 and (max(nums) - min(nums)) <= floor:
+            constant_vecs += 1
+
+    collapsed_spread = False
+    if len(dims) == 1 and len(parsed_rows) >= 2:
+        width = next(iter(dims))
+        collapsed_spread = True
+        for col in range(width):
+            col_vals = [row[col] for row in parsed_rows]
+            if (max(col_vals) - min(col_vals)) > floor:
+                collapsed_spread = False
+                break
+
+    checked = len(raw_vectors)
+    zero_share = round(zero_norm / checked, 6)
+    const_share = round(constant_vecs / checked, 6)
+    caveats: list[str] = []
+    if len(dims) > 1:
+        caveats.append("dimension_mismatch")
+    if non_finite > 0:
+        caveats.append("non_finite_values")
+    if weights_loaded is False:
+        caveats.append("weights_not_loaded")
+    if checkpoint_sha is not None and not checkpoint_bound:
+        caveats.append("malformed_checkpoint_digest")
+    if zero_norm > 0:
+        caveats.append("zero_or_near_zero_norm")
+    if constant_vecs > 0:
+        caveats.append("constant_vectors_present")
+    if collapsed_spread:
+        caveats.append("collapsed_cross_row_spread")
+
+    if len(dims) > 1 or non_finite > 0 or (checkpoint_sha is not None and not checkpoint_bound):
+        status = "invalid_input"
+    elif weights_loaded is False or zero_norm == checked:
+        status = "uninitialized"
+    elif zero_norm > 0 or constant_vecs > 0 or collapsed_spread:
+        status = "degenerate"
+    else:
+        status = "healthy"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "healthy": status == "healthy",
+        "vectors_checked": checked,
+        "distinct_dimensions": len(dims),
+        "non_finite_vectors": non_finite,
+        "zero_norm_vectors": zero_norm,
+        "constant_vectors": constant_vecs,
+        "collapsed_feature_spread": collapsed_spread,
+        "zero_norm_share": zero_share,
+        "constant_vector_share": const_share,
+        "weights_loaded": weights_loaded,
+        "checkpoint_bound": checkpoint_bound,
+        "caveats": caveats,
+    }
+
+
+def _mean_std(values: list[float]) -> tuple[float, float]:
+    mean = sum(values) / len(values)
+    var = sum((x - mean) ** 2 for x in values) / len(values)
+    return mean, math.sqrt(var)
+
+
+def _finite_series(raw: Any) -> list[float] | None:
+    if not isinstance(raw, list) or not raw:
+        return None
+    out: list[float] = []
+    for item in raw:
+        val = _value(item)
+        if val is None:
+            return None
+        out.append(val)
+    return out
+
+
+def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> dict[str, Any]:
+    """Audit a covariate-matched control sample contract (v0.60.0).
+
+    Informed by AstroQ `POST /api/v1/controls/sample` (`seed`, `shortfall`,
+    `candidates_per_target`, `balance.<cov>`). Accepts either summary statistics
+    (`targets_mean`, `controls_mean`, `targets_std`, `controls_std`) or raw
+    numeric `targets`/`controls` series (recomputed independently). Returns only
+    counts, booleans, rounded dimensionless balance statistics and closed caveat
+    codes; never covariate names or raw values.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "balanced": False,
+        "seeded": False,
+        "shortfall": 0,
+        "covariates_checked": 0,
+        "imbalanced_covariates": 0,
+        "max_abs_smd": None,
+        "max_abs_diff": None,
+        "thin_pool": False,
+        "caveats": ["invalid_control_balance_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    default_tol = _value(default_smd_tolerance)
+    if default_tol is None or default_tol <= 0.0:
+        return undetermined
+
+    covariates = spec.get("covariates")
+    if covariates is None:
+        covariates = spec.get("balance")
+    if not isinstance(covariates, dict) or not covariates:
+        return undetermined
+
+    seed = spec.get("seed")
+    seeded = type(seed) is int
+    if seed is not None and not seeded:
+        return undetermined
+
+    shortfall = spec.get("shortfall", 0)
+    if type(shortfall) is not int or shortfall < 0:
+        return undetermined
+    if "targets_requested" in spec and "targets_matched" in spec:
+        req = spec["targets_requested"]
+        matched = spec["targets_matched"]
+        if type(req) is not int or type(matched) is not int or req < 0 or matched < 0 or matched > req:
+            return undetermined
+        derived = req - matched
+        if "shortfall" in spec and shortfall != derived:
+            return undetermined
+        shortfall = derived
+
+    thin_pool = False
+    pool = spec.get("candidates_per_target")
+    if pool is not None:
+        if not isinstance(pool, dict):
+            return undetermined
+        p_min = _value(pool.get("min"))
+        p_med = _value(pool.get("median"))
+        p_max = _value(pool.get("max"))
+        if p_min is None or p_med is None or p_max is None or p_min < 0 or p_min > p_med or p_med > p_max:
+            return undetermined
+        if p_min < 1.0 or p_med < 3.0:
+            thin_pool = True
+
+    imbalanced = 0
+    zero_var_mismatch = 0
+    max_smd: float | None = None
+    max_diff: float | None = None
+
+    for entry in covariates.values():
+        if not isinstance(entry, dict):
+            return undetermined
+        tol_kind = entry.get("tolerance_kind", "standardized")
+        if not isinstance(tol_kind, str) or tol_kind not in CONTROL_TOLERANCE_KINDS:
+            return undetermined
+        tol = _value(entry.get("tolerance", default_tol if tol_kind == "standardized" else None))
+        if tol is None or tol < 0.0:
+            return undetermined
+
+        if "targets" in entry or "controls" in entry:
+            t_series = _finite_series(entry.get("targets"))
+            c_series = _finite_series(entry.get("controls"))
+            if t_series is None or c_series is None:
+                return undetermined
+            t_mean, t_std = _mean_std(t_series)
+            c_mean, c_std = _mean_std(c_series)
+        else:
+            t_mean = _value(entry.get("targets_mean"))
+            c_mean = _value(entry.get("controls_mean"))
+            t_std = _value(entry.get("targets_std"))
+            c_std = _value(entry.get("controls_std"))
+            if t_mean is None or c_mean is None or t_std is None or c_std is None or t_std < 0.0 or c_std < 0.0:
+                return undetermined
+
+        diff = abs(t_mean - c_mean)
+        max_diff = diff if max_diff is None else max(max_diff, diff)
+        pooled = math.sqrt(0.5 * (t_std * t_std + c_std * c_std))
+
+        if tol_kind == "absolute":
+            if diff > tol:
+                imbalanced += 1
+            if pooled > 0.0:
+                smd = diff / pooled
+                max_smd = smd if max_smd is None else max(max_smd, smd)
+        else:
+            if pooled == 0.0:
+                if diff > 0.0:
+                    imbalanced += 1
+                    zero_var_mismatch += 1
+                else:
+                    max_smd = 0.0 if max_smd is None else max_smd
+            else:
+                smd = diff / pooled
+                max_smd = smd if max_smd is None else max(max_smd, smd)
+                if smd > tol:
+                    imbalanced += 1
+
+    caveats: list[str] = []
+    if not seeded:
+        caveats.append("unseeded_sampling")
+    if shortfall > 0:
+        caveats.append("control_shortfall")
+    if imbalanced > 0:
+        caveats.append("covariate_imbalance")
+    if zero_var_mismatch > 0:
+        caveats.append("zero_variance_covariate_mismatch")
+    if thin_pool:
+        caveats.append("thin_candidate_pool")
+
+    if shortfall > 0:
+        status = "shortfall"
+    elif imbalanced > 0:
+        status = "imbalanced"
+    elif thin_pool:
+        status = "underpowered"
+    else:
+        status = "balanced"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "balanced": status == "balanced",
+        "seeded": seeded,
+        "shortfall": shortfall,
+        "covariates_checked": len(covariates),
+        "imbalanced_covariates": imbalanced,
+        "max_abs_smd": None if max_smd is None else round(max_smd, 6),
+        "max_abs_diff": None if max_diff is None else round(max_diff, 6),
+        "thin_pool": thin_pool,
+        "caveats": caveats,
+    }
+
+
+def _nonempty_build_map(raw: Any) -> tuple[bool, dict[str, str]]:
+    if not isinstance(raw, dict):
+        return False, {}
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
+            return False, {}
+        out[k.strip()] = v.strip()
+    return True, out
+
+
+def query_provenance_audit(spec: Any) -> dict[str, Any]:
+    """Audit query truncation, table build provenance, basis tier and numeric binding (v0.60.0).
+
+    Informed by AstroQ `POST /api/v1/query` (`truncated`, `tables: {layer: build_id}`,
+    `provenance[]`), Fang Zhou (arXiv:2611.05251, two-point reported-vs-artifact count
+    binding), and BioQ `/ot_stage_basis` (`execution_oracle`/`recomputed` vs
+    `static_declaration`/`heuristic`). Emits counts, booleans, closed status and
+    caveats only; never table names, build IDs, keys or values.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "verified": False,
+        "truncated": None,
+        "tables_declared": 0,
+        "shared_tables": 0,
+        "build_mismatches": 0,
+        "provenance_records": 0,
+        "incomplete_records": 0,
+        "execution_backed_records": 0,
+        "static_or_heuristic_records": 0,
+        "execution_backed_share": None,
+        "static_only_warning": False,
+        "bound_metrics_checked": 0,
+        "binding_mismatches": 0,
+        "caveats": ["invalid_query_provenance_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    truncated = spec.get("truncated")
+    if type(truncated) is not bool:
+        return undetermined
+
+    ok_tables, tables = _nonempty_build_map(spec.get("tables"))
+    if not ok_tables or not tables:
+        return undetermined
+
+    shared_tables = 0
+    build_mismatches = 0
+    if "reference_tables" in spec and spec["reference_tables"] is not None:
+        ok_ref, ref_tables = _nonempty_build_map(spec["reference_tables"])
+        if not ok_ref or not ref_tables:
+            return undetermined
+        for name, build_id in tables.items():
+            if name in ref_tables:
+                shared_tables += 1
+                if ref_tables[name] != build_id:
+                    build_mismatches += 1
+        if shared_tables == 0:
+            build_mismatches += 1
+
+    records = spec.get("provenance")
+    if not isinstance(records, list) or not records:
+        return undetermined
+    incomplete = 0
+    exec_backed = 0
+    static_backed = 0
+    for rec in records:
+        if not isinstance(rec, dict):
+            return undetermined
+        bid = rec.get("build_id")
+        ret = rec.get("retrieved_at")
+        lic = rec.get("license")
+        tier = rec.get("basis_tier", "execution_oracle")
+        if not isinstance(tier, str) or tier not in BASIS_TIERS:
+            return undetermined
+        if not (isinstance(bid, str) and bid.strip() and isinstance(ret, str) and ret.strip()
+                and isinstance(lic, str) and lic.strip()):
+            incomplete += 1
+        if tier in _EXECUTION_BASIS_TIERS:
+            exec_backed += 1
+        else:
+            static_backed += 1
+
+    bound_checked = 0
+    binding_mismatches = 0
+    if "reported_counts" in spec or "artifact_counts" in spec:
+        rep = spec.get("reported_counts")
+        art = spec.get("artifact_counts")
+        if not isinstance(rep, dict) or not isinstance(art, dict) or not rep:
+            return undetermined
+        for key, r_val in rep.items():
+            if not isinstance(key, str) or not key.strip():
+                return undetermined
+            r_num = _value(r_val)
+            a_num = _value(art.get(key)) if key in art else None
+            if r_num is None:
+                return undetermined
+            bound_checked += 1
+            if a_num is None or abs(r_num - a_num) > 1e-9:
+                binding_mismatches += 1
+
+    total_recs = len(records)
+    exec_share = round(exec_backed / total_recs, 6)
+    static_only = exec_backed == 0 and static_backed > 0
+
+    caveats: list[str] = []
+    if truncated:
+        caveats.append("result_truncated")
+    if build_mismatches > 0:
+        caveats.append("table_build_mismatch")
+    if binding_mismatches > 0:
+        caveats.append("reported_artifact_count_mismatch")
+    if incomplete > 0:
+        caveats.append("incomplete_provenance_record")
+    if static_only:
+        caveats.append("static_or_heuristic_basis_only")
+
+    if truncated:
+        status = "truncated"
+    elif build_mismatches > 0:
+        status = "build_mismatch"
+    elif binding_mismatches > 0:
+        status = "binding_mismatch"
+    elif incomplete > 0:
+        status = "incomplete"
+    else:
+        status = "verified"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "verified": status == "verified",
+        "truncated": truncated,
+        "tables_declared": len(tables),
+        "shared_tables": shared_tables,
+        "build_mismatches": build_mismatches,
+        "provenance_records": total_recs,
+        "incomplete_records": incomplete,
+        "execution_backed_records": exec_backed,
+        "static_or_heuristic_records": static_backed,
+        "execution_backed_share": exec_share,
+        "static_only_warning": static_only,
+        "bound_metrics_checked": bound_checked,
+        "binding_mismatches": binding_mismatches,
+        "caveats": caveats,
     }

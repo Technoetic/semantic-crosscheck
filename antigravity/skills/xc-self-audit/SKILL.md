@@ -1,6 +1,6 @@
 ---
 name: xc-self-audit
-description: "Run offline falsification, AST assert hygiene, SQL anti-cheat, seam checks, SHACL static preflight and generational revisit diff Arguments: [--falsify] [--forbid-optimize] [--sql-anti-cheat [--allowlist FILE] [--allowlist-sha256 HEX]] [--seam-check] [--shacl-preflight] [--revisit-before FILE --revisit-after FILE [--fail-on-regression] [--fail-on-coverage-loss]] [--config crosscheck.toml] [--out DIR] [--quiet]"
+description: "Run offline falsification, AST assert hygiene, SQL anti-cheat, seam checks, SHACL preflight, revisit diff and provenance/balance contracts Arguments: [--falsify] [--forbid-optimize] [--sql-anti-cheat [--allowlist FILE] [--allowlist-sha256 HEX]] [--seam-check] [--shacl-preflight] [--revisit-before FILE --revisit-after FILE [--fail-on-regression] [--fail-on-coverage-loss]] [--control-balance FILE] [--representation-audit FILE] [--query-provenance FILE] [--config crosscheck.toml] [--out DIR] [--quiet]"
 disable-model-invocation: true
 ---
 
@@ -17,6 +17,7 @@ python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" self-audit --co
 python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" self-audit --config crosscheck.toml --seam-check --out .sxc
 python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" self-audit --config crosscheck.toml --shacl-preflight
 python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" self-audit --revisit-before before.json --revisit-after after.json --fail-on-regression
+python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" self-audit --control-balance controls.json --representation-audit vectors.json --query-provenance query_prov.json --out .sxc --quiet
 ```
 
 - `--falsify` (default when no mode flag is given) runs an offline negative-control suite in an ephemeral temporary directory without mutating repository or user files (`self_audit:falsify`), confirming that duplicate JSON keys, non-finite literals, forged stage statuses, stale timestamps, missing required stages, specification drift, forbidden SQL tokens, dropped seams, truncated gate receipts and invalid 2-valued rewrites are rejected. It also runs an AST scan of the runtime Python package verifying zero bare `assert` statements (`self_audit:ast_no_assert`).
@@ -26,6 +27,9 @@ python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" self-audit --re
 - `--shacl-preflight` (since 0.55.0) requires `--config`: analyzes configured `[[shapes]]` offline for single/cross-shape unsatisfiable `Decimal` numeric bounds, contradictory `pair_form` strict inequality cycles, redundant/subsumed bounds and duplicates (`self_audit:shacl_preflight`).
 - `--revisit-before FILE --revisit-after FILE` (since 0.55.0) classifies check-level changes between two stage `result.json` or `report.json` files into `revealed`, `appeared`, `vanished`, `changed` and `unchanged` (`self_audit:revisit_diff`); pass `--fail-on-regression` to fail the check when any previously passing check regressed (`appeared > 0`).
 - `--fail-on-coverage-loss` requires a before/after pair. It fails when a required stage loses current evidence, including a stale result after an upstream rerun. Optional exclusions do not trip it. Supply two full reports. If coverage cannot be established, the gate returns `not_run` unless a requested failure is already known.
+- `--control-balance FILE` (since 0.60.0) audits a covariate-matched control sample JSON contract (`self_audit:control_balance`: seed, shortfall, candidate pool depth, standardized/absolute covariate balance; counts and rounded statistics only).
+- `--representation-audit FILE` (since 0.60.0) audits numeric representation vectors JSON (`self_audit:representation_provenance`) for uninitialized near-zero norms (`<= 1e-12`), unloaded weights, constant vectors, collapsed cross-row spread, and dimension mismatches.
+- `--query-provenance FILE` (since 0.60.0) audits query provenance JSON (`self_audit:query_provenance`) for explicit `truncated: false`, cross-side table `build_id` alignment, `execution_oracle`/`recomputed` vs `static_declaration`/`heuristic` basis tiers, and reported-vs-artifact count bindings.
 - `coverage_mode` distinguishes `effective`, `partial` and `raw_only`. Missing `counted_as` is unknown. Explicit null indicates exclusion. The `coverage_lost`, `coverage_restored` and `excluded` counters can overlap raw changes. Counts are complete, with up to 20 structural examples per group. Invalid statuses and mixed report/check inputs produce an error.
 - `--out DIR` defaults to `./.sxc` (or `.sxc` next to `--config`); `--quiet` prints only the summary.
 

@@ -35,6 +35,9 @@ def prepare_run(args, out) -> None:
     anti_cheat = bool(getattr(args, "sql_anti_cheat", False))
     revisit_before = getattr(args, "revisit_before", None)
     revisit_after = getattr(args, "revisit_after", None)
+    control_balance = getattr(args, "control_balance", None)
+    repr_audit = getattr(args, "representation_audit", None)
+    query_prov = getattr(args, "query_provenance", None)
     fail_on_reg = bool(getattr(args, "fail_on_regression", False))
     if (allowlist or allow_sha) and not anti_cheat:
         raise StageError("self-audit: --allowlist and --allowlist-sha256 require --sql-anti-cheat", EXIT_CONFIG)
@@ -50,8 +53,14 @@ def prepare_run(args, out) -> None:
         out_path = Path(out)
         stage_dir = out_path / "self_audit"
         targets = (out_path / ".gitignore", stage_dir / "result.json", stage_dir / "result.json.part")
-        for opt_name, val in (("--allowlist", allowlist), ("--revisit-before", revisit_before),
-                              ("--revisit-after", revisit_after)):
+        for opt_name, val in (
+            ("--allowlist", allowlist),
+            ("--revisit-before", revisit_before),
+            ("--revisit-after", revisit_after),
+            ("--control-balance", control_balance),
+            ("--representation-audit", repr_audit),
+            ("--query-provenance", query_prov),
+        ):
             if not val:
                 continue
             src = Path(val)
@@ -96,7 +105,19 @@ def run(cfg, args, out) -> Result:
     revisit_before = getattr(args, "revisit_before", None)
     revisit_after = getattr(args, "revisit_after", None)
     run_revisit = bool(revisit_before and revisit_after)
-    if not (run_falsify or run_anti_cheat or run_seam or run_shacl_preflight or run_revisit):
+    control_balance_path = getattr(args, "control_balance", None)
+    repr_audit_path = getattr(args, "representation_audit", None)
+    query_prov_path = getattr(args, "query_provenance", None)
+    if not (
+        run_falsify
+        or run_anti_cheat
+        or run_seam
+        or run_shacl_preflight
+        or run_revisit
+        or control_balance_path
+        or repr_audit_path
+        or query_prov_path
+    ):
         run_falsify = True
 
     if run_anti_cheat and cfg is None:
@@ -235,5 +256,48 @@ def run(cfg, args, out) -> Result:
                     vanished=diff_res["vanished"][:20],
                     changed=diff_res["changed"][:20],
                 )
+
+    if control_balance_path:
+        try:
+            cb_doc = _read_revisit_json(control_balance_path)
+            cb_res = disagreement.control_balance_audit(cb_doc)
+        except (OSError, UnicodeError, ValueError, TypeError):
+            res.add("self_audit:control_balance", "error", "", reason="invalid_control_balance_json")
+        else:
+            cb_st = cb_res["status"]
+            if cb_st == "undetermined":
+                status = "error"
+            elif cb_st == "underpowered":
+                status = "not_run"
+            elif cb_st == "balanced":
+                status = "pass"
+            else:
+                status = "fail"
+            cb_detail = {k: v for k, v in cb_res.items() if k != "status"}
+            res.add("self_audit:control_balance", status, "", audit_status=cb_st, **cb_detail)
+
+    if repr_audit_path:
+        try:
+            rp_doc = _read_revisit_json(repr_audit_path)
+            rp_res = disagreement.representation_provenance_audit(rp_doc)
+        except (OSError, UnicodeError, ValueError, TypeError):
+            res.add("self_audit:representation_provenance", "error", "", reason="invalid_representation_json")
+        else:
+            rp_st = rp_res["status"]
+            status = "pass" if rp_st == "healthy" else ("error" if rp_st == "invalid_input" else "fail")
+            rp_detail = {k: v for k, v in rp_res.items() if k != "status"}
+            res.add("self_audit:representation_provenance", status, "", audit_status=rp_st, **rp_detail)
+
+    if query_prov_path:
+        try:
+            qp_doc = _read_revisit_json(query_prov_path)
+            qp_res = disagreement.query_provenance_audit(qp_doc)
+        except (OSError, UnicodeError, ValueError, TypeError):
+            res.add("self_audit:query_provenance", "error", "", reason="invalid_query_provenance_json")
+        else:
+            qp_st = qp_res["status"]
+            status = "pass" if qp_st == "verified" else ("error" if qp_st == "undetermined" else "fail")
+            qp_detail = {k: v for k, v in qp_res.items() if k != "status"}
+            res.add("self_audit:query_provenance", status, "", audit_status=qp_st, **qp_detail)
 
     return res

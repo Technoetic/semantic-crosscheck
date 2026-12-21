@@ -836,7 +836,7 @@ def failure_attribution(
                     axis = "procedure_omission"
                 else:
                     axis = "undetermined"
-            buckets[axis].append({"stage": stage, "check_id": cid, "reason": reason or st})
+            buckets[axis].append({"stage": stage, "check_id": cid, "reason": reason or str(st or "")})
         if stage_stale and counted.get(stage) is not None:
             buckets["procedure_omission"].append({"stage": stage, "check_id": f"stage:{stage}", "reason": "stale"})
     for check in report_checks or ():
@@ -845,7 +845,7 @@ def failure_attribution(
         if not isinstance(cid, str) or st == "pass":
             continue
         axis = "parse_or_execution_error" if st == "error" else "substantive_disagreement" if st == "fail" else "undetermined"
-        buckets[axis].append({"stage": "report", "check_id": cid, "reason": st})
+        buckets[axis].append({"stage": "report", "check_id": cid, "reason": str(st or "")})
     counts = {axis: len(items) for axis, items in buckets.items()}
     return {
         "schema_version": SCHEMA_VERSION,

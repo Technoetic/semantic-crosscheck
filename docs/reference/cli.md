@@ -25,10 +25,10 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `doctor` | Python·pg8000·DSN·PostgreSQL·검사 역할 권한·선택 구성 요소 확인 | `--require core,reason,cube`, `--coverage` | `doctor/result.json` |
 | `demo` | loader 역할로 가상 데이터 적재 | `--variant clean\|dirty`, `--seed N`, `--scale N` | `demo/result.json`, `demo/expected.json` |
 | `build` | 위반 뷰·계층 폐포 생성 | `--hierarchy NAME` | `build/result.json`, `build/build.sql`, `build/shapes.ttl`, `build/fk_review.sql` |
-| `reason` | SHACL ↔ SQL, OWL 일관성·폐포·분류 대조 | `--only shacl,owl`, `--synthetic-witnesses`, `--shacl-gold`, `--elk`, `--oops`, `--astrea`, `--jena`, `--jena-home DIR`, `--owlrl` | `reason/result.json` |
+| `reason` | SHACL ↔ SQL, OWL 일관성·폐포·분류 대조 | `--only shacl,owl`, `--synthetic-witnesses`, `--shacl-gold`, `--elk`, `--oops`, `--astrea`, `--jena`, `--jena-home DIR`, `--subset-acceptance`, `--owlrl` | `reason/result.json` |
 | `cube` | Cube 모델 생성·시작·검사 | 별도 옵션 없음 | `cube/result.json`, `cube/model/*.yml`, `cube/model.json`, `cube/server.log` |
 | `verify` | V1·V2·V3·V4 검증 | `--only v1,v2,v3,v4`, `--gold ID`, `--require-gold-observation`, `--check-deployed` | `verify/result.json`, `verify/server.log`, `verify/mutants/*/` |
-| `report` | 필수 단계의 실행·최신성·통과 여부 종합 | `--require-doctor`, `--permitted-assumptions LIST`, `--epistemic-audit`, `--spec-lock FILE` | `report/result.json`, `report.md`, `report.json` |
+| `report` | 필수 단계의 실행·최신성·통과 여부 종합 | `--require-doctor`, `--permitted-assumptions LIST`, `--epistemic-audit`, `--spec-lock FILE`, `--failure-attribution`, `--blast-radius OLD_TOML`, `--guardrail-check FILE` | `report/result.json`, `report.md`, `report.json` |
 | `cube-install` | 사용자별 고정 Cube 어댑터 설치 | `--home DIR`, `--native-file PATH`, `--force` | `cube_install/result.json`, `cube_install/npm-ci.log`, `cube_install/smoke.log` |
 | `counterexample` | 합성 데이터에서 SQL의 차이·BOM 변환 관계를 검사하고 축소·재현 | `--reference-sql FILE`, `--candidate-sql FILE`, `--metamorphic-sql FILE`, `--mutation-operator NAME`, `--gold-sql FILE`, `--scenario nulls`, `--seed N`, `--max-examples N`, `--max-shrink-steps N`, `--shrink-strategy structured`, `--witness-schema FILE`, `--solver-timeout-ms N`, `--dsn-env NAME`, `--statement-timeout-ms N`, `--constraints FILE`, `--constraint-audit FILE`, `--replay FILE` | `counterexample/result.json`, `counterexample/fixture.json` |
 | `cube-replay` | 고정 합성 데이터를 실제 Cube 원형·변형 모델과 독립 gold SQL로 비교 | `--mutation-operator NAME`, `--allow-scratch-schema`, `--seed N`, `--dsn-env NAME`, `--statement-timeout-ms N`, `--replay FILE` | `cube_replay/result.json`, `cube_replay/fixture.json` |
@@ -44,6 +44,14 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `contracts` | `crosscheck.toml`·gold SQL 명세 SHA-256 잠금·드리프트 검사·경로 이동 | `--snapshot FILE`, `--force`, `--check FILE`, `--move FILE`, `--gold-id ID`, `--to-sql PATH` | `contracts/result.json` |
 | `self-audit` | 오프라인 음의 대조군 변조 거부·AST assert·SQL 안티치트·단계 경계 조립·SHACL 정적 사전 점검·재방문 diff·공변량/표현/질의 프로비넌스 검사 | `--falsify`, `--forbid-optimize`, `--sql-anti-cheat`, `--allowlist FILE`, `--allowlist-sha256 HEX`, `--seam-check`, `--shacl-preflight`, `--revisit-before FILE`, `--revisit-after FILE`, `--fail-on-regression`, `--fail-on-coverage-loss`, `--control-balance FILE`, `--representation-audit FILE`, `--query-provenance FILE` | `self_audit/result.json` |
 | `data-rules` | 데이터 규칙을 PostgreSQL과 독립 Python으로 각각 평가해 같은지 확인하고, 규칙별 뷰와 문제 품번 뷰를 검증 | `--rule ID` | `data_rules/result.json`, `data_rules/rules.sql` |
+| `decisions` | ASTRA `[decisions.<id>]` 옵션·배제 이유와 선택 검증(진단) | `--decisions-md FILE` | `decisions/result.json`, 선택한 사람용 결정 로그 |
+| `claims` | ASTRA `[[prior_insights]]`/`[[findings]]` 원문 구절·산출물 해시 검증(오프라인) | `--artifacts LABEL=PATH`, `--lock FILE`, `--write-lock FILE` | `claims/result.json` |
+| `universes` | ASTRA `[universes]` 파생 선택 해석과 stale 유니버스 검사 | `--out-root DIR` | `universes/result.json` |
+| `census` | SpannerCG 스캔 경계: 제외 버킷·이름 충돌·참조 범위(진단) | `--root DIR`, `--include-fixtures` | `census/result.json`, `census/census.json` |
+| `impact` | 두 설정 파일의 blast-radius 영향 범위 역추적 | `--config-new FILE` | `impact/result.json`, `impact/blast_radius.json` |
+| `error-report` | FlashProve 수치 오차 보고: `L∞` 최악 오차 대 자기 기준선(self-drift) | `--spec FILE`; `--config` 불가 | `error_report/result.json` |
+| `guardrail` | FlashProve 가드레일 사전 커밋·실행 영수증 | `commit`·`receipt`(`--receipt FILE`, `--commit FILE`, `--only LIST`, `--gold ID`, `--operators LIST`) | `guardrail/result.json`, `guardrail/receipt.json` |
+| `constant-sensitivity` | PFE altered-constant 변조 사례 계획과 gold SQL 민감도 분류 | `--cases N` | `constant_sensitivity/result.json`, `constant_sensitivity/plan.json` |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.
 
@@ -102,6 +110,14 @@ The first two are standalone diagnostics outside the default report pipeline. Th
 | `morph-kgc` | Since v0.56.0, Morph-KGC 2.11.0 RML materialization oracle on fixed synthetic cases. `--rdf-isomorphic` adds RDFC-1.0 and a blank node. `--out DIR`, `--quiet`; rejects `--config`; `SXC_MORPH_KGC_PYTHON`, `not_run` when absent |
 | `pgvector-defaults` | Since v0.59.0 (extended v0.60.0), pgvector 1.0.0 default-change detection from a captured fixture (`--show FILE`, required), lexical WHERE distance-filter scan (`--sql FILE`, repeatable: operators, distance functions, non-materialized CTE aliases), and captured exact-vs-ANN tail-recall and vector boundary audit (`--recall FILE`, `--min-mean-recall FLOAT`, `--min-tail-recall FLOAT`, `--fail-on-warning`). `--out DIR`, `--quiet`; rejects `--config`; no database connection |
 | `odcs` | Since v0.56.0, ODCS v3.2.0 export of `--config` plus datacontract-cli 1.3.0 lint oracle. `--export FILE`, `--require-full-coverage`; `SXC_DATACONTRACT` or PATH, lint `not_run` when absent |
+| `decisions` | Since v0.61.0, ASTRA `[decisions.<id>]`/`excluded` diagnostic; `--decisions-md FILE` writes the human decision log separately; result holds ids, counts and `reason_sha256` only |
+| `claims` | Since v0.61.0, ASTRA quote and artifact binding diagnostic (`--artifacts LABEL=PATH`, `--lock FILE`, `--write-lock FILE`); offline only |
+| `universes` | Since v0.61.0, ASTRA `[universes]` derivation and stale check (`--out-root DIR`); stages also accept `--universe ID` |
+| `census` | Since v0.61.0, SpannerCG-style scan boundary (`--root DIR`, `--include-fixtures`); `[census] exclude` adds patterns |
+| `impact` | Since v0.61.0, blast-radius report (`--config-new FILE`); `report --blast-radius OLD_TOML` embeds the same block |
+| `error-report` | Since v0.61.0, FlashProve numeric error report (`--spec FILE`); no database connection |
+| `guardrail` | Since v0.61.0, FlashProve guardrail `commit`/`receipt`; `report --guardrail-check FILE` verifies the three-way match |
+| `constant-sensitivity` | Since v0.61.0, PFE altered-constant plan (`--cases N`); no database connection |
 
 The [offline knowledge evolution diagnostic](../../docs/knowledge-evolution.md)
 checks five fixed source transitions and 26 contracts through actual source and

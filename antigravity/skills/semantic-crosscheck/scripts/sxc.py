@@ -6,7 +6,8 @@
 Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counterexample,
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
 sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
-contracts, self-audit, morph-kgc, odcs, pgvector-defaults.
+contracts, self-audit, morph-kgc, odcs, pgvector-defaults, decisions, claims, universes, census, impact,
+error-report, guardrail, constant-sensitivity.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -47,7 +48,7 @@ _UNRESOLVED = object()
 _STANDALONE_NO_CFG = {
     "counterexample", "cube-replay", "tlp", "shacl-corpus",
     "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc",
-    "pgvector-defaults",
+    "pgvector-defaults", "error-report",
 }
 
 STAGES = {
@@ -82,12 +83,22 @@ STAGES = {
     "morph-kgc": "morph_kgc",
     "odcs": "odcs",
     "pgvector-defaults": "pgvector_defaults",
+    "decisions": "astra_spec",
+    "claims": "astra_spec",
+    "universes": "astra_spec",
+    "census": "spanner_cg",
+    "impact": "spanner_cg",
+    "error-report": "error_report",
+    "guardrail": "flashprove",
+    "constant-sensitivity": "constant_sensitivity",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
-                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs"}
+                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs",
+                "decisions", "claims", "universes", "census", "impact", "guardrail", "constant-sensitivity"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
                      "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit",
-                     "morph-kgc", "odcs", "pgvector-defaults"}
+                     "morph-kgc", "odcs", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact",
+                     "error-report", "guardrail", "constant-sensitivity"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -114,6 +125,9 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                                                         "standalone synthetic stages reject --config)")
     common.add_argument("--out", default=None, help="output directory (default: .sxc next to the config)")
     common.add_argument("--quiet", action="store_true", help="print only the summary line")
+    common.add_argument("--universe", default=None, metavar="ID",
+                        help="run this stage for one configured [universes.<id>] selection (ASTRA delta universe: "
+                             "applies inherited option overrides and records inputs.universe)")
     sub = p.add_subparsers(dest="stage", required=True, metavar="stage")
 
     s = sub.add_parser("doctor", parents=[common], help="check Python, PostgreSQL 17, role privileges and optional components")
@@ -149,6 +163,9 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--jena-home", default=None,
                    help="Apache Jena distribution directory (default: SXC_JENA_HOME); its lib/ must contain a "
                         "jena-shacl-*.jar")
+    s.add_argument("--subset-acceptance", action="store_true",
+                   help="with --jena: also check that pySHACL's accepted set is a subset of Jena's accepted set "
+                        "(reason:subset:jena:<group>); reference-only acceptance is disclosed, not a failure")
     s.add_argument("--owlrl", action="store_true",
                    help="also close an OWL 2 RL ontology with owlrl and compare its inferred node-class typings "
                         "with the asserted subclass typings (owl:owlrl); a DL or EL ontology leaves only a "
@@ -248,6 +265,15 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="opt-in self-auditing wiring completeness, composite verdict basis, and 3-way discrepancy triage")
     s.add_argument("--spec-lock", default=None, metavar="FILE",
                    help="opt-in specification lock FILE checked against --config before granting PASS")
+    s.add_argument("--failure-attribution", action="store_true",
+                   help="opt-in failure attribution block separating parse/execution errors, procedure omissions, "
+                        "substantive disagreements and undetermined outcomes")
+    s.add_argument("--blast-radius", default=None, metavar="OLD_TOML",
+                   help="opt-in blast-radius report: diff OLD_TOML against --config and list affected stages, "
+                        "check ids and gold ids (impact:config)")
+    s.add_argument("--guardrail-check", default=None, metavar="FILE",
+                   help="opt-in guardrail receipt FILE: verify the commit, receipt and current stage results agree "
+                        "(guardrail:receipt)")
 
     s = sub.add_parser("cube-install", parents=[common], help="install the pinned Cube adapter (npm ci --ignore-scripts + SHA-256-pinned native module)")
     s.add_argument("--home", default="", help="install directory (default: per-user cache, or SXC_CUBE_HOME); the other "
@@ -427,6 +453,58 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--fail-on-warning", action="store_true",
                    help="fail instead of only reporting a changed default, a "
                         "distance-filter pattern, or a recall/boundary warning")
+
+    s = sub.add_parser("decisions", parents=[common], allow_abbrev=False,
+                       help="validate ASTRA [decisions.<id>] and excluded options; optional human decision log (diagnostic)")
+    s.add_argument("--decisions-md", default=None, metavar="FILE",
+                   help="write the human-readable decision log (rationale and excluded reasons) to FILE separately "
+                        "from result.json")
+
+    s = sub.add_parser("claims", parents=[common], allow_abbrev=False,
+                       help="validate ASTRA prior_insights/findings quotes and artifact hashes (diagnostic, offline)")
+    s.add_argument("--artifacts", action="append", default=[], metavar="LABEL=PATH",
+                   help="local artifact file for a claim artifact label (repeatable)")
+    s.add_argument("--lock", default=None, metavar="FILE",
+                   help="claims lock FILE with pinned artifact_sha256 values")
+    s.add_argument("--write-lock", default=None, metavar="FILE",
+                   help="write a claims lock with the current artifact hashes to FILE")
+
+    s = sub.add_parser("universes", parents=[common], allow_abbrev=False,
+                       help="validate ASTRA [universes] derivation and report stale universe checks (diagnostic)")
+    s.add_argument("--out-root", required=True, metavar="DIR",
+                   help="directory holding one result output directory per universe id")
+
+    s = sub.add_parser("census", parents=[common], allow_abbrev=False,
+                       help="SpannerCG-style repository census: scan boundary buckets, name collisions and reference scope")
+    s.add_argument("--root", required=True, metavar="DIR", help="repository root to scan")
+    s.add_argument("--include-fixtures", action="store_true",
+                   help="include tests/examples/fixture files in the main scan")
+
+    s = sub.add_parser("impact", parents=[common], allow_abbrev=False,
+                       help="blast-radius report: diff --config against --config-new and map changed entries to checks")
+    s.add_argument("--config-new", required=True, metavar="FILE", help="newer crosscheck.toml to diff against --config")
+
+    s = sub.add_parser("error-report", parents=[common], allow_abbrev=False,
+                       help="offline FlashProve numeric error report: L-inf worst-case error vs self-drift baseline")
+    s.add_argument("--spec", required=True, metavar="FILE",
+                   help="strict version 1 JSON with expected/actual pairs and an optional self_drift series")
+
+    s = sub.add_parser("guardrail", parents=[common], allow_abbrev=False,
+                       help="FlashProve safeguard guardrail receipts: pre-commit rules or bind executed checks")
+    s.add_argument("action", choices=["commit", "receipt"],
+                   help="commit: pre-commit the guardrail hashes; receipt: bind executed checks to a commit")
+    s.add_argument("--receipt", default=None, metavar="FILE",
+                   help="commit: FILE to write the commitment; receipt: FILE to write the receipt "
+                        "(default: <out>/guardrail/receipt.json)")
+    s.add_argument("--commit", default=None, metavar="FILE", help="receipt: commit FILE written by guardrail commit")
+    s.add_argument("--only", default=None, metavar="LIST", help="commit scope: comma-separated verify --only stages")
+    s.add_argument("--gold", action="append", default=None, metavar="ID", help="commit scope: gold id (repeatable)")
+    s.add_argument("--operators", default=None, metavar="LIST", help="commit scope: comma-separated mutation operators")
+
+    s = sub.add_parser("constant-sensitivity", parents=[common], allow_abbrev=False,
+                       help="PFE altered-constant case plan: extract config constants and classify gold SQL sensitivity")
+    s.add_argument("--cases", type=int, default=4, metavar="N",
+                   help="deterministic straddling cases per constant, 1..64 (default: 4)")
     return p
 
 
@@ -438,7 +516,7 @@ def config_path(stage: str, given: str | None) -> Path | None:
             raise StageError("counterexample uses synthetic fixtures, not --config; pass the trusted SQL instead "
                              "(--reference-sql and --candidate-sql, or --metamorphic-sql)", EXIT_CONFIG)
         return None
-    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc", "pgvector-defaults"}:
+    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc", "pgvector-defaults", "error-report"}:
         if given is not None:
             raise StageError(f"{stage} uses standalone synthetic inputs, not --config", EXIT_CONFIG)
         return None
@@ -476,7 +554,9 @@ def _brief(detail: dict) -> str:
 
 def _summary(res: Result, path, quiet: bool) -> str:
     standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "morph_kgc", "odcs",
-                                "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit"}
+                                "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit",
+                                "decisions", "claims", "universes", "census", "impact", "error_report", "guardrail",
+                                "constant_sensitivity"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
     if standalone:
@@ -691,7 +771,8 @@ def _diagnostic_cli_inputs(argv):
 def _diagnostic_output(args):
     if args.out:
         return Path(args.out)
-    if args.stage in ("grain", "contracts", "self-audit", "odcs"):
+    if args.stage in ("grain", "contracts", "self-audit", "odcs", "decisions", "claims", "universes", "census",
+                      "impact", "guardrail", "constant-sensitivity"):
         return (Path(args.config).parent if args.config else Path.cwd()) / ".sxc"
     return Path.cwd() / ".sxc"
 
@@ -1034,6 +1115,10 @@ def main(argv=None) -> int:
                 inputs = inputs_fingerprint(cfg)
             if inputs.get("config_sha256") != before:
                 raise StageError(f"{cfg_file.name} changed while the stage was starting; rerun it", EXIT_CONFIG)
+            universe_id = getattr(args, "universe", None)
+            if universe_id:
+                cfg, universe_info = config.with_universe(cfg, universe_id)
+                inputs["universe"] = universe_info
         revision_start = provenance.begin(None if diagnostic_mode else cfg, result_name)
         mod = importlib.import_module(f"semantic_crosscheck.{STAGES[stage]}")
         if stage == "grain":

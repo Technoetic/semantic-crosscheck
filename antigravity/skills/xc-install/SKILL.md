@@ -81,3 +81,5 @@ server packages), or `cube_install:already_installed` when the existing installa
   `npm` missing from `PATH` or Node.js older than 22, or `node` built for another architecture than the
   machine. On an unsupported platform report `cube` and the Cube parts of `verify` as not proven; the
   other stages still work.
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).

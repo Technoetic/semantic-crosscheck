@@ -111,3 +111,11 @@ A paired `[semantic_preflight]` contract/plan selection adds a required current
 non-passing evidence cannot satisfy the gate. Reports without that section ignore
 standalone diagnostics. See [configuration and rerun steps](../docs/contract-report.md).
 AST and synthetic fixture diagnostics never substitute for operational evidence.
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).
+
+Since v0.61.0: opt-in `--failure-attribution` is available (see docs/reference/cli.md).
+
+Since v0.61.0: opt-in `--blast-radius` is available (see docs/reference/cli.md).
+
+Since v0.61.0: opt-in `--guardrail-check` is available (see docs/reference/cli.md).

@@ -603,9 +603,12 @@ def _shacl_jena(conn, cfg, ttl: str, planned: list, res: Result, args=None) -> N
     home = getattr(args, "jena_home", None) or os.environ.get("SXC_JENA_HOME")
     java = owl.java_executable()
     grouped = shacl_check.groups(planned)
+    subset_mode = bool(getattr(args, "subset_acceptance", False))
     if not home or not _Path(home).is_dir() or not list(_Path(home).glob("lib/jena-shacl-*.jar")) or not java:
         for name, _members in grouped:
             res.add(f"shacl:jena:{name}", "not_run", "ontology", reason="jena_unavailable")
+            if subset_mode:
+                res.add(f"reason:subset:jena:{name}", "not_run", "ontology", reason="jena_unavailable")
         res.not_proven.append("shacl:jena did not run (no Apache Jena distribution: set --jena-home or "
                               "SXC_JENA_HOME, and Java on PATH or SXC_JAVA)")
         return
@@ -645,6 +648,17 @@ def _shacl_jena(conn, cfg, ttl: str, planned: list, res: Result, args=None) -> N
         res.add(f"shacl:jena:{name}", "pass" if py_tuples == jena_tuples else "fail", "ontology",
                 value_group=name, pyshacl_violations=len(py_tuples), jena_violations=len(jena_tuples),
                 pyshacl_only=len(py_tuples - jena_tuples), jena_only=len(jena_tuples - py_tuples))
+        if subset_mode:
+            from . import flashprove
+            subset = flashprove.subset_acceptance(py_tuples, jena_tuples)
+            res.add(f"reason:subset:jena:{name}", subset["status"], "ontology", value_group=name,
+                    fast_accepts_not_in_reference=subset["fast_accepts_not_in_reference"],
+                    reference_only_accepts=subset["reference_only_accepts"],
+                    reference_only_disclosed=subset["reference_only_disclosed"])
+            if subset["reference_only_accepts"] > 0:
+                res.not_proven.append(f"reason:subset:jena:{name}: the reference oracle accepted "
+                                      f"{subset['reference_only_accepts']} item(s) the fast engine flagged "
+                                      "(reference_only_accepts; conservative difference, not a failure)")
     res.not_proven.append(JENA_NOTE)
 
 

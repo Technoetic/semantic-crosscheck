@@ -2460,7 +2460,7 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
     else:
         status = "balanced"
 
-    return {
+    result = {
         "schema_version": SCHEMA_VERSION,
         "status": status,
         "balanced": status == "balanced",
@@ -2473,6 +2473,11 @@ def control_balance_audit(spec: Any, *, default_smd_tolerance: float = 0.1) -> d
         "thin_pool": thin_pool,
         "caveats": caveats,
     }
+    if status == "balanced":
+        # v0.61.0 FlashProve close-variant disclosure: an SMD threshold pass is not exact agreement.
+        result.update({"tolerance_basis": "threshold", "tolerance_kind": "smd_tolerance",
+                       "tolerance_value": round(float(default_tol), 6), "close_variant_possible": True})
+    return result
 
 
 def _nonempty_build_map(raw: Any) -> tuple[bool, dict[str, str]]:

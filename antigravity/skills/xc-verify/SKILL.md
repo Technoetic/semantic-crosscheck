@@ -205,3 +205,7 @@ V4 uses `verify.mutant_max_items` (positive integer, default 10000) per mutant. 
 budget exhaustion is `not_run` (`suite_budget`). Optional `all` observation retains an earlier non-pass and
 marks the later receipt partial; `verify/mutation-coverage.json` records attempted items, retries and explicit
 unexecuted reasons for each selected mutant instance. See [coverage](../../docs/mutation-coverage.md).
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).
+
+Since v0.61.0, the optional offline diagnostics `sxc.py decisions`, `sxc.py claims`, `sxc.py universes`, `sxc.py census`, `sxc.py impact`, `sxc.py error-report`, `sxc.py guardrail` and `sxc.py constant-sensitivity` are also available (see docs/reference/cli.md).

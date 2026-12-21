@@ -94,6 +94,12 @@ RULES = (
     Rule(("verify",), (("v4", "<operator>", "<target>"),),
          "mutation", "a broken copy of the generated model served to the suite; pass means a suite item failed "
                      "against it"),
+    Rule(("reason",), (("reason", "subset", "jena", "<group>"),),
+         "generated", "the fast engine's accepted set checked as a subset of the reference oracle's accepted set "
+                      "over one generated shape and data graph (a second engine is not an independent side)"),
+    Rule(("decisions", "claims", "universes", "census", "impact", "error-report", "guardrail", "constant-sensitivity"),
+         None,
+         "structural", "an optional offline diagnostic contract over local declarations, files or receipts: one side"),
 )
 STAGES = frozenset(s for rule in RULES for s in rule.stages if s != ANY_STAGE)
 

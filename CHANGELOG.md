@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.61.0] - 2026-12-21
+
+- Absorb four offline verification contracts (zero new runtime dependency, no network call, Cube stays pinned at `1.8.41`, default `build`/`report` outputs byte-identical to `v0.60.0`):
+  - **ASTRA (`astra-spec` 0.1.0)**: opt-in `[decisions.<id>]` with `excluded = "<reason>"` and `decision = "<id>.<option>"` selections (`decisions` diagnostic, `--decisions-md`), `[[prior_insights]]`/`[[findings]]` with DOI/URL/artifact evidence, `quote.exact` byte matching in pinned local `[[claims.sources]]` files and claims lock artifact hashes (`claims` diagnostic, `--write-lock`/`--lock`), and `[universes.<id>]` delta definitions with `derived_from` inheritance and closed option `overrides` (`universes` diagnostic, `--universe ID` on stages, `inputs.universe` digests, `universes:stale`). `contracts.build_lock` adds `astra.decisions`/`astra.claims`/`astra.universes` tokens only when those tables exist.
+  - **FlashProve (2026-12-17)**: `error-report --spec FILE` reports `L-inf` worst-case error beside a self-drift baseline (`error_report:worst_case`, `error_report:self_drift`, `error_report:verdict`); threshold/tolerance passes carry `tolerance_basis`/`tolerance_kind`/`tolerance_value`/`close_variant_possible`; `report --epistemic-audit` adds `approximation` and `numeric_error_basis`, with `close_variant_pass` and `error_exceeds_self_drift` in `needs_confirmation`; `guardrail commit|receipt` and `report --guardrail-check FILE` verify commit ↔ receipt ↔ results (`guardrail:commit`, `guardrail:receipt`); `reason --subset-acceptance` with `--jena` checks `reason:subset:jena:<group>` (fast accepted ⊆ reference accepted; reference-only acceptance disclosed).
+  - **SpannerCG (`cloudspannerecosystem/spannercg` and 2026-12-18 blog)**: `census --root DIR` scans with closed exclusion buckets (fixtures and generated outputs excluded by default; `--include-fixtures`, `[census] exclude`), reports `census:name_collision` and `census:reference_scope` without path strings; `impact --config-new NEW.toml` and `report --blast-radius OLD.toml` produce the blast-radius block (`impact:config`).
+  - **Physics First Exam (`arXiv:2612.17605`)**: `constant-sensitivity --cases N` emits the altered-constant plan and classifies gold SQL (`alter:<kind>:<target>`, `constant_sensitivity:plan`), `mutation_fixtures.ALTERED_CONSTANT_KINDS`/`generate_altered` provide straddling synthetic fixtures without changing the nine V4 operators; `report --failure-attribution` adds the four-axis `failure_attribution` block.
+- Reference sources recorded in `docs/references.md`; new tests `tests/test_v0610_astra_contracts.py`, `tests/test_v0610_flashprove_error.py`, `tests/test_v0610_census_impact.py`, `tests/test_v0610_pfe_constants.py`; rebuild the deterministic Antigravity package.
+- [Release notes and verification](docs/releases/v0.61.0.md)
+
 ## [0.60.0] - 2026-12-20
 
 - Extend `pgvector-defaults` (`pgvector_defaults.py`, offline diagnostic, zero database connections):
@@ -1518,3 +1528,4 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.41.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.41.0
 [0.40.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.40.0
 [0.39.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.39.0
+[0.61.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.61.0

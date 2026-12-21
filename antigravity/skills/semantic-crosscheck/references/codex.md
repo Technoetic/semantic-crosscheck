@@ -64,6 +64,9 @@ default.
 | `morph-kgc` (since v0.56.0) | [xc-morph-kgc.md](../../xc-morph-kgc/SKILL.md) | `sxc.py morph-kgc --out .sxc --quiet` (optional `--rdf-isomorphic`) |
 | `pgvector-defaults` (since v0.59.0, extended v0.60.0) | [xc-pgvector-defaults.md](../../xc-pgvector-defaults/SKILL.md) | `sxc.py pgvector-defaults --show fixture.json --out .sxc --quiet` (optional `--sql FILE`, `--recall FILE`, `--min-mean-recall FLOAT`, `--min-tail-recall FLOAT`, `--fail-on-warning`) |
 | `odcs` (since v0.56.0) | [xc-odcs.md](../../xc-odcs/SKILL.md) | `sxc.py odcs --config crosscheck.toml --export datacontract.yaml` (optional `--require-full-coverage`) |
+| `decisions`, `claims`, `universes` (since v0.61.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py decisions --config crosscheck.toml --decisions-md decisions.md`, `sxc.py claims --config crosscheck.toml --write-lock claims.lock`, `sxc.py universes --config crosscheck.toml --out-root universes` |
+| `census`, `impact` (since v0.61.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py census --config crosscheck.toml --root .`, `sxc.py impact --config old.toml --config-new crosscheck.toml` |
+| `error-report`, `guardrail`, `constant-sensitivity` (since v0.61.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py error-report --spec errors.json`, `sxc.py guardrail commit --config crosscheck.toml --receipt commit.json`, `sxc.py constant-sensitivity --config crosscheck.toml --cases 4` |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

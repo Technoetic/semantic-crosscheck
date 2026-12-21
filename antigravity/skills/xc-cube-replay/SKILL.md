@@ -29,3 +29,5 @@ This fixed synthetic coverage is separate from real-data V4. It does not demonst
 
 Codex: replace `<PLUGIN_ROOT>` as described in
 [references/codex.md](../semantic-crosscheck/references/codex.md).
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).

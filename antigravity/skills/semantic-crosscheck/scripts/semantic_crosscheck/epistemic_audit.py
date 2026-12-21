@@ -40,15 +40,22 @@ PIPELINE_STAGES: tuple[str, ...] = ("doctor", "demo", "build", "reason", "cube",
 # under an output directory outside the default operational report pipeline.
 KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "boundary_schema",
+    "census",
+    "claims",
+    "constant_sensitivity",
     "contracts",
     "counterexample",
     "cube_install",
     "cube_replay",
     "data_rules",
+    "decisions",
     "demo",
     "doctor",
+    "error_report",
     "expect",
     "grain",
+    "guardrail",
+    "impact",
     "knowledge_evolution",
     "measure_oracle",
     "morph_kgc",
@@ -65,6 +72,7 @@ KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "shacl_repair",
     "sql_structure",
     "tlp",
+    "universes",
 })
 
 VERDICT_BASES: tuple[str, ...] = (
@@ -376,6 +384,8 @@ def _classify_passing_check(
 ) -> None:
     if kind == "unclassified":
         needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "unclassified_evidence_kind"})
+    if detail.get("tolerance_basis") not in (None, "exact"):
+        needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "close_variant_pass"})
     if detail.get("truncated") is True:
         needs_confirmation.append({"stage": stage, "check_id": cid, "reason": "truncated_result_pass"})
     if detail.get("build_mismatch") is True:
@@ -633,6 +643,60 @@ def evidence_basis_breakdown(basis: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _numeric_error_basis(out: Path) -> dict[str, Any] | None:
+    """Read error_report/result.json (a known optional diagnostic) when it carries a numeric error basis."""
+    from . import flashprove
+    path = Path(out) / "error_report" / "result.json"
+    if not path.is_file():
+        return None
+    try:
+        doc = _read_json(path)
+    except Exception:
+        return None
+    return flashprove.numeric_error_basis_from_result(doc)
+
+
+def _read_json(path: Path) -> Any:
+    import json
+    if not _is_plain_file(path) or path.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError()
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def approximation_block(
+    summary: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    counted: dict[str, str | None],
+    stale: dict[str, Any],
+) -> dict[str, Any]:
+    """Non-exact (threshold/bounded_error) passing checks: a close variant inside tolerance can also pass."""
+    by_basis: dict[str, int] = {}
+    items: list[dict[str, Any]] = []
+    for stage, doc in results.items():
+        if counted.get(stage) is None or stage in stale:
+            continue
+        for check in _safe_checks(doc):
+            cid = check.get("id")
+            if check.get("status") != "pass" or not isinstance(cid, str):
+                continue
+            detail = _as_dict(check.get("detail"))
+            basis = detail.get("tolerance_basis")
+            if basis in (None, "exact"):
+                continue
+            basis_text = str(basis)
+            by_basis[basis_text] = by_basis.get(basis_text, 0) + 1
+            items.append({"stage": stage, "check_id": cid, "tolerance_basis": basis_text,
+                          "tolerance_kind": str(detail.get("tolerance_kind", "")),
+                          "tolerance_value": detail.get("tolerance_value")})
+    return {"schema_version": SCHEMA_VERSION, "non_exact_pass_count": len(items),
+            "by_basis": dict(sorted(by_basis.items())), "checks": items[:50]}
+
+
+def _numeric_basis_extra(out: Path) -> dict[str, Any] | None:
+    basis = _numeric_error_basis(out)
+    return basis
+
+
 def audit(
     out: Path,
     status: str,
@@ -664,10 +728,18 @@ def audit(
         stale=stale,
         effective_status=effective_status,
     )
+    numeric = _numeric_basis_extra(out)
+    if numeric is not None and numeric.get("exceeds_self_drift") is True:
+        triage["needs_confirmation"].append(
+            {"stage": "error_report", "check_id": "error_report:verdict", "reason": "error_exceeds_self_drift"})
+        triage["counts"]["needs_confirmation"] += 1
+        if triage["all_checked_agree"] is True:
+            triage["all_checked_agree"] = None
     tcb = tcb_disclosure(summary, results, counted, stale, checks_with_wiring)
     transferability = verdict_transferability(basis, triage)
     basis_breakdown = evidence_basis_breakdown(basis)
-    return {
+    approx = approximation_block(summary, results, counted, stale)
+    block = {
         "schema_version": SCHEMA_VERSION,
         "wiring_completeness": wiring,
         "verdict_basis": basis,
@@ -676,6 +748,124 @@ def audit(
         "verdict_transferability": transferability,
         "evidence_basis_breakdown": basis_breakdown,
     }
+    if approx["non_exact_pass_count"]:
+        block["approximation"] = approx
+    if numeric is not None:
+        block["numeric_error_basis"] = numeric
+    return block
+
+
+FAILURE_AXES: tuple[str, ...] = (
+    "parse_or_execution_error",
+    "procedure_omission",
+    "substantive_disagreement",
+    "undetermined",
+)
+PROCEDURE_OMISSION_REASONS: frozenset[str] = frozenset({
+    "truncated_result_pass",
+    "build_mismatch_pass",
+    "degenerate_input_pass",
+    "empty_comparison_pass",
+    "close_variant_pass",
+    "error_exceeds_self_drift",
+    "missing_required_stage",
+    "stale_required_stage",
+    "stage_not_run",
+    "stale",
+    "universe_base_changed",
+    "quote_source_unavailable",
+    "artifact_missing",
+    "artifact_unpinned",
+    "claims_lock_unavailable",
+    "excluded_by_option",
+    "excluded_by_only",
+    "excluded_by_gold",
+})
+
+
+def failure_attribution(
+    summary: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    counted: dict[str, str | None],
+    stale: dict[str, Any],
+    report_checks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """v0.61.0: classify every non-passing check (and tolerance/approximation passes) on four failure axes.
+
+    parse_or_execution_error  error status, parse/SQL/HTTP/Cube/resource failure
+    procedure_omission        verification procedure skipped or unconfirmed (truncation, build mismatch, empty
+                              comparison, narrowed scope, missing/stale stage, uncorrected tolerance, stale universe)
+    substantive_disagreement  value mismatch (fail)
+    undetermined              not run without a classifiable reason
+    Only counts, check ids and reason codes are emitted; no free text.
+    """
+    buckets: dict[str, list[dict[str, str]]] = {axis: [] for axis in FAILURE_AXES}
+    for stage in (summary.get("missing_required") or []):
+        buckets["procedure_omission"].append({"stage": str(stage), "check_id": f"stage:{stage}",
+                                               "reason": "missing_required_stage"})
+    for item in (summary.get("stale") or []):
+        if isinstance(item, dict) and isinstance(item.get("stage"), str):
+            buckets["procedure_omission"].append({"stage": item["stage"], "check_id": f"stage:{item['stage']}",
+                                                   "reason": "stale_required_stage"})
+    for stage, doc in results.items():
+        if counted.get(stage) is None:
+            continue
+        stage_stale = stage in stale
+        for check in _safe_checks(doc):
+            cid = check.get("id")
+            st = check.get("status")
+            detail = _as_dict(check.get("detail"))
+            if not isinstance(cid, str):
+                continue
+            reason = str(detail.get("reason", "")) if isinstance(detail.get("reason"), str) else ""
+            if st == "pass":
+                if detail.get("tolerance_basis") not in (None, "exact"):
+                    buckets["procedure_omission"].append({"stage": stage, "check_id": cid,
+                                                           "reason": "close_variant_pass"})
+                continue
+            if st == "error":
+                axis = "parse_or_execution_error"
+            elif st == "fail":
+                if cid == "error_report:verdict" and detail.get("exceeds_self_drift") is True:
+                    buckets["procedure_omission"].append({"stage": stage, "check_id": cid,
+                                                           "reason": "error_exceeds_self_drift"})
+                    continue
+                axis = "substantive_disagreement"
+            else:  # not_run
+                if stage_stale or reason in PROCEDURE_OMISSION_REASONS or cid.startswith("scope:"):
+                    axis = "procedure_omission"
+                else:
+                    axis = "undetermined"
+            buckets[axis].append({"stage": stage, "check_id": cid, "reason": reason or str(st or "")})
+        if stage_stale and counted.get(stage) is not None:
+            buckets["procedure_omission"].append({"stage": stage, "check_id": f"stage:{stage}", "reason": "stale"})
+    for check in report_checks or ():
+        cid = check.get("id")
+        st = check.get("status")
+        if not isinstance(cid, str) or st == "pass":
+            continue
+        axis = "parse_or_execution_error" if st == "error" else "substantive_disagreement" if st == "fail" else "undetermined"
+        buckets[axis].append({"stage": "report", "check_id": cid, "reason": str(st or "")})
+    counts = {axis: len(items) for axis, items in buckets.items()}
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "axes": list(FAILURE_AXES),
+        "counts": counts,
+        "by_axis": {axis: {"count": counts[axis],
+                           "top_ids": [_md_safe(f"{i['stage']}/{i['check_id']}") for i in buckets[axis][:10]],
+                           "reason_codes": sorted({i["reason"] for i in buckets[axis] if i["reason"]})}
+                    for axis in FAILURE_AXES},
+    }
+
+
+def render_failure_attribution_md(block: dict[str, Any]) -> list[str]:
+    counts = block.get("counts", {})
+    lines = ["## Failure attribution", ""]
+    for axis in FAILURE_AXES:
+        info = (block.get("by_axis") or {}).get(axis, {})
+        top = ", ".join(f"`{x}`" for x in info.get("top_ids", [])) or "none"
+        lines.append(f"- `{axis}`: {counts.get(axis, 0)} (top: {top})")
+    return lines
 
 
 def _md_safe(text: str) -> str:
@@ -727,5 +917,18 @@ def render_md(epistemic: dict[str, Any]) -> list[str]:
             f"- Evidence basis breakdown: `own_basis={breakdown.get('own_basis', 0)}`, "
             f"`via_basis={breakdown.get('via_basis', 0)}`, "
             f"`generated_only_share={breakdown.get('generated_only_share')}`"
+        )
+    approx = epistemic.get("approximation")
+    if isinstance(approx, dict):
+        lines.append(
+            f"- Approximation (non-exact passes): `{approx.get('non_exact_pass_count', 0)}` "
+            f"by basis `{approx.get('by_basis', {})}`: a close variant within tolerance can also pass"
+        )
+    numeric = epistemic.get("numeric_error_basis")
+    if isinstance(numeric, dict):
+        lines.append(
+            f"- Numeric error basis: `verdict={_md_safe(str(numeric.get('verdict', '')))}`, "
+            f"`worst_case_p99_5={numeric.get('worst_case_p99_5')}`, "
+            f"`self_drift_p99_5={numeric.get('self_drift_p99_5')}`"
         )
     return lines

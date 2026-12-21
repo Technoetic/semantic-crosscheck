@@ -627,6 +627,13 @@ def render_md(summary: dict) -> str:
             f"added: {len(lock['added'])}, relocated: {len(lock['relocated_unapproved'])}",
         ]
 
+    if "blast_radius" in summary:
+        from . import spanner_cg
+        lines += [""] + spanner_cg.render_md(summary["blast_radius"])
+
+    if "failure_attribution" in summary:
+        lines += [""] + epistemic_audit.render_failure_attribution_md(summary["failure_attribution"])
+
     lines += ["", "## Not proven", ""]
     gaps = [f"{stage}: {n}" for stage, s in summary["stages"].items() for n in s["not_proven"]]
     gaps += [f"report: {n}" for n in summary["not_proven"]]
@@ -657,6 +664,10 @@ def run(cfg, args, out: Path) -> Result:
     out = Path(out)
     permitted_assumptions = parse_permitted_assumptions(getattr(args, "permitted_assumptions", None))
     run_epistemic_audit = bool(getattr(args, "epistemic_audit", False))
+    failure_attribution_flag = bool(getattr(args, "failure_attribution", False))
+    blast_radius_path = getattr(args, "blast_radius", None)
+    guardrail_check_path = getattr(args, "guardrail_check", None)
+    blast_radius_old = config.load(blast_radius_path) if (blast_radius_path and cfg is not None) else None
     spec_lock_path = getattr(args, "spec_lock", None)
     if cfg is not None and cfg.semantic_preflight is not None:
         contract_evidence.preflight(cfg, out)
@@ -785,6 +796,27 @@ def run(cfg, args, out: Path) -> Result:
                     )
                     res.next_safe_action = action
                     summary["next_safe_action"] = action
+        if guardrail_check_path:
+            from . import flashprove
+            if cfg is None:
+                res.add("guardrail:receipt", "not_run", "", reason="config_required")
+            else:
+                gr = flashprove.report_guardrail_check(Path(guardrail_check_path), cfg, out, results)
+                res.add("guardrail:receipt", gr.pop("status"), "", **gr)
+                res.not_proven.append(flashprove.SAFEGUARD_NOTE)
+            summary["status"] = res.status
+        if blast_radius_path:
+            if cfg is None or blast_radius_old is None:
+                res.add("impact:config", "not_run", "", reason="config_required")
+            else:
+                from . import spanner_cg
+                br = spanner_cg.impact_report(blast_radius_old, cfg)
+                res.add("impact:config", "pass", "", changed_count=br["changed_count"],
+                        must_rerun=br["must_rerun_stages"], reusable=br["reusable_stages"],
+                        check_id_prefixes=br["check_id_prefixes"], gold_ids=br["gold_ids"],
+                        check_id_total=br["check_id_total"])
+                summary["blast_radius"] = br
+            summary["status"] = res.status
         if run_epistemic_audit:
             report_check_views = [{"id": c.id, "status": c.status} for c in res.checks]
             ep = epistemic_audit.audit(
@@ -810,6 +842,14 @@ def run(cfg, args, out: Path) -> Result:
                 unclassified_check_ids=wiring["unclassified_check_ids"],
             )
             summary["epistemic_audit"] = ep
+            approx = ep.get("approximation")
+            if isinstance(approx, dict):
+                for item in approx.get("checks", []):
+                    res.not_proven.append(
+                        "approximate pass: a close variant within tolerance can also pass; equivalence is not proven "
+                        f"(check {item.get('check_id')}, tolerance_basis={item.get('tolerance_basis')}, "
+                        f"tolerance={item.get('tolerance_kind')}={item.get('tolerance_value')})")
+                summary["not_proven"] = res.not_proven
             summary["status"] = res.status
             if not wiring["wiring_ok"] and not any(
                 c.status != "pass" for c in res.checks if c.id != "epistemic:wiring"
@@ -820,6 +860,9 @@ def run(cfg, args, out: Path) -> Result:
                 )
                 res.next_safe_action = action
                 summary["next_safe_action"] = action
+        if failure_attribution_flag:
+            summary["failure_attribution"] = epistemic_audit.failure_attribution(
+                summary, results, counted, stale, [{"id": c.id, "status": c.status} for c in res.checks])
         return summary
 
     def changed():

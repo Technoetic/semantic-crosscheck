@@ -50,7 +50,7 @@
 | verify | `gold_evidence:<element>` | 0.23.0부터, `verify.gold_observation = "require"`이고 전체 범위 실행일 때만: 지표·계층·`ontology.class_column`마다 모든 facet이 사람이 쓴 gold 질의와 값이 있는 행으로 비교되었거나, 사람이 쓴 항목의 변이 검출이 있거나, `verify.accepted_gaps`에 있음 |
 | measure-oracle | `measure_oracle` | 명시한 한 테이블의 원시 행으로 독립 계산한 SUM/COUNT와 Cube 지표 일치. 빈 범위와 서로 다른 스냅샷의 한계는 별도 공개하며, 기본 report 판정에는 포함하지 않음 |
 | plan-compare | `plan_compare.consistency`, `plan_compare.cleanup` | 서로 다른 실제 스캔 계획에서 같은 합성 질의의 전체 타입 행 다중집합 비교; 정리 실패는 오류. 전역 동등성·정답 보장이 아닌 선택 진단 |
-| report | `stage:<name>`, `assumptions:permitted`, `epistemic:wiring`, `contracts:lock` | 단계가 실행되었고 최신이며 통과; `--permitted-assumptions` 선택 시 활성 가정 코드가 모두 허용목록 안에 있음; `--epistemic-audit` 선택 시 미연결 미지 단계와 미등록 검사 ID 없음; `--spec-lock` 선택 시 고정 명세 잠금과 드리프트 없음 |
+| report | `stage:<name>`, `assumptions:permitted`, `epistemic:wiring`, `contracts:lock`, `guardrail:receipt`, `impact:config` | 단계가 실행되었고 최신이며 통과; `--permitted-assumptions` 선택 시 활성 가정 코드가 모두 허용목록 안에 있음; `--epistemic-audit` 선택 시 미연결 미지 단계와 미등록 검사 ID 없음; `--spec-lock` 선택 시 고정 명세 잠금과 드리프트 없음 |
 | build·reason·cube·verify / report | `data_revision:stable`, `data_revision:current` | 구성된 데이터 버전이 안정적이며 현재 근거와 일치; 조회 오류는 실패로 닫음 |
 | build·reason·cube·verify / report | `runtime_evidence:stable`, `runtime_evidence:current` | 선택한 실제 실행 환경 근거가 안정적이며 현재와 일치; 누락·변경·조회 실패 시 기존 PASS 재사용 차단 |
 | counterexample | `counterexample:search`, `counterexample:query`, `counterexample:recheck`, `counterexample:inputs`, `counterexample:artifact` | 합성 SQL 차이와 축소·재현 범위; 오류·미발견은 동등성 증명 불가, 재생 파일 크기 상한 초과 시 저장 거부 |
@@ -58,6 +58,16 @@
 | data-rules | `data_rules:snapshot`, `data_rules:key:<entity>` | 0.22.0부터: 하나의 READ ONLY REPEATABLE READ 스냅샷에서 행 예산·게이트·내보내기를 마침, 노드 키(와 `key`로 보고하는 엔터티의 키)에 NULL·중복 없음 |
 | data-rules | `rule:<id>`, `rule_xcheck:<id>`, `rule_example:<id>` | 컴파일한 PostgreSQL과 독립 Python 평가의 결과가 같고 직접 쓴 예제 행과도 같음. `violation` 규칙이 행을 찾으면 실패, `warning` 규칙은 건수를 보고하고 통과. 두 평가가 다르면 `paths_disagree`, 서로 같은데 예제와 다르면 `common_mode`로 규칙은 `not_run` |
 | data-rules | `rule_lookup:<id>`, `rule_subjects:lookup` | `v_rule_<id>`·`v_rules_subjects`가 합의된 행을 정해진 순서(`ord`)로 정확히 반환. build가 지금의 규칙 파일로 만들지 않은 뷰는 `view_stale` |
+| decisions | `decisions:options`, `decisions:selected`, `decisions:covered`, `decisions:digest`, `decisions:log` | 0.61.0부터: ASTRA `[decisions.<id>]`의 선택 가능 옵션·비배제 선택·미참조 결정 공시·이유 해시(`reason_sha256`). 결과에 이유 원문은 없고 `--decisions-md` 별도 파일에만 기록 |
+| claims | `claims:shape`, `claims:quote`, `claims:artifact`, `claims:lock` | 0.61.0부터: ASTRA `[[prior_insights]]`/`[[findings]]`의 DOI/URL/artifact 중 정확히 하나, 고정 로컬 소스의 원문 구절 바이트 일치(`ambiguous_quote`는 needs_confirmation), claims lock의 artifact SHA-256 일치. 네트워크 호출 없음 |
+| universes | `universes:derivation`, `universes:stale` | 0.61.0부터: ASTRA `[universes]` `derived_from` 상속·순환·배제 옵션·누락 결정 검증, `--out-root` 결과의 `selection_sha256`/`delta_sha256` 불일치 시 `universe_base_changed` stale |
+| census | `census:scan`, `census:name_collision`, `census:reference_scope`, `census:output` | 0.61.0부터: SpannerCG 스캔 경계 — 픽스처·생성물 기본 제외 버킷, 작성 이름과 픽스처 이름 충돌(fail), 픽스처 전용 관계 참조 공시. 경로 문자열은 기록하지 않음 |
+| impact | `impact:config`, `impact:output` | 0.61.0부터: `--config` 대 `--config-new` 변경 엔트리 → 영향 단계·검사 ID 접두·gold ID (`report --blast-radius`도 동일) |
+| error-report | `error_report:worst_case`, `error_report:self_drift`, `error_report:verdict` | 0.61.0부터: FlashProve `L∞` 최악 오차·분위수와 자기 기준선(self-drift) 이중 보고; 기준선 초과 시 fail, 기준선 없으면 `undetermined_no_baseline` |
+| guardrail | `guardrail:commit`, `guardrail:receipt` | 0.61.0부터: FlashProve Proof of Safeguards — 사전 커밋 해시와 실행 검사 ID·결과 건수·입력 지문 결속. 영수증은 실행을 증명할 뿐 효과를 증명하지 않음 |
+| constant-sensitivity | `constant_sensitivity:plan`, `constant_sensitivity:output` | 0.61.0부터: PFE altered-constant 변조 사례 계획(닫힌 5종)과 상수 다이제스트만 기록 |
+| constant-sensitivity | `alter:<kind>:<target>` | 0.61.0부터: `hardcoded_constant`(gold SQL이 대상 열 비교에 원래 상수를 하드코딩 → fail), `sensitive`(pass), `inert_expectation`(하드코딩 질의의 `[[gold.expect]]` 공시) |
+| reason | `reason:subset:jena:<group>` | 0.61.0부터, `reason --jena --subset-acceptance`: 빠른 엔진(pySHACL) 수락 집합 ⊆ 참조 오라클(Jena) 수락 집합. 참조만 수락하는 차이는 공시하며 실패가 아님 |
 
 조기 중단의 `stage`, doctor의 `database`, demo의 `demo:load`, verify의 `v4:suite`, 범위를 나타내는 `scope:*`, 설치의 `cube_install:*`까지 포함한 전체 목록은 [설계 문서의 카탈로그](../../docs/design.md#6-check-catalogue)를 참고합니다.
 

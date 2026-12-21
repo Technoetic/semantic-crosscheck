@@ -1019,6 +1019,11 @@ def evaluate(
                     f"{recall_stats['queries_evaluated']})."
                 )
             recall_status = "fail" if (fail_on_warning and recall_warn) else "pass"
+        if recall_status == "pass":
+            # v0.61.0 FlashProve close-variant disclosure: a threshold pass is not an equivalence proof.
+            recall_stats = {**recall_stats, "tolerance_basis": "threshold", "tolerance_kind": "min_tail_recall",
+                            "tolerance_value": round(float(recall_stats["min_tail_threshold"]), 6),
+                            "close_variant_possible": True}
         res.add("pgvector:tail_recall", recall_status, "", **recall_stats)
 
         boundary = evaluate_boundary_invariants(recall_fixture)

@@ -15,7 +15,9 @@ import test_docs_catalogue as catalogue
 from semantic_crosscheck import config, cube_gen, evidence, naming, report, shape_q
 
 PACKAGE = catalogue.PACKAGE
-REGISTRY_STAGES = {*report.PIPELINE, "report", "semantic-preflight"}
+REGISTRY_STAGES = {*report.PIPELINE, "report", "semantic-preflight",
+                   "decisions", "claims", "universes", "census", "impact", "error-report", "guardrail",
+                   "constant-sensitivity"}
 # Module-level import closure of the expected side of each recomputed row (the module itself left out).
 RECOMPUTED_CLOSURES = {
     "closure_oracle": {"canon", "compare", "constraints", "cube_client", "db", "ident", "naming", "result",
@@ -118,10 +120,19 @@ class RegistryRules(unittest.TestCase):
         (10, "verify", "gold_evidence:measures.on_hand", "structural"),
         (11, "verify", "v4:measure_agg_to_max:on_hand", "mutation"),
         (11, "verify", "v4:closure_join_swap:has_component", "mutation"),
+        (12, "reason", "reason:subset:jena:shape", "generated"),
+        (13, "decisions", "decisions:options", "structural"),
+        (13, "claims", "claims:quote", "structural"),
+        (13, "universes", "universes:stale", "structural"),
+        (13, "census", "census:name_collision", "structural"),
+        (13, "impact", "impact:config", "structural"),
+        (13, "error-report", "error_report:verdict", "structural"),
+        (13, "guardrail", "guardrail:receipt", "structural"),
+        (13, "constant-sensitivity", "alter:hardcoded_constant:shape.x", "structural"),
     )
 
     def test_every_rule_row(self):
-        self.assertEqual(len(evidence.RULES), 11)
+        self.assertEqual(len(evidence.RULES), 13)
         for row, stage, cid, kind in self.EXAMPLES:
             with self.subTest(stage=stage, check=cid):
                 self.assertEqual(evidence.kind_of(stage, cid), kind)

@@ -23,6 +23,9 @@ FORMAT = 'sxc-synthetic-mutation'
 GENERATOR_VERSION = 1
 SCHEMA_VERSION = 1
 SUPPORTED_OPERATORS = mutate.OPERATORS
+# v0.61.0 (arXiv:2612.17605): altered-constant family. These names are separate from the nine V4
+# mutation operator strings and never enter verify.mutation_operators = "default".
+ALTERED_CONSTANT_KINDS = ("shape_bound_shift", "filter_scale", "date_window_shift", "ratio_scale", "inequality_flip")
 FILE_LIMIT = 1024 * 1024
 
 
@@ -63,6 +66,39 @@ def generate(operator, seed, case_index):
         fixture['bom_line'] = [['A', 'B', 1, str(n)]]
         fixture['stock'] = [['A', 'L0', str(n)], ['B', 'L0', str(n + 7)]]
     return fixture
+
+
+def generate_altered(kind, seed, case_index=0):
+    """Deterministic synthetic fixture straddling a known constant before and after alteration.
+
+    Returns ``{"kind": kind, "fixture": <same four-table schema>, "boundary": {...}}``. Rows sit on both
+    sides of the original and altered boundary; seed/case move magnitudes, never the kind of boundary.
+    Real data and repository files are never touched.
+    """
+    if kind not in ALTERED_CONSTANT_KINDS:
+        raise StageError('counterexample: unsupported altered-constant kind', EXIT_CONFIG)
+    ce._int(seed, -(2**63), 2**63 - 1, 'seed')
+    ce._int(case_index, 0, 999, 'case_index')
+    n = 2 + (seed + case_index) % 7
+    fixture = {table: [] for table in ce.SCHEMA}
+    fixture['part'] = [['A', 'root', 'unit', 'make', 'synthetic_A'], ['B', 'leaf', 'unit', 'make', 'synthetic_B']]
+    boundary = {}
+    if kind in ('shape_bound_shift', 'ratio_scale', 'inequality_flip'):
+        base = n if kind != 'ratio_scale' else 0.5
+        step = 1 if kind != 'ratio_scale' else 0.25
+        low = base if kind == 'inequality_flip' else base - step
+        high = base + step
+        fixture['stock'] = [['A', 'L0', str(low)], ['A', 'L1', str(high)]]
+        boundary = {'original': base, 'altered': base if kind == 'inequality_flip' else base + step}
+    elif kind == 'filter_scale':
+        fixture['sales_order'] = [[f'o{ i + 1}', 'A', 'FIRM', str(n), str(n * 2), '2026-01-01'] for i in range(2)]
+        boundary = {'original': n, 'altered': n * 2}
+    else:  # date_window_shift: rows straddle 2026-01-01 and the shifted boundary 2026-01-02
+        fixture['sales_order'] = [['o1', 'A', 'FIRM', str(n), str(n), '2025-12-31'],
+                                  ['o2', 'A', 'FIRM', str(n + 1), str(n + 1), '2026-01-01'],
+                                  ['o3', 'A', 'FIRM', str(n + 2), str(n + 2), '2026-01-02']]
+        boundary = {'original': '2026-01-01', 'altered': '2026-01-02'}
+    return {'kind': kind, 'fixture': fixture, 'boundary': boundary}
 
 
 def evaluate(conn, fixture, original_sql, mutant_sql, gold_sql, timeout_ms, profile=None):

@@ -138,6 +138,7 @@ the cycles table `<name>_cycles`, the Cube cubes `<name>_closure`, `<name>_ances
 | `quantity` | string | required | Quantity column of the edge entity. The closure's `qty` is the sum over all paths of the product of the edge quantities. |
 | `max_depth` | integer | `32` | Longest path the closure may contain, 1 to 64. A longer path fails `closure:<h>` instead of being truncated. |
 | `on_cycle` | string | `"error"` | `"error"`: a cycle fails `closure:<h>` and leaves the closure table untouched. `"report"`: edges inside each cycle are dropped, the rest is closed, and the cycles are reported. |
+| `decision` | string | `""` | Since v0.61.0, optional ASTRA decision selection `"<decision>.<option>"` declared under `[decisions]`; selecting an excluded option is exit 2 naming ids only. |
 
 ## `[[shapes]]`
 
@@ -176,6 +177,7 @@ not only the new shape's, is `not_run` (`resource_limit`).
 | `sql_violation` | string | `""` | Trusted SQL predicate over the alias `t` that is true for violating rows, for example `"t.qty_open > t.qty_total"`. It has no SHACL form, so `reason` lists the shape as not proven. Since 0.11.0, with `verify.shacl_pairs = true` a predicate of exactly `t.<a> <op> t.<b>` is also compared (`shacl:pair:<id>`). Reports label it as trusted SQL. |
 | `severity` | string | `"violation"` | `"violation"` fails `shape:<id>` when rows violate it; `"warning"` passes and reports the count. |
 | `fk_ddl` | string | `"none"` | `"review_only"` writes a `NOT VALID` foreign-key statement for a `class` shape to `build/fk_review.sql`, for a person to review. It is never executed. |
+| `decision` | string | `""` | Since v0.61.0, optional ASTRA decision selection `"<decision>.<option>"`. |
 
 Bounds accept integers, floats or numeric strings and are compared as exact decimals. NULL values never
 violate `class` or bound rules (SHACL treats a missing value as no value).
@@ -195,6 +197,7 @@ measure `value`.
 | `filter_normalized` | table of lists | `{}` | Match on `upper(btrim(column))`. Values must already be upper-case and trimmed strings. A column cannot be in both filters. |
 | `date_column` | string | `""` | Makes the measure row-level with a time dimension `ts`, for date-window gold queries. Date and timestamp-without-time-zone columns are exposed as UTC timestamps. |
 | `closure_join` | string | `""` | `"ancestor"` or `"descendant"`: join the measure to that end of the closure cube. Needs exactly one hierarchy; not allowed with `date_column`. |
+| `decision` | string | `""` | Since v0.61.0, optional ASTRA decision selection `"<decision>.<option>"`. |
 | `node` | string | `""` | Entity whose key `by` refers to. Defaults to the node entity of the only hierarchy. |
 
 ## `[ontology]`
@@ -276,6 +279,7 @@ otherwise a shared mistake goes unnoticed.
 | `params` | table | `{}` | At most one swept parameter, as `[gold.params.<name>]` with exactly one of `strata` (list of `top`, `mid`, `leaf`, `leaf_parent`, `deep`, `shared`, `empty`; optional `hierarchy`), `values_of` (`"entity.column"`: every distinct non-null value) or `values` (explicit list). |
 | `param_sets` | list of tables | `[]` | Explicit bindings for multi-parameter queries, for example `[{ date_from = "2026-01-01", date_to = "2026-03-31" }]`. Not together with `params`. |
 | `pair_domain` | table | none | Independent finite `values` per parameter, optional partial `exclude` assignments and optional `triples` of three named axes. V2 reports coverage and observed outcomes for the supplied `param_sets`. [Configuration and limits](../../../docs/parameter-pair-coverage.md) |
+| `decision` | string | `""` | Since v0.61.0, optional ASTRA decision selection `"<decision>.<option>"`. |
 | `expect` | list of tables | `[]` | Literal expected-row cases, as `[[gold.expect]]` (below). Only the `expect` stage runs them; every stage validates them, and editing one changes `crosscheck.toml`, so `report` treats earlier operational results as stale until they are rerun. |
 
 Without `params` and `param_sets` a gold query has one binding, `all`. An empty stratum is reported as
@@ -360,3 +364,37 @@ described in [docs/data-rules.md](../../../docs/data-rules.md); a synthetic exam
 | `require_examples` | boolean | `True` | A rule without `[[rule.example]]` leaves `rule_example:<id>` `not_run` (`no_example`), so data-rules cannot pass; with `false` such a rule gets only a not-proven line |
 | `max_export_rows` | integer | `200000` | 1..2000000: rows the Python evaluation may export, all entities together |
 | `max_rule_rows` | integer | `200000` | 1..2000000: output rows one compiled rule may return |
+
+## ASTRA tables (since v0.61.0, opt-in)
+
+All four tables are optional; without them parsing, fingerprints, specification locks and default outputs stay
+byte-identical to v0.60.0.
+
+### `[decisions.<id>]`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `label` | string | `""` | Short human label. |
+| `rationale` | string | `""` | Why the decision exists (never written to `result.json`; only the separate `--decisions-md` log). |
+| `options` | table | required | At least one `[decisions.<id>.options.<option>]`; each has optional `label`, optional `excluded` (non-empty string reason only; booleans/numbers refused), and optional `overrides` (closed configuration path to scalar value). |
+
+### `[[prior_insights]]` / `[[findings]]` and `[claims]`
+
+`[claims]` has `sources = [{ id, file, sha256 }]` (local relative UTF-8 source files, at most 256 KiB, links refused).
+Each `[[prior_insights]]` / `[[findings]]` entry has `id`, `claim`, and `evidence` (non-empty array); each evidence item
+has exactly one of `doi` (bare `10.…/…`), `url` (`https://`) or `artifact` (`gold:<id>`, `cube:model`,
+`verify:result` or a local `--artifacts` label), optional `source` (a `[claims].sources` id) and optional
+`quote = { exact, prefix?, suffix?, location?, version? }`.
+
+### `[universes.<id>]`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `derived_from` | string | `""` | Optional parent universe id (no cycles); at least one universe has no `derived_from`. |
+| `decisions` | table | `{}` | Decision id to non-excluded option id; inherited from `derived_from` and every decision must be filled. Option `overrides` paths are closed: `measures.<m>.agg|closure_join`, `hierarchies.<h>.on_cycle|max_depth`, `shapes.<id>.severity`, `verify.seed|sweep_k|mutant_bindings|mutant_max_items|shacl_pairs|existence_witness`. |
+
+### `[census]`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `exclude` | list of strings | `[]` | Extra fnmatch patterns for the repository census (`census` diagnostic); fixtures and generated outputs are excluded by default. |

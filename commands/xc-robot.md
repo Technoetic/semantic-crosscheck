@@ -22,3 +22,5 @@ Both graphs use one read-only `REPEATABLE READ` transaction on the first configu
 
 Codex: replace `${CLAUDE_PLUGIN_ROOT}` as described in
 [references/codex.md](../skills/semantic-crosscheck/references/codex.md).
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).

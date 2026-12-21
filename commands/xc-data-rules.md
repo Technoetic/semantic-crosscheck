@@ -75,3 +75,5 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" data-ru
 - `common_mode`: check the example's expected rows against the business rule first, then the rule.
 - Agreement of the two evaluations does not show that a rule is the right business rule: write the examples from the
   business rule, and show the NOT PROVEN lines with the verdict.
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).

@@ -92,3 +92,5 @@ untouched when build refuses the cyclic closure, and verify does not trust it); 
   [/xc-doctor](xc-doctor.md) and check the server version.
 - `demo:rows:<table>` fails: something else changed the demo tables during the load. Rerun on a
   database nobody else uses.
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).

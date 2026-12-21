@@ -443,6 +443,17 @@ configuration ids; `<member>` is a Cube member (`cube.member`); `<stratum>` is a
 | cube-install | `cube_install:npm_ci`, `cube_install:native_sha256`, `cube_install:extract`, `cube_install:smoke` | each install step passed | `fail` or `error`; the steps after a failed one are `not_run` |
 | cube-install | `cube_install:already_installed` | an install matching the pins and this checkout's adapter files exists, so nothing was reinstalled | none |
 
+| decisions | `decisions:options`, `decisions:selected`, `decisions:covered`, `decisions:digest`, `decisions:log` | since v0.61.0, ASTRA `[decisions.<id>]`: every decision has a selectable option, every `decision =` reference names a non-excluded option, unreferenced decisions are disclosed (informational), and `--decisions-md` writes a separate human log | `fail` on an excluded or unknown selection; `not_run` (`no_decisions`) without `[decisions]`; result holds ids, counts, closed enums and `reason_sha256` only |
+| claims | `claims:shape`, `claims:quote`, `claims:artifact`, `claims:lock` | since v0.61.0, ASTRA `[[prior_insights]]`/`[[findings]]`: exactly one of DOI/URL/artifact per evidence item, `quote.exact` found byte-for-byte in a pinned local `[[claims.sources]]` file, artifact SHA-256 equal to the claims lock, optional `--write-lock` | `fail` on a quote mismatch or artifact drift; `not_run` (`quote_source_unavailable`, `artifact_missing`, `artifact_unpinned`, `claims_lock_unavailable`); repeated quotes without prefix/suffix are `ambiguous_quote` (`needs_confirmation`); no network call |
+| universes | `universes:derivation`, `universes:stale` | since v0.61.0, ASTRA `[universes.<id>]`: `derived_from` inheritance covers every decision without cycles and only non-excluded options; under `--out-root`, checks whose recorded `selection_sha256`/`delta_sha256` changed are `NOT_RUN:stale` (`universe_base_changed`) | `fail`/exit 2 on cycles, unknown universes, excluded options or missing decisions; `not_run` (`no_universes`, `out_root_missing`) |
+| census | `census:scan`, `census:name_collision`, `census:reference_scope`, `census:output` | since v0.61.0, SpannerCG-style repository census: closed exclusion buckets (fixtures and generated outputs excluded by default, `--include-fixtures` opt-in), no collision between authored and fixture/generated names, gold SQL fixture-only references disclosed | `fail` on a name collision; `error` when `census.json` cannot be written; results and census.json hold logical labels, sizes, SHA-256 and bucket counts only, never paths |
+| impact | `impact:config`, `impact:output` | since v0.61.0, blast-radius diff of `--config` against `--config-new`: changed closed path addresses mapped to stages, check id prefixes and gold ids | `error` when `blast_radius.json` cannot be written; no configuration value text is recorded |
+| error-report | `error_report:worst_case`, `error_report:self_drift`, `error_report:verdict` | since v0.61.0, FlashProve numeric error report: L-inf worst-case error (`max_abs_error`, `p50`/`p95`/`p99`/`p99_5`) beside a self-drift baseline; `within_self_drift` or `exceeds_self_drift` | `fail` when worst-case `p99_5` exceeds the self-drift `p99_5`; `not_run` (`undetermined_no_baseline`); `error` (`invalid_input`) on malformed, duplicate-key or non-finite input |
+| guardrail | `guardrail:commit`, `guardrail:receipt` | since v0.61.0, FlashProve Proof of Safeguards: pre-commit config/engine/rules/safeguard-spec/scope hashes, then bind executed check ids, outcome counts and stage inputs to that commitment | `fail` on a changed rule/config/engine/safeguard hash or commitment mismatch; a receipt proves execution, not safeguard effectiveness |
+| constant-sensitivity | `constant_sensitivity:plan`, `constant_sensitivity:output` | since v0.61.0, PFE altered-constant case plan: deterministic straddling cases per configuration constant (closed kinds `shape_bound_shift`, `filter_scale`, `date_window_shift`, `ratio_scale`, `inequality_flip`) | `not_run` (`no_mutable_constants`); `error` when `plan.json` cannot be written; constant values are hashed only |
+| constant-sensitivity | `alter:<kind>:<target>` | since v0.61.0: `<kind>` is `hardcoded_constant` (`fail` when gold SQL hardcodes the original constant literal in a comparison with the target column), `sensitive` (`pass`), or `inert_expectation` (pass, disclosed when a `[[gold.expect]]` on a hardcoded query cannot react to the altered constant) | `fail` on `hardcoded_constant`; never changes default V4 mutation operators |
+| reason | `reason:subset:jena:<group>` | since v0.61.0, opt-in `reason --subset-acceptance` with `--jena`: pySHACL's accepted set is a subset of Jena's accepted set over the same value group | `fail` when Jena flags a violation pySHACL accepted (`fast_accepts_not_in_reference > 0`); reference-only acceptance is disclosed in `not_proven`, not a failure |
+
 The optional plan comparison emits the dotted check IDs `plan_compare.consistency`,
 `plan_compare.prepared_cache` (since 0.55.0, opt-in `--prepared-cache`),
 `plan_compare.raw_metadata` (since 0.55.0, opt-in `--raw-metadata`),
@@ -1238,6 +1249,8 @@ more id segments.
 | 9 | verify | `v3:*`, `v3w:*` | generated | Cube against SQL built from the configuration by generator code (the measure filter, the closure table), or Cube against Cube |
 | 10 | verify | `v4:suite`, `scope:v1`, `scope:v2`, `scope:v3`, `scope:v4`, `scope:gold:<gold>`, `gold_evidence:<element>`, `gold_lineage:deployed_relations` | structural | scope, suite coverage, element evidence and deployed relation structure |
 | 11 | verify | `v4:<operator>:<target>` | mutation | a broken copy of the generated model served to the suite; pass means a suite item failed against it |
+| 12 | reason | `reason:subset:jena:<group>` | generated | the fast engine's accepted set checked as a subset of the reference oracle's accepted set over one generated shape and data graph (a second engine is not an independent side) |
+| 13 | decisions, claims, universes, census, impact, error-report, guardrail, constant-sensitivity | every id | structural | an optional offline diagnostic contract over local declarations, files or receipts: one side |
 
 The only kind a stage records is the kind of a gold query in the verify result, and it applies to `v1:<gold>` and
 `v2:<gold>:<stratum>` only. It can lower authored to generated, never raise a kind: a gold entry recorded as
@@ -1743,9 +1756,9 @@ changes a verdict, and a missing oracle leaves its checks `not_run`.
 
 ## Optional verification of independent evidence
 
-For declared view dependencies, per-fact contributions, as-of stock and executed parameter pairs, see the [v0.40.0 verification guides](https://github.com/Technoetic/semantic-crosscheck/blob/v0.60.0/docs/releases/v0.40.0.md).
+For declared view dependencies, per-fact contributions, as-of stock and executed parameter pairs, see the [v0.40.0 verification guides](https://github.com/Technoetic/semantic-crosscheck/blob/v0.61.0/docs/releases/v0.40.0.md).
 
-Gold lineage uses a fresh traversal budget for each reference query. The [date-window example](parameter-pair-coverage.md) combines V2 comparison coverage with independently authored expected rows to detect a shared filter omission. See the [v0.41.0 checks](https://github.com/Technoetic/semantic-crosscheck/blob/v0.60.0/docs/releases/v0.41.0.md).
+Gold lineage uses a fresh traversal budget for each reference query. The [date-window example](parameter-pair-coverage.md) combines V2 comparison coverage with independently authored expected rows to detect a shared filter omission. See the [v0.41.0 checks](https://github.com/Technoetic/semantic-crosscheck/blob/v0.61.0/docs/releases/v0.41.0.md).
 
 The [deployed view check](gold-lineage.md) compares direct relation dependencies before crediting the declared lineage. The [parameter audit](parameter-pair-coverage.md) can measure explicitly selected triples on the same V2 schedule. The [temporal BOM example](temporal-bom.md) independently checks how overlapping validity intervals affect scalar and grouped counts.
 
@@ -1785,3 +1798,38 @@ expectations run as expected engine failures. Core check ids are
 unchanged. SHACL 1.2 remains a Working Draft: the matrix is draft
 tracking, not conformance. See the
 [corpus contract](shacl-corpus.md) for the measured counts.
+
+## v0.61.0 opt-in contracts (ASTRA, FlashProve, SpannerCG, PFE)
+
+Version 0.61.0 absorbs four offline verification contracts without adding any runtime dependency, network call
+or default report authority. Every new table, command and flag is opt-in; a configuration without
+`[decisions]`, `[[prior_insights]]`, `[[findings]]`, `[claims]`, `[universes]` or `[census]` parses, fingerprints,
+locks and reports byte-identically to v0.60.0 (compat goldens unchanged).
+
+- **ASTRA (`astra-spec` 0.1.0)**: `config.py` accepts `[decisions.<id>]` with `excluded = "<reason>"` (non-empty
+  string only; booleans and numbers refused), optional `decision = "<id>.<option>"` on measure/hierarchy/shape/gold
+  entries, `[[prior_insights]]`/`[[findings]]` with DOI/URL/artifact evidence and `quote.exact`, pinned
+  `[[claims.sources]]`, and `[universes.<id>]` delta definitions whose option `overrides` cover a closed path set
+  (`measures.<m>.agg|closure_join`, `hierarchies.<h>.on_cycle|max_depth`, `shapes.<id>.severity`,
+  `verify.seed|sweep_k|mutant_bindings|mutant_max_items|shacl_pairs|existence_witness`). Diagnostics: `decisions`,
+  `claims`, `universes` (see section 6). `contracts.build_lock` adds `astra.decisions`, `astra.claims`,
+  `astra.universes` tokens only when those tables are present. Stages accept `--universe ID` to run with the
+  universe's effective configuration and record `inputs.universe = {id, derived_from, selection_sha256, delta_sha256}`.
+- **FlashProve (2026-12-17)**: `error-report --spec FILE` reports L-inf worst-case error beside a self-drift
+  baseline (`error_report:*`); threshold/tolerance passes carry `tolerance_basis`/`tolerance_kind`/
+  `tolerance_value`/`close_variant_possible` (`pgvector:tail_recall`, `self_audit:control_balance`,
+  `error_report:worst_case`); `epistemic_audit` maps non-exact passes to `needs_confirmation`
+  (`close_variant_pass`) and surfaces `approximation`, `numeric_error_basis` (with `error_exceeds_self_drift`).
+  `guardrail commit|receipt` plus `report --guardrail-check FILE` verify commit <-> receipt <-> results
+  (`guardrail:receipt`); `reason --subset-acceptance` checks fast-engine acceptance as a subset of the reference
+  oracle (`reason:subset:jena:<group>`).
+- **SpannerCG**: `census --root DIR` scans with closed exclusion buckets (fixtures/generated excluded by default,
+  `--include-fixtures`), reports name collisions and fixture-only references; `impact --config-new NEW.toml` and
+  `report --blast-radius OLD.toml` produce the blast-radius block (`impact:config`, `## Blast radius`). `[census]
+  exclude` adds user patterns.
+- **Physics First Exam (`arXiv:2612.17605`)**: `constant-sensitivity --cases N` emits the altered-constant plan and
+  classifies gold SQL (`alter:<kind>:<target>`); `mutation_fixtures.ALTERED_CONSTANT_KINDS` /
+  `generate_altered` build straddling synthetic fixtures without touching the nine V4 operator strings or
+  `verify.mutation_operators = "default"`; `report --failure-attribution` adds the four-axis
+  `failure_attribution` block (`parse_or_execution_error`, `procedure_omission`, `substantive_disagreement`,
+  `undetermined`).

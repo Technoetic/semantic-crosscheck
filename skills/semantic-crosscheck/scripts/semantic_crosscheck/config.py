@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path, PureWindowsPath
 
-from . import evidence, ident
+from . import astra_spec, evidence, ident
 from . import parameter_pairs
 from .result import EXIT_CONFIG, StageError
 
@@ -25,7 +25,7 @@ STRATA = ("top", "mid", "leaf", "leaf_parent", "deep", "shared", "empty")
 CUBE_VERSION = "1.8.41"           # the adapter's package-lock and native hashes are pinned to this release
 PAIR_KEY_CAP = 2000              # keys per V3 pair query (shape_q: the sample and chunk size); the least budget
 TABLES = ("version", "source", "entities", "hierarchies", "shapes", "measures", "ontology", "cube", "verify", "gold",
-          "semantic_preflight", "data_rules")
+          "semantic_preflight", "data_rules", "decisions", "prior_insights", "findings", "claims", "universes", "census")
 DATA_RULES_KEYS = ("file", "views", "require_examples", "max_export_rows", "max_rule_rows")
 DATA_RULES_MAX_ROWS = 2000000    # upper bound of max_export_rows and max_rule_rows
 EXPECT_SOURCES = ("authored", "captured")
@@ -127,6 +127,7 @@ class Hierarchy:
     quantity: str
     max_depth: int = 32
     on_cycle: str = "error"   # error | report
+    decision: str = ""        # optional ASTRA decision selection "<decision>.<option>"
 
 
 @dataclass
@@ -141,6 +142,7 @@ class Shape:
     sql_violation: str = ""          # trusted SQL predicate over alias t; listed in reports as trusted SQL
     severity: str = "violation"      # violation | warning
     fk_ddl: str = "none"             # none | review_only (written to a file, never executed)
+    decision: str = ""               # optional ASTRA decision selection "<decision>.<option>"
 
 
 @dataclass
@@ -155,6 +157,7 @@ class Measure:
     date_column: str = ""            # row-level cube with a time dimension (for date-window queries)
     closure_join: str = ""           # "" | "ancestor" | "descendant": join this measure to the closure cube
     node: str = ""                   # entity whose key `by` refers to (default: the node entity of the only hierarchy)
+    decision: str = ""               # optional ASTRA decision selection "<decision>.<option>"
 
 
 @dataclass
@@ -207,6 +210,7 @@ class Gold:
     param_sets: list = field(default_factory=list)     # explicit list of {param: value} dicts (multi-parameter queries)
     expect: list = field(default_factory=list)         # [[gold.expect]] cases (Expect), checked only by the expect stage
     pair_domain: dict | None = None                    # independent finite domain for V2 pair coverage
+    decision: str = ""                                 # optional ASTRA decision selection "<decision>.<option>"
 
     def sql_path(self, cfg: "Config") -> Path:
         return cfg.base_dir() / self.sql
@@ -279,6 +283,22 @@ class DataRules:
         return cfg.base_dir() / self.file
 
 
+def _census(raw) -> dict:
+    _known_keys(raw, ("exclude",), "census")
+    exclude = raw.get("exclude", [])
+    if not isinstance(exclude, list) or len(exclude) > 256 or not all(
+            isinstance(p, str) and p.strip() and len(p) <= 256 and "\x00" not in p for p in exclude):
+        _err("census.exclude", "use a list of at most 256 non-empty pattern strings")
+    return {"exclude": list(exclude)}
+
+
+def _claims_sources(raw):
+    if not isinstance(raw, dict):
+        _err("claims", "must be a table with sources = []")
+    _known_keys(raw, ("sources",), "claims")
+    return astra_spec.validate_claim_sources(raw.get("sources", []))
+
+
 def _data_rules(raw) -> DataRules:
     _known_keys(raw, DATA_RULES_KEYS, "data_rules")
     if "file" not in raw:
@@ -308,6 +328,12 @@ class Config:
     verify: Verify
     semantic_preflight: SemanticPreflight | None = None
     data_rules: DataRules | None = None
+    decisions: dict = field(default_factory=dict)       # ASTRA [decisions.<id>] (astra_spec.Decision)
+    prior_insights: list = field(default_factory=list)  # ASTRA [[prior_insights]] (astra_spec.Claim)
+    findings: list = field(default_factory=list)        # ASTRA [[findings]] (astra_spec.Claim)
+    claim_sources: list = field(default_factory=list)   # [[claims.sources]] (astra_spec.ClaimSource)
+    universes: dict = field(default_factory=dict)       # ASTRA [universes.<id>] (astra_spec.Universe)
+    census: dict | None = None                          # [census] exclude patterns
 
     def entity(self, name: str, ref: str) -> Entity:
         if name not in self.entities:
@@ -589,6 +615,17 @@ def _parse(text: str, p: Path) -> Config:
         cfg.semantic_preflight = _semantic_preflight(raw["semantic_preflight"])
     if "data_rules" in raw:
         cfg.data_rules = _data_rules(raw["data_rules"])
+    if "census" in raw:
+        cfg.census = _census(raw["census"])
+    if "decisions" in raw:
+        cfg.decisions = astra_spec.validate_decisions(raw["decisions"])
+    if "claims" in raw:
+        cfg.claim_sources = _claims_sources(raw["claims"])
+    sources_by_id = {s.id: s for s in cfg.claim_sources}
+    if "prior_insights" in raw:
+        cfg.prior_insights = astra_spec.validate_claims("prior_insights", raw["prior_insights"], sources_by_id)
+    if "findings" in raw:
+        cfg.findings = astra_spec.validate_claims("findings", raw["findings"], sources_by_id)
 
     for name, h in raw.get("hierarchies", {}).items():
         ref = f"hierarchies.{name}"
@@ -606,6 +643,8 @@ def _parse(text: str, p: Path) -> Config:
         if hh.on_cycle not in ("error", "report"):
             _err(ref, "on_cycle must be error or report")
         _int(f"{ref}.max_depth", hh.max_depth, 1, 64)
+        if hh.decision:
+            astra_spec.decision_ref(f"{ref}.decision", hh.decision, cfg.decisions)
         cfg.hierarchies[name] = hh
 
     seen = set()
@@ -643,6 +682,8 @@ def _parse(text: str, p: Path) -> Config:
             _err(ref, "bad severity or fk_ddl")
         if sh.fk_ddl == "review_only" and not sh.class_:
             _err(ref, "fk_ddl needs class")
+        if sh.decision:
+            astra_spec.decision_ref(f"{ref}.decision", sh.decision, cfg.decisions)
         cfg.shapes.append(sh)
 
     for name, m in raw.get("measures", {}).items():
@@ -672,6 +713,8 @@ def _parse(text: str, p: Path) -> Config:
             cfg.entity(mm.node, ref)
         if mm.closure_join and len(cfg.hierarchies) != 1:
             _err(ref, "closure_join needs exactly one hierarchy")
+        if mm.decision:
+            astra_spec.decision_ref(f"{ref}.decision", mm.decision, cfg.decisions)
         cfg.measures[name] = mm
 
     o = raw.get("ontology", {})
@@ -778,9 +821,28 @@ def _parse(text: str, p: Path) -> Config:
                 _err(ref, "at most eight gold queries may declare a pair_domain")
             parameter_pairs.PairDomain(gg.pair_domain, gg.param_sets)
         gg.expect = _expect_cases(ref, gg, expects)
+        if gg.decision:
+            astra_spec.decision_ref(f"{ref}.decision", gg.decision, cfg.decisions)
         cfg.gold.append(gg)
+    for did, decision in sorted(cfg.decisions.items()):
+        for oname, option in sorted(decision.options.items()):
+            for path, value in option.overrides.items():
+                astra_spec.validate_override_path(f"decisions.{did}.options.{oname}.overrides", cfg, path, value)
+    if "universes" in raw:
+        cfg.universes = astra_spec.validate_universes(raw["universes"], cfg.decisions)
     _accepted_gaps(cfg)
     return cfg
+
+
+def with_universe(cfg: Config, universe_id: str) -> tuple[Config, dict]:
+    """The effective configuration of one configured universe (inherited option overrides applied)
+    and its {id, derived_from, selection_sha256, delta_sha256} descriptor."""
+    if universe_id not in cfg.universes:
+        _err("universes", f"unknown universe {universe_id!r}")
+    info = astra_spec.universe_info(cfg, universe_id)
+    selection = astra_spec.resolve_decision_selection(cfg.decisions, cfg.universes, universe_id)
+    effective = astra_spec.apply_overrides(cfg, astra_spec.resolve_overrides(cfg.decisions, selection))
+    return effective, info
 
 
 def _accepted_gaps(cfg: Config):

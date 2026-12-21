@@ -67,3 +67,5 @@ the mutation tests patch copies of `model.json`.
   `SXC_CUBE_HOME`), `node` (Node.js 22 or later) is not on `PATH`, the Cube DSN variable is not set, or
   Cube did not start within `cube.startup_timeout_s`. The message quotes the redacted adapter error
   lines and names `server.log`.
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).

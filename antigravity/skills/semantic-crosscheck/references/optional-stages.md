@@ -111,6 +111,23 @@ connection, rejects `--config`. Since 0.60.0, [xc-self-audit](../../xc-self-audi
 also supports offline `--control-balance`, `--representation-audit`, and
 `--query-provenance` contract checks.
 
+Since 0.61.0, four offline diagnostic groups extend the optional contracts
+outside default report gates: ASTRA `decisions` (`[decisions.<id>]` with
+`excluded` reasons, `--decisions-md`), `claims` (`[[prior_insights]]`/
+`[[findings]]` DOI/URL/artifact evidence, byte-exact `quote.exact` in pinned
+local `[[claims.sources]]`, claims lock artifact hashes) and `universes`
+(`derived_from` delta definitions; stages accept `--universe ID`, with
+`--out-root DIR` stale detection); FlashProve `error-report --spec FILE`
+(`L-inf` worst case vs self-drift baseline), `guardrail commit|receipt`
+(`report --guardrail-check FILE` verifies commit <-> receipt <-> results) and
+`reason --subset-acceptance` with `--jena` (`reason:subset:jena:<group>`);
+SpannerCG `census --root DIR` (fixture/generated exclusion buckets, name
+collisions, reference scope) and `impact --config-new NEW.toml` (`report
+--blast-radius OLD.toml`); and PFE `constant-sensitivity --cases N`
+(`alter:<kind>:<target>`) with `report --failure-attribution`. Threshold
+passes carry `tolerance_basis`/`close_variant_possible` and
+`report --epistemic-audit` discloses `approximation`/`numeric_error_basis`.
+
 Since v0.15.0: [xc-okf](../../xc-okf/SKILL.md) exports explicitly selected
 Gold contracts as a closed metadata-only OKF profile, or previews a local bundle
 against current trusted inputs. No SQL/source text, rows, parameter values,

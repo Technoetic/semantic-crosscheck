@@ -152,3 +152,7 @@ Reaching a result or node cap, timeout, call limit, error or failed final deleti
 incomplete and keeps every already verified core. A duplicate-axiom guard prevents enumeration. These additions
 preserve the original consistency failure and first-core status/minimality/uniqueness, and do not claim a smallest
 explanation, independent certification or automatic repair.
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).
+
+Since v0.61.0: with `--jena`, `--subset-acceptance` also emits `reason:subset:jena:<group>` (pySHACL's accepted set must be a subset of Jena's accepted set; reference-only acceptance is disclosed in `not_proven`).

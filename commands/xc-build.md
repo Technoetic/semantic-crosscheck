@@ -106,3 +106,5 @@ views: they are rewritten on every run.
   not exist in the database; with `[data_rules]` and `views = true` also an invalid rule file or a rule
   whose constants do not suit its column types. Exit code 3: no connection, PostgreSQL older than 17, a
   source table the check role cannot read, or an output schema it cannot create or use.
+
+Since v0.61.0: the common `--universe ID` option runs this stage for one configured `[universes.<id>]` selection (inherited option overrides applied; `inputs.universe` recorded).

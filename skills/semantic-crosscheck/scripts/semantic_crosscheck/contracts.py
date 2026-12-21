@@ -341,6 +341,26 @@ def _collect_gold_declarations(cfg: Any, out: dict[str, str], gold_paths: dict[s
         gold_paths[gold.id] = rel_sql
 
 
+def _collect_astra_declarations(cfg: Any, out: dict[str, str]) -> None:
+    """v0.61.0: decisions/claims/universes tokens appear only when those tables are configured, so a
+    configuration without them keeps the exact v0.60.0 lock document and digest."""
+    from . import astra_spec
+    decisions = getattr(cfg, "decisions", None) or {}
+    if decisions:
+        out["astra.decisions"] = astra_spec.decisions_digest(decisions)
+        selections = astra_spec.decision_selections(cfg)
+        if selections:
+            out["astra.decisions.selections"] = astra_spec._sha(sorted(selections))
+    prior = getattr(cfg, "prior_insights", None) or []
+    findings = getattr(cfg, "findings", None) or []
+    sources = getattr(cfg, "claim_sources", None) or []
+    if prior or findings:
+        out["astra.claims"] = astra_spec.claims_digest(prior, findings, sources)
+    universes = getattr(cfg, "universes", None) or {}
+    if universes:
+        out["astra.universes"] = astra_spec.universes_digest(cfg)
+
+
 def build_lock(cfg: Any) -> dict[str, Any]:
     """Compute a deterministic, SQL-free specification lock document for cfg."""
     declarations: dict[str, str] = {}
@@ -351,6 +371,7 @@ def build_lock(cfg: Any) -> dict[str, Any]:
     _collect_shape_declarations(cfg, declarations)
     _collect_measure_and_ontology(cfg, declarations)
     _collect_gold_declarations(cfg, declarations, gold_paths)
+    _collect_astra_declarations(cfg, declarations)
 
     ordered_decls = {k: declarations[k] for k in sorted(declarations)}
     ordered_paths = {k: gold_paths[k] for k in sorted(gold_paths)}

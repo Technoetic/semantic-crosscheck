@@ -558,7 +558,7 @@ def validate_editions(raw, claims: list) -> list:
     return out
 
 
-def claims_digest(prior_insights: list, findings: list, sources: list, editions: list = ()) -> str:
+def claims_digest(prior_insights: list, findings: list, sources: list, editions: list | tuple = ()) -> str:
     extended = bool(editions) or any(claim_extended(c) for c in (*prior_insights, *findings))
 
     def item(c: Claim) -> dict:

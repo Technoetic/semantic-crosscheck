@@ -17,3 +17,10 @@ Root owns `skills/semantic-crosscheck/scripts/sxc.py`, top-level README/CHANGELO
 ## Acceptance
 
 Default unit/available integration checks retain behavior. New features have red-to-green regression evidence and real optional-runtime tests. Strict schema parsing, limits, duplicate JSON keys/nonfinite numbers, unknown/unsupported claims, failures, empty/vacuous scope and secret/path non-disclosure are tested. New CLI help/docs agree. Independent final review reruns targeted checks; whole suite, compilation, leak scan and clean local integration are completed. No remote push/release without the later deployment request.
+
+## v0.62.0 command index
+
+- `report-audit --config FILE --out DIR` — Meta-Audit T1-T4 ([report-meta-audit.md](report-meta-audit.md)); mutation harness `tools/report_mutation_check.py`.
+- `challenge build|verify|manifest --config FILE --out DIR [--catalog SNAPSHOT.json]` and `signature --config FILE --catalog SNAPSHOT.json --out DIR [--gold ID] [--write-lock FILE]` ([challenge-contract.md](challenge-contract.md)).
+- `pairs --config FILE --out DIR`, plus `report --pair-check`, `verify --challenge FILE`, `report --challenge-check FILE`, `guardrail commit --challenge FILE` ([pair-source-binding.md](pair-source-binding.md)).
+- Offline history operations: `knowledge-evolution --history` (`withdraw_spec`, `supersede_spec`).

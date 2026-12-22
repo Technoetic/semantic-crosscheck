@@ -355,7 +355,11 @@ def _collect_astra_declarations(cfg: Any, out: dict[str, str]) -> None:
     findings = getattr(cfg, "findings", None) or []
     sources = getattr(cfg, "claim_sources", None) or []
     if prior or findings:
-        out["astra.claims"] = astra_spec.claims_digest(prior, findings, sources)
+        editions = getattr(cfg, "claim_editions", None)
+        out["astra.claims"] = astra_spec.claims_digest(
+            prior, findings, sources, editions if isinstance(editions, list) else [])
+    elif getattr(cfg, "claim_editions", None):
+        out["astra.claims"] = astra_spec.claims_digest(prior, findings, sources, cfg.claim_editions)
     universes = getattr(cfg, "universes", None) or {}
     if universes:
         out["astra.universes"] = astra_spec.universes_digest(cfg)

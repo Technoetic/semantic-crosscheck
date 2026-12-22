@@ -398,3 +398,24 @@ has exactly one of `doi` (bare `10.…/…`), `url` (`https://`) or `artifact` (
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `exclude` | list of strings | `[]` | Extra fnmatch patterns for the repository census (`census` diagnostic); fixtures and generated outputs are excluded by default. |
+
+## `[challenge]` (since v0.62.0, opt-in)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `spec` | string | required | Configuration-relative path of the pinned `challenge.toml` (no traversal or links). |
+| `sha256` | string | required | 64 lowercase hexadecimal digits of the challenge spec bytes. `verify --challenge` refuses a different file with exit 2. |
+
+`challenge.toml` (`schema_version = 1`) declares `allowed_assumptions` (subset of the report assumption codes), `[[dependencies]]` (`name` from the closed dependency list, optional `version` and `sha256`), and `[[statement.gold]]` (`id`, `key`, `columns = [{name, type, nullable}]`, optional `member_map`). Keys and values other than these are configuration errors.
+
+## `[pairs]` (since v0.62.0, opt-in)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `bind` | boolean | `false` | When true, stages write `<stage>/source.json` (`sxc-source-id/v1`) and downstream `reason`/`cube`/`verify` refuse to start (exit 2) on a missing or mismatched predecessor `source_id`. |
+
+Without `[pairs]` nothing is written or checked.
+
+## Claims history fields (since v0.62.0, opt-in)
+
+`[[prior_insights]]` / `[[findings]]` accept optional `status` (`active` | `withdrawn` | `superseded`, default `active`), `status_reason` and `retraction_url` (both required for `withdrawn`; URL must be `https://`), `superseded_by` (an existing active claim id, no cycles) and `edition` (non-empty label). `[[claims.editions]]` entries take `claim`, `edition` (1..n contiguous per claim), `source` (`[[claims.sources]]` id), optional `supersedes` (an earlier edition), `namespace`, `gap_reason` (required for a withdrawn claim) and `fix_note`. Prose and URLs are hashed only in results.

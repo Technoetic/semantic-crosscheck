@@ -206,6 +206,15 @@ def run(cfg, args, out: Path) -> Result:
     if force_deployed and cfg.verify.gold_lineage is None:
         raise StageError("verify --check-deployed requires [verify.gold_lineage] (ddl and base_tables) in crosscheck.toml",
                          EXIT_CONFIG)
+    challenge_raw = None
+    challenge_path = getattr(args, "challenge", None)
+    if challenge_path:
+        from . import challenge_contract
+        if cfg.challenge is None:
+            raise StageError("verify --challenge requires [challenge] (spec and sha256) in crosscheck.toml", EXIT_CONFIG)
+        challenge_raw = challenge_contract._read_spec_bytes(Path(challenge_path))
+        if hashlib.sha256(challenge_raw).hexdigest() != cfg.challenge.sha256:
+            raise StageError("verify --challenge: challenge file sha256 does not match [challenge] sha256", EXIT_CONFIG)
     mutate.selected(cfg)
     require_stage(out, "cube")
     model = _model(out)
@@ -218,6 +227,16 @@ def run(cfg, args, out: Path) -> Result:
         conn.close()
     v.scope()
     v.res.evidence = v.evidence_object()
+    if challenge_raw is not None:
+        from . import challenge_contract
+        spec = challenge_contract.parse_challenge(challenge_raw, cfg)
+        inputs = v.res.inputs if isinstance(v.res.inputs, dict) else {}
+        v.res.add("challenge:sources", "pass", "challenge",
+                  challenge_sha256=hashlib.sha256(challenge_raw).hexdigest(),
+                  config_sha256=str(inputs.get("config_sha256", "")),
+                  gold_sha256=str(inputs.get("gold_sha256", "")))
+        st = challenge_contract.verify_statement_check(cfg, spec, v.res.to_dict())
+        v.res.add("challenge:statement", st.pop("status"), "challenge", **st)
     v.res.next_safe_action = _next_action(v.res)
     return v.res
 

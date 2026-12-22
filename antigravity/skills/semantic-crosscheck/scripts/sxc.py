@@ -7,7 +7,7 @@ Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counter
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
 sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
 contracts, self-audit, morph-kgc, odcs, pgvector-defaults, decisions, claims, universes, census, impact,
-error-report, guardrail, constant-sensitivity.
+error-report, guardrail, constant-sensitivity, report-audit, challenge, signature, pairs.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -91,14 +91,20 @@ STAGES = {
     "error-report": "error_report",
     "guardrail": "flashprove",
     "constant-sensitivity": "constant_sensitivity",
+    "report-audit": "report_audit",
+    "challenge": "challenge_contract",
+    "signature": "signature",
+    "pairs": "pair_binding",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
                 "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs",
-                "decisions", "claims", "universes", "census", "impact", "guardrail", "constant-sensitivity"}
+                "decisions", "claims", "universes", "census", "impact", "guardrail", "constant-sensitivity",
+                "report-audit", "challenge", "signature", "pairs"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
                      "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit",
                      "morph-kgc", "odcs", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact",
-                     "error-report", "guardrail", "constant-sensitivity"}
+                     "error-report", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature",
+                     "pairs"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -255,6 +261,9 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="caller-enforced override: force verify.gold_observation = 'require' regardless of crosscheck.toml")
     s.add_argument("--check-deployed", action="store_true",
                    help="caller-enforced override: force verify.gold_lineage.check_deployed = true regardless of crosscheck.toml; fails with config error if [verify.gold_lineage] is absent")
+    s.add_argument("--challenge", default=None, metavar="FILE",
+                   help="opt-in challenge.toml FILE: its sha256 must match [challenge] sha256 before verify starts, and "
+                        "verify adds challenge:sources and challenge:statement checks")
 
     s = sub.add_parser("report", parents=[common], help="summarise every stage result into report.md and report.json")
     s.add_argument("--require-doctor", action="store_true",
@@ -274,6 +283,11 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--guardrail-check", default=None, metavar="FILE",
                    help="opt-in guardrail receipt FILE: verify the commit, receipt and current stage results agree "
                         "(guardrail:receipt)")
+    s.add_argument("--pair-check", action="store_true",
+                   help="opt-in: attach the paired artifact source_id summary (pair:source_binding) to report.json")
+    s.add_argument("--challenge-check", default=None, metavar="FILE",
+                   help="opt-in challenge result.json FILE: attach its challenge:statement/assumptions/dependencies/"
+                        "manifest/sources summary (challenge:summary) to report.json")
 
     s = sub.add_parser("cube-install", parents=[common], help="install the pinned Cube adapter (npm ci --ignore-scripts + SHA-256-pinned native module)")
     s.add_argument("--home", default="", help="install directory (default: per-user cache, or SXC_CUBE_HOME); the other "
@@ -406,8 +420,10 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     mode.add_argument("--import-preview", metavar="DIR", help="preview only; never apply imported definitions")
     s.add_argument("--select", action="append", default=[], metavar="GOLD_ID", help="explicit selected Gold ID (repeatable, export only)")
 
-    sub.add_parser("knowledge-evolution", parents=[common], allow_abbrev=False,
-                   help="replay five fixed offline synthetic source-contract checkpoints; no engines")
+    kv = sub.add_parser("knowledge-evolution", parents=[common], allow_abbrev=False,
+                        help="replay fixed offline synthetic source-contract checkpoints; no engines")
+    kv.add_argument("--history", action="store_true",
+                    help="replay the v0.62.0 withdraw_spec and supersede_spec history provenance checkpoints")
 
     s = sub.add_parser("expect", parents=[common], help="run the gold queries and Cube on a dedicated fixture database and compare "
                                                        "both with the literal expected rows of [[gold.expect]]")
@@ -500,11 +516,34 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
     s.add_argument("--only", default=None, metavar="LIST", help="commit scope: comma-separated verify --only stages")
     s.add_argument("--gold", action="append", default=None, metavar="ID", help="commit scope: gold id (repeatable)")
     s.add_argument("--operators", default=None, metavar="LIST", help="commit scope: comma-separated mutation operators")
+    s.add_argument("--challenge", default=None, metavar="FILE",
+                   help="commit: bind the sha256 of challenge FILE into the commitment")
 
     s = sub.add_parser("constant-sensitivity", parents=[common], allow_abbrev=False,
                        help="PFE altered-constant case plan: extract config constants and classify gold SQL sensitivity")
     s.add_argument("--cases", type=int, default=4, metavar="N",
                    help="deterministic straddling cases per constant, 1..64 (default: 4)")
+
+    sub.add_parser("report-audit", parents=[common], allow_abbrev=False,
+                   help="openai-bsd Meta-Audit: re-derive report.json/report.md from trusted stage results (T1-T4)")
+
+    s = sub.add_parser("challenge", parents=[common], allow_abbrev=False,
+                       help="openai-bsd independent challenge contract: build expected statement or verify artifacts")
+    s.add_argument("action", nargs="?", choices=["build", "verify", "manifest"], default="verify",
+                   help="build: write challenge.json and manifest; verify (default): check artifacts; manifest: re-snapshot")
+    s.add_argument("--catalog", default=None, metavar="SNAPSHOT.json",
+                   help="optional observed catalog snapshot for gold elaborated signature comparison")
+
+    s = sub.add_parser("signature", parents=[common], allow_abbrev=False,
+                       help="fully elaborated statement signature comparison (gold vs Cube) with closed diff_kind")
+    s.add_argument("--catalog", default=None, metavar="SNAPSHOT.json",
+                   help="observed catalog snapshot JSON (schema_version 1); missing leaves signature:elaborated not_run")
+    s.add_argument("--gold", default=None, metavar="ID", help="limit to one gold query id")
+    s.add_argument("--write-lock", default=None, metavar="FILE",
+                   help="write the sxc-signature-lock/v1 signature digests to FILE")
+
+    sub.add_parser("pairs", parents=[common], allow_abbrev=False,
+                   help="check paired artifact source_id binding and artifact digests on disk (diagnostic)")
     return p
 
 
@@ -556,7 +595,7 @@ def _summary(res: Result, path, quiet: bool) -> str:
     standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "morph_kgc", "odcs",
                                 "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit",
                                 "decisions", "claims", "universes", "census", "impact", "error_report", "guardrail",
-                                "constant_sensitivity"}
+                                "constant_sensitivity", "report_audit", "challenge", "signature", "pairs"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
     if standalone:
@@ -772,7 +811,8 @@ def _diagnostic_output(args):
     if args.out:
         return Path(args.out)
     if args.stage in ("grain", "contracts", "self-audit", "odcs", "decisions", "claims", "universes", "census",
-                      "impact", "guardrail", "constant-sensitivity"):
+                      "impact", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature",
+                      "pairs"):
         return (Path(args.config).parent if args.config else Path.cwd()) / ".sxc"
     return Path.cwd() / ".sxc"
 
@@ -1230,6 +1270,9 @@ def main(argv=None) -> int:
     path = (_report_write(res, out, cfg) if stage == 'report' else
             _expect_write(res, out, expect_cfg, expect_cfg_sha) if stage == 'expect' else
             _diagnostic_write(res, out, args) if diagnostic_mode else res.write(out))
+    if stage in ("build", "reason", "cube", "verify") and cfg is not None and path is not None:
+        from semantic_crosscheck import pair_binding
+        pair_binding.write_source(cfg, out, stage, res.inputs if isinstance(res.inputs, dict) else inputs)
     print(_summary(res, path, args.quiet))
     return res.exit_code()
 

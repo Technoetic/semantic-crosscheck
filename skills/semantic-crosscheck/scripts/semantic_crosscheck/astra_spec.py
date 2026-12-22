@@ -312,6 +312,31 @@ class Claim:
     id: str
     claim: str
     evidence: list = field(default_factory=list)
+    status: str = "active"       # active | withdrawn | superseded (default active)
+    status_reason: str = ""     # required for withdrawn; never emitted to results (sha256 only)
+    retraction_url: str = ""    # required https:// link for withdrawn; sha256 only in results
+    superseded_by: str = ""     # active claim id replacing this claim (superseded only)
+    edition: str = ""           # optional edition label (e.g. 2026-12-19)
+
+
+@dataclass
+class ClaimEdition:
+    claim: str
+    edition: int
+    source: str                  # [[claims.sources]] id of this edition
+    supersedes: int = 0          # earlier edition number (0 = none)
+    namespace: str = ""          # recorded namespace label; mismatch never silently hidden
+    gap_reason: str = ""         # required for a withdrawn claim's edition (sha256 only)
+    fix_note: str = ""           # optional correction history note
+
+
+CLAIM_STATUSES = ("active", "withdrawn", "superseded")
+CLAIM_EXTENDED_KEYS = ("status", "status_reason", "retraction_url", "superseded_by", "edition")
+
+
+def claim_extended(c: "Claim") -> bool:
+    return (c.status != "active" or bool(c.status_reason) or bool(c.retraction_url)
+            or bool(c.superseded_by) or bool(c.edition))
 
 
 @dataclass(frozen=True)
@@ -382,8 +407,13 @@ def _validate_evidence(kind: str, claim_id: str, raw, sources: dict) -> list:
         if ekind == "url" and not _URL.fullmatch(value):
             _err(f"{iref}.url", "must be an https:// URL")
         if ekind == "artifact":
-            if not (value in _ARTIFACT_BUILTIN or value.startswith("gold:") or re.fullmatch(r"[a-z_][a-z0-9_.-]{0,63}", value)):
-                _err(f"{iref}.artifact", "must be gold:<id>, cube:model, verify:result or a local label")
+            if not (value in _ARTIFACT_BUILTIN or value.startswith("gold:") or value.startswith("claim:")
+                    or re.fullmatch(r"[a-z_][a-z0-9_.-]{0,63}", value)):
+                _err(f"{iref}.artifact", "must be gold:<id>, claim:<id>, cube:model, verify:result or a local label")
+            if value.startswith("claim:") and not re.fullmatch(r"claim:[a-z_][a-z0-9_]{0,62}", value):
+                _err(f"{iref}.artifact", "claim:<id> must name a claim id")
+
+
         name = item.get("id", f"e{i}")
         if not isinstance(name, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", name) or name in seen:
             _err(iref + ".id", "id must be a unique lower-case identifier within the claim")
@@ -411,23 +441,128 @@ def validate_claims(kind: str, raw, sources: dict) -> list:
     out = []
     seen = set()
     singular = "prior_insight" if kind == "prior_insights" else "finding"
+    allowed = {"id", "claim", "evidence", *CLAIM_EXTENDED_KEYS}
     for i, item in enumerate(raw):
         ref = f"{table}[{i}]"
-        if not isinstance(item, dict) or set(item) - {"id", "claim", "evidence"} or not {"id", "claim", "evidence"} <= set(item):
-            _err(ref, "needs id, claim and evidence")
+        if not isinstance(item, dict) or set(item) - allowed or not {"id", "claim", "evidence"} <= set(item):
+            _err(ref, "needs id, claim and evidence (and optional status, status_reason, retraction_url, superseded_by, edition)")
         cid, claim = item["id"], item["claim"]
         if not isinstance(cid, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", cid) or cid in seen:
             _err(ref + ".id", "id must be a unique lower-case identifier")
         seen.add(cid)
         if not isinstance(claim, str) or not claim.strip():
             _err(ref + ".claim", "must be a non-empty string")
-        out.append(Claim(singular, cid, claim, _validate_evidence(table, cid, item["evidence"], sources)))
+        status = item.get("status", "active")
+        if not isinstance(status, str) or status not in CLAIM_STATUSES:
+            _err(ref + ".status", f"status must be one of {CLAIM_STATUSES}")
+        reason = item.get("status_reason", "")
+        if not isinstance(reason, str):
+            _err(ref + ".status_reason", "must be a string")
+        if status == "withdrawn" and not reason.strip():
+            _err(ref + ".status_reason", "a withdrawn claim needs a non-empty gap explanation")
+        url = item.get("retraction_url", "")
+        if not isinstance(url, str):
+            _err(ref + ".retraction_url", "must be a string")
+        if status == "withdrawn" and not _URL.fullmatch(url):
+            _err(ref + ".retraction_url", "a withdrawn claim needs an https:// retraction link")
+        if url and not _URL.fullmatch(url):
+            _err(ref + ".retraction_url", "must be an https:// URL")
+        superseded_by = item.get("superseded_by", "")
+        if not isinstance(superseded_by, str):
+            _err(ref + ".superseded_by", "must be a claim id")
+        if status == "superseded" and not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", superseded_by):
+            _err(ref + ".superseded_by", "a superseded claim needs the id of an active replacement claim")
+        if superseded_by and not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", superseded_by):
+            _err(ref + ".superseded_by", "must be a claim id")
+        edition = item.get("edition", "")
+        if not isinstance(edition, str):
+            _err(ref + ".edition", "must be a string")
+        if "edition" in item and not edition.strip():
+            _err(ref + ".edition", "must be a non-empty edition label")
+        out.append(Claim(singular, cid, claim, _validate_evidence(table, cid, item["evidence"], sources),
+                         status, reason, url, superseded_by, edition))
     return out
 
 
-def claims_digest(prior_insights: list, findings: list, sources: list) -> str:
+def validate_claim_graph(claims: list) -> None:
+    """superseded_by must resolve to an existing active claim without cycles (exit 2 otherwise)."""
+    by_id = {c.id: c for c in claims}
+    for c in claims:
+        if not c.superseded_by:
+            continue
+        ref = f"{c.kind}s[{c.id}].superseded_by"
+        target = by_id.get(c.superseded_by)
+        if target is None:
+            _err(ref, f"unknown claim {c.superseded_by!r}")
+        if target.id == c.id:
+            _err(ref, "a claim cannot supersede itself")
+        if target.status != "active":
+            _err(ref, "the replacement claim must be active")
+        seen = {c.id}
+        cursor = target
+        while cursor.superseded_by:
+            if cursor.superseded_by in seen:
+                _err(ref, "superseded_by cycle")
+            seen.add(cursor.id)
+            cursor = by_id[cursor.superseded_by]
+
+
+def validate_editions(raw, claims: list) -> list:
+    """Parse ``[[claims.editions]]``: contiguous 1..n per claim, valid supersedes links, gap_reason for withdrawn."""
+    if not isinstance(raw, list):
+        _err("claims.editions", "must be an array of tables ([[claims.editions]])")
+    by_id = {c.id: c for c in claims}
+    allowed = {"claim", "edition", "source", "supersedes", "namespace", "gap_reason", "fix_note"}
+    out = []
+    seen = set()
+    per_claim: dict[str, list[int]] = {}
+    for i, item in enumerate(raw):
+        ref = f"claims.editions[{i}]"
+        if not isinstance(item, dict) or set(item) - allowed or not {"claim", "edition", "source"} <= set(item):
+            _err(ref, "needs claim, edition and source (and optional supersedes, namespace, gap_reason, fix_note)")
+        cid, num, source = item["claim"], item["edition"], item["source"]
+        if not isinstance(cid, str) or cid not in by_id:
+            _err(ref + ".claim", "must name a declared claim id")
+        if isinstance(num, bool) or not isinstance(num, int) or num < 1:
+            _err(ref + ".edition", "must be an integer >= 1")
+        if not isinstance(source, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", source):
+            _err(ref + ".source", "must be a [[claims.sources]] id")
+        if (cid, num) in seen:
+            _err(ref + ".edition", "edition numbers must be unique within a claim")
+        seen.add((cid, num))
+        supersedes = item.get("supersedes", 0)
+        if isinstance(supersedes, bool) or not isinstance(supersedes, int) or supersedes < 0:
+            _err(ref + ".supersedes", "must be an earlier edition number")
+        if supersedes and supersedes >= num:
+            _err(ref + ".supersedes", "must name an earlier edition")
+        namespace = item.get("namespace", "")
+        gap = item.get("gap_reason", "")
+        fix = item.get("fix_note", "")
+        for key, value in (("namespace", namespace), ("gap_reason", gap), ("fix_note", fix)):
+            if not isinstance(value, str):
+                _err(f"{ref}.{key}", "must be a string")
+        if "gap_reason" in item and not gap.strip():
+            _err(ref + ".gap_reason", "must be a non-empty gap explanation")
+        out.append(ClaimEdition(cid, num, source, supersedes, namespace, gap, fix))
+        per_claim.setdefault(cid, []).append(num)
+    for cid, numbers in per_claim.items():
+        if sorted(numbers) != list(range(1, len(numbers) + 1)):
+            _err(f"claims.editions[{cid}]", "edition numbers must be contiguous 1..n")
+        for row in out:
+            if row.claim == cid and row.supersedes and row.supersedes not in numbers:
+                _err(f"claims.editions[{cid}]", "supersedes must name an existing earlier edition")
+    for cid in per_claim:
+        claim = by_id[cid]
+        if claim.status == "withdrawn" and not any(r.claim == cid and r.gap_reason for r in out):
+            _err(f"claims.editions[{cid}]", "a withdrawn claim's edition needs a non-empty gap_reason")
+    return out
+
+
+def claims_digest(prior_insights: list, findings: list, sources: list, editions: list | tuple = ()) -> str:
+    extended = bool(editions) or any(claim_extended(c) for c in (*prior_insights, *findings))
+
     def item(c: Claim) -> dict:
-        return {
+        payload = {
             "id": c.id,
             "claim_sha256": _sha_text(c.claim),
             "evidence": [
@@ -447,11 +582,30 @@ def claims_digest(prior_insights: list, findings: list, sources: list) -> str:
                 for e in c.evidence
             ],
         }
-    return _sha({
+        if extended:
+            payload.update({
+                "status": c.status,
+                "status_reason_sha256": _sha_text(c.status_reason) if c.status_reason else "",
+                "retraction_url_sha256": _sha_text(c.retraction_url) if c.retraction_url else "",
+                "superseded_by": c.superseded_by,
+                "edition": c.edition,
+            })
+        return payload
+
+    payload = {
         "prior_insights": [item(c) for c in prior_insights],
         "findings": [item(c) for c in findings],
         "sources": [{"id": s.id, "file_sha256": _sha_text(s.path), "sha256": s.sha256} for s in sources],
-    })
+    }
+    if extended:
+        payload["editions"] = [
+            {"claim": r.claim, "edition": r.edition, "source_sha256": _sha_text(r.source),
+             "supersedes": r.supersedes, "namespace_sha256": _sha_text(r.namespace) if r.namespace else "",
+             "gap_reason_sha256": _sha_text(r.gap_reason) if r.gap_reason else "",
+             "fix_note_sha256": _sha_text(r.fix_note) if r.fix_note else ""}
+            for r in editions
+        ]
+    return _sha(payload)
 
 
 def _read_source(cfg, source: ClaimSource) -> tuple[bytes | None, str]:
@@ -569,7 +723,15 @@ def claims_lock_document(cfg, out, artifacts: dict) -> dict:
             rows.append(row)
     body = {"format": CLAIMS_LOCK_FORMAT, "schema_version": 1, "claims": sorted(
         rows, key=lambda r: (r["claim_id"], r["evidence_id"])), "claims_digest": claims_digest(
-        cfg.prior_insights, cfg.findings, cfg.claim_sources)}
+        cfg.prior_insights, cfg.findings, cfg.claim_sources, getattr(cfg, "claim_editions", ()) or ())}
+    editions = getattr(cfg, "claim_editions", ()) or ()
+    if editions:
+        body["editions"] = [
+            {"claim": r.claim, "edition": r.edition, "source": r.source, "supersedes": r.supersedes,
+             "namespace": r.namespace, "gap_reason_sha256": _sha_text(r.gap_reason) if r.gap_reason else "",
+             "fix_note_sha256": _sha_text(r.fix_note) if r.fix_note else ""}
+            for r in sorted(editions, key=lambda x: (x.claim, x.edition))
+        ]
     return {**body, "lock_sha256": _sha(body)}
 
 
@@ -599,6 +761,97 @@ def prepare_claims(args, out):
     for label, value in (("--write-lock", write), ("--lock", lock)):
         if value is not None and not str(value).strip():
             raise StageError(f"claims: {label} needs a file path", EXIT_CONFIG)
+
+
+def _history_checks(res: Result, cfg, claims: list, editions: list, locked: dict | None) -> None:
+    """v0.62.0 history provenance checks (only when status or edition fields are configured)."""
+    by_id = {c.id: c for c in claims}
+    active = sorted(c.id for c in claims if c.status == "active")
+    withdrawn = sorted(c.id for c in claims if c.status == "withdrawn")
+    superseded = sorted(c.id for c in claims if c.status == "superseded")
+    problems = []
+    for c in claims:
+        if c.status not in CLAIM_STATUSES:
+            problems.append(c.id)
+        elif c.status == "withdrawn" and (not c.status_reason.strip() or not _URL.fullmatch(c.retraction_url)):
+            problems.append(c.id)
+        elif c.status == "superseded":
+            target = by_id.get(c.superseded_by)
+            if target is None or target.id == c.id or target.status != "active":
+                problems.append(c.id)
+    for c in claims:
+        if not c.superseded_by or c.id in problems:
+            continue
+        seen, cursor = {c.id}, by_id.get(c.superseded_by)
+        while cursor is not None and cursor.superseded_by:
+            if cursor.id in seen or cursor.superseded_by not in by_id:
+                problems.append(c.id)
+                break
+            seen.add(cursor.id)
+            cursor = by_id[cursor.superseded_by]
+    res.add("claims:status", "fail" if problems else "pass", "prior_insights",
+            active_count=len(active), withdrawn_count=len(withdrawn), superseded_count=len(superseded),
+            withdrawn_ids=withdrawn[:10], superseded_ids=superseded[:10], invalid_ids=sorted(set(problems))[:10],
+            status_reason_sha256=sorted(_sha_text(c.status_reason) for c in claims if c.status_reason),
+            retraction_url_sha256=sorted(_sha_text(c.retraction_url) for c in claims if c.retraction_url))
+    source_ids = {s.id for s in cfg.claim_sources}
+    numbers: dict[str, list[int]] = {}
+    for row in editions:
+        numbers.setdefault(row.claim, []).append(row.edition)
+    missing_prev, gap_missing, supersedes_bad = set(), set(), 0
+    for cid, nums in numbers.items():
+        if sorted(nums) != list(range(1, len(nums) + 1)):
+            supersedes_bad += 1
+    for row in editions:
+        if row.supersedes and row.supersedes not in numbers.get(row.claim, []):
+            supersedes_bad += 1
+        if row.source not in source_ids:
+            missing_prev.add(row.claim)
+    for c in claims:
+        if c.status == "withdrawn" and not any(r.claim == c.id and r.gap_reason for r in editions):
+            gap_missing.add(c.id)
+    lock_editions = (locked or {}).get("editions")
+    if isinstance(lock_editions, list):
+        current = {(r.claim, r.edition, r.source) for r in editions}
+        for row in lock_editions:
+            if not isinstance(row, dict):
+                continue
+            key = (row.get("claim"), row.get("edition"), row.get("source"))
+            if isinstance(key[0], str) and isinstance(key[1], int) and isinstance(key[2], str) and key not in current:
+                missing_prev.add(key[0])
+    namespace = getattr(cfg.source, "output_schema", "")
+    mismatch_rows = [r for r in editions if r.namespace and r.namespace != namespace]
+    revisions_fail = bool(missing_prev or gap_missing or supersedes_bad)
+    res.add("claims:revisions", "fail" if revisions_fail else "pass", "claims.editions",
+            editions=len(editions), claim_editions=len(numbers), supersedes_links=sum(1 for r in editions if r.supersedes),
+            previous_edition_missing=len(missing_prev), previous_edition_missing_ids=sorted(missing_prev)[:10],
+            gap_reason_missing=len(gap_missing), gap_reason_missing_ids=sorted(gap_missing)[:10],
+            supersedes_invalid=supersedes_bad, namespace_mismatch_count=len(mismatch_rows),
+            namespace_mismatch_ids=sorted({r.claim for r in mismatch_rows})[:10],
+            fix_note_count=sum(1 for r in mismatch_rows if r.fix_note),
+            gap_reason_sha256=sorted(_sha_text(r.gap_reason) for r in editions if r.gap_reason),
+            needs_confirmation=bool(mismatch_rows))
+    if gap_missing:
+        res.not_proven.append(f"claims:revisions: {len(gap_missing)} withdrawn claim edition(s) lack a gap_reason")
+    if mismatch_rows:
+        res.not_proven.append(f"claims:revisions: {len(mismatch_rows)} edition(s) record a namespace different from "
+                              "the current output schema (namespace_mismatch); not silently hidden")
+    retired = {c.id for c in claims if c.status in ("withdrawn", "superseded")}
+    refs: set[str] = set()
+    for _ref, value in _decision_selections(cfg):
+        did = value.split(".", 1)[0]
+        if did in retired:
+            refs.add(did)
+    for c in claims:
+        for ev in c.evidence:
+            if ev.kind == "artifact" and ev.value.startswith("claim:"):
+                target = ev.value.split(":", 1)[1]
+                if target in retired:
+                    refs.add(target)
+    res.add("claims:withdrawn_ref", "fail" if refs else "pass", "prior_insights",
+            references=len(refs), withdrawn_refs=sorted(refs)[:10])
+    if refs:
+        res.not_proven.append(f"claims:withdrawn_ref: {len(refs)} reference(s) point at withdrawn or superseded claims")
 
 
 def run_claims(cfg, args, out) -> Result:
@@ -699,6 +952,9 @@ def run_claims(cfg, args, out) -> Result:
                 **( {"reason": a_reason} if a_reason else {} ))
         if a_status == "not_run":
             res.not_proven.append(f"claims:artifact: {a_reason}; artifact hashes are not proven against a claims lock")
+    editions = getattr(cfg, "claim_editions", ()) or ()
+    if editions or any(claim_extended(c) for c in claims):
+        _history_checks(res, cfg, claims, editions, locked)
     write_lock = getattr(args, "write_lock", None)
     if write_lock:
         doc = claims_lock_document(cfg, out, artifacts)

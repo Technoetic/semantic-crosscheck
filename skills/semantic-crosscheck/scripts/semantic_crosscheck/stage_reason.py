@@ -61,6 +61,7 @@ from pathlib import Path
 
 from . import db, ident, naming, owl, owl_explain, owl_profile, owl_witness, pyshacl_gold, shacl_check, shapes, stage_build
 from . import astrea, elk, oops, owlrl, rdf_ontology, shacl_corpus
+from . import pair_binding
 from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError, require_stage
 
 PARTS = ("shacl", "owl")
@@ -114,6 +115,7 @@ def run(cfg, args, out: Path) -> Result:
         raise StageError("--owlrl requires a configured [ontology] hierarchy", EXIT_CONFIG)
     if getattr(args, "jena", False) and "shacl" not in only:
         raise StageError("--jena requires SHACL checks: include shacl in --only", EXIT_CONFIG)
+    pair_binding.require_pairs(cfg, out, "reason")
     build = require_stage(out, "build")
     planned, skipped = shacl_check.plan(cfg) if "shacl" in only else ([], {})
     pairs = shacl_check.pair_plan(cfg) if "shacl" in only and cfg.verify.shacl_pairs else []

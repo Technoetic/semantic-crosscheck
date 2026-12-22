@@ -10,11 +10,13 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 
-from . import config, expect, knowledge_sources, provenance, report
+from . import astra_spec, config, expect, knowledge_sources, provenance, report
 from .result import EXIT_CONFIG, Result, StageError, inputs_fingerprint
 
 _SCHEMA = 'sxc/knowledge-evolution-fixture/v1'
 _OPERATIONS = ('normal', 'change_spec', 'delete_spec', 'restore_spec', 'retire_case')
+# v0.62.0 history provenance operations (replayed by evaluate_history; the original five stay unchanged).
+HISTORY_OPERATIONS = ('withdraw_spec', 'supersede_spec')
 _ORACLE = (
     ('T0', 'current', 'pass', 'pass'),
     ('T1', 'changed', 'not_run', 'pass'),
@@ -144,6 +146,139 @@ def _observe(root):
     return observations
 
 
+def _history_base() -> str:
+    pin = hashlib.sha256(_RAW).hexdigest()
+    return _BASE + f'''
+[claims]
+sources = [{{ id = "ed1", file = "definition.md", sha256 = "{pin}" }}]
+[[prior_insights]]
+id = "p1"
+claim = "fixed synthetic history claim"
+evidence = [{{ id = "e1", artifact = "gold:q01" }}]
+[[claims.editions]]
+claim = "p1"
+edition = 1
+source = "ed1"
+'''
+
+
+def _history_written(root, text: str) -> config.Config:
+    (root / 'definition.md').write_bytes(_RAW)
+    (root / 'query.sql').write_bytes(b'SELECT 1 AS id\n')
+    path = root / 'crosscheck.toml'
+    path.write_text(text, encoding='utf-8', newline='\n')
+    return config.load(path)
+
+
+def _history_observe(root) -> dict:
+    from types import SimpleNamespace as _NS
+    root = Path(root)
+    observed = {'withdraw_spec': {}, 'supersede_spec': {}}
+    try:
+        cfg = _history_written(root, _history_base())
+        receipts = synthetic_receipts(inputs_fingerprint(cfg))
+        before = json.dumps(receipts, sort_keys=True)
+        lock = astra_spec.claims_lock_document(cfg, root / 'unused', {})
+        # withdraw_spec: gap, retraction link and the earlier edition stay readable; dependent stages retire.
+        withdrawn = _history_base().replace(
+            'claim = "fixed synthetic history claim"',
+            'claim = "fixed synthetic history claim"\nstatus = "withdrawn"\n'
+            'status_reason = "the gap is explained"\n'
+            'retraction_url = "https://example.org/retracted"')
+        withdrawn = withdrawn.replace(
+            'edition = 1\nsource = "ed1"\n',
+            'edition = 1\nsource = "ed1"\ngap_reason = "the gap is explained"\n')
+        cfg_w = _history_written(root, withdrawn)
+        res_w = astra_spec.run_claims(cfg_w, _NS(artifacts=[], write_lock=None, lock=None), root / 'out')
+        checks_w = {c.id: c for c in res_w.checks}
+        gap_ok = (checks_w.get('claims:status') is not None and checks_w['claims:status'].status == 'pass'
+                  and checks_w.get('claims:revisions') is not None and checks_w['claims:revisions'].status == 'pass'
+                  and bool(checks_w['claims:status'].detail.get('status_reason_sha256'))
+                  and bool(checks_w['claims:status'].detail.get('retraction_url_sha256'))
+                  and bool(checks_w['claims:revisions'].detail.get('gap_reason_sha256')))
+        stale_w = report.staleness(receipts, inputs_fingerprint(cfg_w), dict(_UNBOUND), dict(_UNBOUND), {})
+        retired = [report.counted_status(report.stage_status(receipts[s]) if s in receipts else 'not_run',
+                                         True, stale_w.get(s)) for s in report.required_stages(cfg_w)]
+        observed['withdraw_spec']['gap_retained'] = gap_ok
+        observed['withdraw_spec']['dependent_retired'] = bool(retired) and all(v == 'not_run' for v in retired)
+        observed['withdraw_spec']['previous_lock_stable'] = (
+            json.dumps(receipts, sort_keys=True) == before
+            and lock.get('lock_sha256') == astra_spec.claims_lock_document(cfg, root / 'unused', {})['lock_sha256'])
+        # supersede_spec: new edition adopted, earlier edition source bytes and hash unchanged.
+        pin = hashlib.sha256(_RAW).hexdigest()
+        superseded = _history_base().replace(
+            'claim = "fixed synthetic history claim"',
+            'claim = "fixed synthetic history claim"\nstatus = "superseded"\nsuperseded_by = "p2"')
+        superseded += '''
+[[prior_insights]]
+id = "p2"
+claim = "replacement synthetic claim"
+evidence = [{ id = "e1", artifact = "gold:q01" }]
+
+[[claims.editions]]
+claim = "p1"
+edition = 2
+source = "ed2"
+supersedes = 1
+'''
+        superseded = superseded.replace(
+            'sources = [{ id = "ed1", file = "definition.md", sha256 = "%s" }]' % pin,
+            'sources = [{ id = "ed1", file = "definition.md", sha256 = "%s" }, '
+            '{ id = "ed2", file = "definition-v2.md", sha256 = "%s" }]' % (pin, pin))
+        (root / 'definition-v2.md').write_bytes(_RAW)
+        cfg_s = _history_written(root, superseded)
+        res_s = astra_spec.run_claims(cfg_s, _NS(artifacts=[], write_lock=None, lock=None), root / 'out')
+        checks_s = {c.id: c for c in res_s.checks}
+        doc_s = astra_spec.claims_lock_document(cfg_s, root / 'out', {})
+        observed['supersede_spec']['new_edition_adopted'] = (
+            checks_s.get('claims:status') is not None and checks_s['claims:status'].status == 'pass'
+            and checks_s.get('claims:revisions') is not None and checks_s['claims:revisions'].status == 'pass'
+            and any(e.get('edition') == 2 and e.get('claim') == 'p1' for e in doc_s.get('editions', [])))
+        observed['supersede_spec']['previous_edition_stable'] = (
+            hashlib.sha256((root / 'definition.md').read_bytes()).hexdigest() == pin
+            and doc_s['claims_digest'] != lock['claims_digest']
+            and json.dumps(receipts, sort_keys=True) == before)
+    except Exception:
+        pass
+    return observed
+
+
+def evaluate_history() -> Result:
+    res = Result('knowledge_evolution')
+    observed = {}
+    try:
+        with tempfile.TemporaryDirectory(prefix='sxc_evolution_history_') as directory:
+            observed = _history_observe(Path(directory))
+    except Exception:
+        observed = {}
+    engine = ''
+    try:
+        engine = provenance.engine_fingerprint()
+    except Exception:
+        observed = {}
+    contracts = (
+        ('withdraw_spec', 'gap_retained'), ('withdraw_spec', 'dependent_retired'),
+        ('withdraw_spec', 'previous_lock_stable'),
+        ('supersede_spec', 'new_edition_adopted'), ('supersede_spec', 'previous_edition_stable'),
+    )
+    for op, contract in contracts:
+        actual = observed.get(op, {}).get(contract)
+        label = 'true' if actual is True else 'false' if actual is False else 'unavailable'
+        status = 'pass' if actual is True else 'error' if actual is None else 'fail'
+        res.add(f'knowledge_evolution:{op}:{contract}', status, '', observed=label)
+    info = {'mode': 'synthetic_history_replay', 'operations': list(HISTORY_OPERATIONS),
+            'engine_sha256': engine, 'engine_state': 'current' if engine else 'unavailable',
+            'checkpoints': len(HISTORY_OPERATIONS), 'contracts': len(res.checks),
+            'passed': sum(c.status == 'pass' for c in res.checks),
+            'engines_executed': 0, 'database_queries': 0, 'model_calls': 0, 'semantic_coverage_measured': False}
+    res.inputs = {'knowledge_evolution': info}
+    res.not_proven = [
+        'Synthetic history replay checks harness behavior only; claim truth and semantic coverage are not measured.',
+        'No database, engine or model execution; no new operational expectation receipt.',
+    ]
+    return res
+
+
 def evaluate():
     """Run exactly the bundled replay and compare to independent literal contracts."""
     res = Result('knowledge_evolution')
@@ -200,4 +335,6 @@ def run(cfg=None, args=None, out=None):
         raise StageError('knowledge-evolution rejects configuration', EXIT_CONFIG)
     if args is not None:
         prepare_run(args, out)
+    if getattr(args, 'history', False):
+        return evaluate_history()
     return evaluate()

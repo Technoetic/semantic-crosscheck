@@ -25,7 +25,8 @@ STRATA = ("top", "mid", "leaf", "leaf_parent", "deep", "shared", "empty")
 CUBE_VERSION = "1.8.41"           # the adapter's package-lock and native hashes are pinned to this release
 PAIR_KEY_CAP = 2000              # keys per V3 pair query (shape_q: the sample and chunk size); the least budget
 TABLES = ("version", "source", "entities", "hierarchies", "shapes", "measures", "ontology", "cube", "verify", "gold",
-          "semantic_preflight", "data_rules", "decisions", "prior_insights", "findings", "claims", "universes", "census")
+          "semantic_preflight", "data_rules", "decisions", "prior_insights", "findings", "claims", "universes", "census",
+          "challenge", "pairs")
 DATA_RULES_KEYS = ("file", "views", "require_examples", "max_export_rows", "max_rule_rows")
 DATA_RULES_MAX_ROWS = 2000000    # upper bound of max_export_rows and max_rule_rows
 EXPECT_SOURCES = ("authored", "captured")
@@ -295,8 +296,43 @@ def _census(raw) -> dict:
 def _claims_sources(raw):
     if not isinstance(raw, dict):
         _err("claims", "must be a table with sources = []")
-    _known_keys(raw, ("sources",), "claims")
+    _known_keys(raw, ("sources", "editions"), "claims")
     return astra_spec.validate_claim_sources(raw.get("sources", []))
+
+
+@dataclass
+class Challenge:
+    """[challenge] (v0.62.0, opt-in): an independently authored challenge spec pinned by file hash."""
+    spec: str = ""              # configuration-relative path of challenge.toml
+    sha256: str = ""            # 64 lowercase hex digits of the pinned spec bytes
+
+
+def _challenge(raw) -> Challenge:
+    _known_keys(raw, ("spec", "sha256"), "challenge")
+    if not isinstance(raw, dict):
+        _err("challenge", "must be a table with spec and sha256")
+    spec = raw.get("spec", "")
+    _relative_file("challenge.spec", spec)
+    pin = raw.get("sha256", "")
+    if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
+        _err("challenge.sha256", "must be 64 lowercase hexadecimal digits")
+    return Challenge(spec=spec, sha256=pin)
+
+
+@dataclass
+class Pairs:
+    """[pairs] (v0.62.0, opt-in): paired artifact source_id cross binding."""
+    bind: bool = False
+
+
+def _pairs(raw) -> Pairs:
+    _known_keys(raw, ("bind",), "pairs")
+    if not isinstance(raw, dict):
+        _err("pairs", "must be a table with bind")
+    bind = raw.get("bind", False)
+    if type(bind) is not bool:
+        _err("pairs.bind", "must be a boolean (true or false)")
+    return Pairs(bind=bind)
 
 
 def _data_rules(raw) -> DataRules:
@@ -334,6 +370,9 @@ class Config:
     claim_sources: list = field(default_factory=list)   # [[claims.sources]] (astra_spec.ClaimSource)
     universes: dict = field(default_factory=dict)       # ASTRA [universes.<id>] (astra_spec.Universe)
     census: dict | None = None                          # [census] exclude patterns
+    claim_editions: list = field(default_factory=list)  # [[claims.editions]] (astra_spec.ClaimEdition)
+    challenge: Challenge | None = None                  # [challenge] pinned independent spec
+    pairs: Pairs | None = None                          # [pairs] source_id cross binding
 
     def entity(self, name: str, ref: str) -> Entity:
         if name not in self.entities:
@@ -619,13 +658,23 @@ def _parse(text: str, p: Path) -> Config:
         cfg.census = _census(raw["census"])
     if "decisions" in raw:
         cfg.decisions = astra_spec.validate_decisions(raw["decisions"])
+    editions_raw = None
     if "claims" in raw:
         cfg.claim_sources = _claims_sources(raw["claims"])
+        editions_raw = raw["claims"].get("editions")
     sources_by_id = {s.id: s for s in cfg.claim_sources}
     if "prior_insights" in raw:
         cfg.prior_insights = astra_spec.validate_claims("prior_insights", raw["prior_insights"], sources_by_id)
     if "findings" in raw:
         cfg.findings = astra_spec.validate_claims("findings", raw["findings"], sources_by_id)
+    all_claims = [*cfg.prior_insights, *cfg.findings]
+    astra_spec.validate_claim_graph(all_claims)
+    if editions_raw is not None:
+        cfg.claim_editions = astra_spec.validate_editions(editions_raw, all_claims)
+    if "challenge" in raw:
+        cfg.challenge = _challenge(raw["challenge"])
+    if "pairs" in raw:
+        cfg.pairs = _pairs(raw["pairs"])
 
     for name, h in raw.get("hierarchies", {}).items():
         ref = f"hierarchies.{name}"

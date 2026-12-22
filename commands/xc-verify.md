@@ -89,6 +89,11 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" verify 
   [design, "Evidence kinds"](../docs/design.md#evidence-kinds).
 - `--only` and `--gold` leave a `not_run` check for every part (`scope:v1` ... `scope:v4`) and every gold
   query (`scope:gold:<id>`) they skip, so a narrowed run exits 1.
+- Since v0.62.0, `--challenge FILE` checks the challenge spec sha256 against `[challenge] sha256` before
+  verification starts (exit 2 on mismatch) and adds `challenge:sources` and `challenge:statement` checks.
+  Related offline diagnostics: `sxc.py challenge build|verify|manifest --config crosscheck.toml --out .sxc`,
+  `sxc.py signature --config crosscheck.toml --catalog catalog.json --out .sxc` and
+  `sxc.py pairs --config crosscheck.toml --out .sxc`.
 - Since 0.43.0, caller-enforced CLI overrides `--require-gold-observation` (forces
   `verify.gold_observation = "require"`) and `--check-deployed` (forces
   `verify.gold_lineage.check_deployed = true`; exits 2 if `[verify.gold_lineage]` is absent from

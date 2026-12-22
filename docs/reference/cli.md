@@ -27,8 +27,8 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `build` | 위반 뷰·계층 폐포 생성 | `--hierarchy NAME` | `build/result.json`, `build/build.sql`, `build/shapes.ttl`, `build/fk_review.sql` |
 | `reason` | SHACL ↔ SQL, OWL 일관성·폐포·분류 대조 | `--only shacl,owl`, `--synthetic-witnesses`, `--shacl-gold`, `--elk`, `--oops`, `--astrea`, `--jena`, `--jena-home DIR`, `--subset-acceptance`, `--owlrl` | `reason/result.json` |
 | `cube` | Cube 모델 생성·시작·검사 | 별도 옵션 없음 | `cube/result.json`, `cube/model/*.yml`, `cube/model.json`, `cube/server.log` |
-| `verify` | V1·V2·V3·V4 검증 | `--only v1,v2,v3,v4`, `--gold ID`, `--require-gold-observation`, `--check-deployed` | `verify/result.json`, `verify/server.log`, `verify/mutants/*/` |
-| `report` | 필수 단계의 실행·최신성·통과 여부 종합 | `--require-doctor`, `--permitted-assumptions LIST`, `--epistemic-audit`, `--spec-lock FILE`, `--failure-attribution`, `--blast-radius OLD_TOML`, `--guardrail-check FILE` | `report/result.json`, `report.md`, `report.json` |
+| `verify` | V1·V2·V3·V4 검증 | `--only v1,v2,v3,v4`, `--gold ID`, `--require-gold-observation`, `--check-deployed`, `--challenge FILE` | `verify/result.json`, `verify/server.log`, `verify/mutants/*/` |
+| `report` | 필수 단계의 실행·최신성·통과 여부 종합 | `--require-doctor`, `--permitted-assumptions LIST`, `--epistemic-audit`, `--spec-lock FILE`, `--failure-attribution`, `--blast-radius OLD_TOML`, `--guardrail-check FILE`, `--pair-check`, `--challenge-check FILE` | `report/result.json`, `report.md`, `report.json` |
 | `cube-install` | 사용자별 고정 Cube 어댑터 설치 | `--home DIR`, `--native-file PATH`, `--force` | `cube_install/result.json`, `cube_install/npm-ci.log`, `cube_install/smoke.log` |
 | `counterexample` | 합성 데이터에서 SQL의 차이·BOM 변환 관계를 검사하고 축소·재현 | `--reference-sql FILE`, `--candidate-sql FILE`, `--metamorphic-sql FILE`, `--mutation-operator NAME`, `--gold-sql FILE`, `--scenario nulls`, `--seed N`, `--max-examples N`, `--max-shrink-steps N`, `--shrink-strategy structured`, `--witness-schema FILE`, `--solver-timeout-ms N`, `--dsn-env NAME`, `--statement-timeout-ms N`, `--constraints FILE`, `--constraint-audit FILE`, `--replay FILE` | `counterexample/result.json`, `counterexample/fixture.json` |
 | `cube-replay` | 고정 합성 데이터를 실제 Cube 원형·변형 모델과 독립 gold SQL로 비교 | `--mutation-operator NAME`, `--allow-scratch-schema`, `--seed N`, `--dsn-env NAME`, `--statement-timeout-ms N`, `--replay FILE` | `cube_replay/result.json`, `cube_replay/fixture.json` |
@@ -50,8 +50,12 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `census` | SpannerCG 스캔 경계: 제외 버킷·이름 충돌·참조 범위(진단) | `--root DIR`, `--include-fixtures` | `census/result.json`, `census/census.json` |
 | `impact` | 두 설정 파일의 blast-radius 영향 범위 역추적 | `--config-new FILE` | `impact/result.json`, `impact/blast_radius.json` |
 | `error-report` | FlashProve 수치 오차 보고: `L∞` 최악 오차 대 자기 기준선(self-drift) | `--spec FILE`; `--config` 불가 | `error_report/result.json` |
-| `guardrail` | FlashProve 가드레일 사전 커밋·실행 영수증 | `commit`·`receipt`(`--receipt FILE`, `--commit FILE`, `--only LIST`, `--gold ID`, `--operators LIST`) | `guardrail/result.json`, `guardrail/receipt.json` |
+| `guardrail` | FlashProve 가드레일 사전 커밋·실행 영수증 | `commit`·`receipt`(`--receipt FILE`, `--commit FILE`, `--only LIST`, `--gold ID`, `--operators LIST`, `--challenge FILE`) | `guardrail/result.json`, `guardrail/receipt.json` |
 | `constant-sensitivity` | PFE altered-constant 변조 사례 계획과 gold SQL 민감도 분류 | `--cases N` | `constant_sensitivity/result.json`, `constant_sensitivity/plan.json` |
+| `report-audit` | openai-bsd Meta-Audit: report.md/report.json을 신뢰한 단계 결과에서 독립 재유도해 T1~T4로 대조(변조 19계열 finding) | 별도 옵션 없음 | `report_audit/result.json` |
+| `challenge` | openai-bsd 독립 challenge 계약: 명세·매니페스트 생성, 산출물 무신뢰 검증 | `build`\|`verify`\|`manifest`(기본 verify), `--catalog SNAPSHOT.json` | `challenge/result.json`, `challenge/challenge.json`, `challenge/challenge.manifest.json` |
+| `signature` | 완전 전개 명세 서명 비교(암묵적 캐스트·별칭·기본값·타입·nullability·key·컬럼 순서) | `--catalog SNAPSHOT.json`, `--gold ID`, `--write-lock FILE` | `signature/result.json` |
+| `pairs` | 짝 아티팩트 `source_id` 교차 바인딩·산출물 다이제스트 검사(진단) | 별도 옵션 없음 | `pairs/result.json` |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.
 
@@ -106,7 +110,7 @@ The first two are standalone diagnostics outside the default report pipeline. Th
 | `shacl-repair` | `--spec FILE`, `--timeout-ms 30000` |
 | `grain` | `--spec FILE`, `--max-rows 100000` |
 | `okf` | Since v0.15.0, metadata only: `--export DIR --select GOLD_ID` (repeatable selection) or `--import-preview DIR`; explicit `--config FILE` required |
-| `knowledge-evolution` | Since v0.15.0, fixed offline synthetic replay: `--out DIR`, `--quiet`; rejects `--config`, accepts no external fixture; no engines |
+| `knowledge-evolution` | Since v0.15.0, fixed offline synthetic replay: `--out DIR`, `--quiet`; rejects `--config`, accepts no external fixture; no engines. Since v0.62.0 `--history` replays `withdraw_spec` and `supersede_spec` |
 | `morph-kgc` | Since v0.56.0, Morph-KGC 2.11.0 RML materialization oracle on fixed synthetic cases. `--rdf-isomorphic` adds RDFC-1.0 and a blank node. `--out DIR`, `--quiet`; rejects `--config`; `SXC_MORPH_KGC_PYTHON`, `not_run` when absent |
 | `pgvector-defaults` | Since v0.59.0 (extended v0.60.0), pgvector 1.0.0 default-change detection from a captured fixture (`--show FILE`, required), lexical WHERE distance-filter scan (`--sql FILE`, repeatable: operators, distance functions, non-materialized CTE aliases), and captured exact-vs-ANN tail-recall and vector boundary audit (`--recall FILE`, `--min-mean-recall FLOAT`, `--min-tail-recall FLOAT`, `--fail-on-warning`). `--out DIR`, `--quiet`; rejects `--config`; no database connection |
 | `odcs` | Since v0.56.0, ODCS v3.2.0 export of `--config` plus datacontract-cli 1.3.0 lint oracle. `--export FILE`, `--require-full-coverage`; `SXC_DATACONTRACT` or PATH, lint `not_run` when absent |
@@ -118,6 +122,10 @@ The first two are standalone diagnostics outside the default report pipeline. Th
 | `error-report` | Since v0.61.0, FlashProve numeric error report (`--spec FILE`); no database connection |
 | `guardrail` | Since v0.61.0, FlashProve guardrail `commit`/`receipt`; `report --guardrail-check FILE` verifies the three-way match |
 | `constant-sensitivity` | Since v0.61.0, PFE altered-constant plan (`--cases N`); no database connection |
+| `report-audit` | Since v0.62.0, openai-bsd Meta-Audit (`--config`, `--out`): independent re-derivation of `report.json`/`report.md` (T1-T4, 19 finding enums); exit 1 on findings, exit 2 on refused view inputs |
+| `challenge` | Since v0.62.0, openai-bsd untrusted export contract (`build`/`verify`/`manifest`, `--catalog FILE`); `verify --challenge FILE`, `report --challenge-check FILE`, `guardrail commit --challenge FILE` |
+| `signature` | Since v0.62.0, fully elaborated statement signature (`--catalog FILE`, `--gold ID`, `--write-lock FILE`); a missing snapshot is `not_run` + `not_proven` |
+| `pairs` | Since v0.62.0, paired artifact `source_id` binding check (`[pairs] bind = true`); `report --pair-check` attaches the summary |
 
 The [offline knowledge evolution diagnostic](../../docs/knowledge-evolution.md)
 checks five fixed source transitions and 26 contracts through actual source and

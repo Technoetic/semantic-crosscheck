@@ -67,6 +67,8 @@ default.
 | `decisions`, `claims`, `universes` (since v0.61.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py decisions --config crosscheck.toml --decisions-md decisions.md`, `sxc.py claims --config crosscheck.toml --write-lock claims.lock`, `sxc.py universes --config crosscheck.toml --out-root universes` |
 | `census`, `impact` (since v0.61.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py census --config crosscheck.toml --root .`, `sxc.py impact --config old.toml --config-new crosscheck.toml` |
 | `error-report`, `guardrail`, `constant-sensitivity` (since v0.61.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py error-report --spec errors.json`, `sxc.py guardrail commit --config crosscheck.toml --receipt commit.json`, `sxc.py constant-sensitivity --config crosscheck.toml --cases 4` |
+| `report-audit` (since v0.62.0) | [xc-report.md](../../xc-report/SKILL.md) | `sxc.py report-audit --config crosscheck.toml --out .sxc` |
+| `challenge`, `signature`, `pairs` (since v0.62.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py challenge verify --config crosscheck.toml --out .sxc`, `sxc.py signature --config crosscheck.toml --catalog catalog.json --out .sxc`, `sxc.py pairs --config crosscheck.toml --out .sxc` |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

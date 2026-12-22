@@ -215,7 +215,7 @@ class CatalogueTest(unittest.TestCase):
         for stage, pattern in rows:
             with self.subTest(pattern=pattern):
                 self.assertIn(stage, STAGE_NAMES)
-                self.assertRegex(skeleton(pattern), r"^[a-z][a-z0-9_]*(?::[a-z0-9_.+\[\]]+)*$")
+                self.assertRegex(skeleton(pattern), r"^[a-z][a-z0-9_]*(?::[A-Za-z0-9_.+\[\]]+)*$")
         self.assertEqual(len(patterns()), len(set(patterns())), "a check id is listed twice")
 
     def test_every_created_check_id_is_catalogued(self):

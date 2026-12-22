@@ -97,7 +97,8 @@ RULES = (
     Rule(("reason",), (("reason", "subset", "jena", "<group>"),),
          "generated", "the fast engine's accepted set checked as a subset of the reference oracle's accepted set "
                       "over one generated shape and data graph (a second engine is not an independent side)"),
-    Rule(("decisions", "claims", "universes", "census", "impact", "error-report", "guardrail", "constant-sensitivity"),
+    Rule(("decisions", "claims", "universes", "census", "impact", "error-report", "guardrail", "constant-sensitivity",
+          "report-audit", "challenge", "signature", "pairs"),
          None,
          "structural", "an optional offline diagnostic contract over local declarations, files or receipts: one side"),
 )

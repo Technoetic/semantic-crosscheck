@@ -56,6 +56,12 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" report 
   tri-state `all_checked_agree`, and since v0.52.0 closed-enum active `tcb_disclosure`). Unknown unwired
   stage directories or unregistered check IDs fail `epistemic:wiring` (exit 1). Default outputs without
   `--epistemic-audit` are unchanged. See [epistemic audit](../docs/epistemic-audit.md).
+- **Pair binding summary (opt-in, since v0.62.0):** pass `--pair-check` to attach the paired artifact
+  `source_id` summary (`pair_check`, check `pair:source_binding`) to `report.json` when `[pairs] bind = true`.
+  `--challenge-check FILE` attaches the five-check challenge summary (`challenge_check`, check
+  `challenge:summary`) from a `challenge/result.json`. Default outputs without these options are unchanged.
+- **Meta-Audit (since v0.62.0):** `sxc.py report-audit --config crosscheck.toml --out .sxc` independently
+  re-derives the report view from trusted stage results (T1-T4) and fails on any closed finding enum.
 - **Contract lock gate (opt-in, since v0.52.0):** pass `--spec-lock FILE` to verify `--config` and
   gold SQL against a specification lock produced by `sxc.py contracts --snapshot FILE` before granting
   `PASS` (`contracts:lock`). Any specification drift or lock integrity failure fails the report (exit 1).

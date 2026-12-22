@@ -17,7 +17,7 @@ from semantic_crosscheck import config, cube_gen, evidence, naming, report, shap
 PACKAGE = catalogue.PACKAGE
 REGISTRY_STAGES = {*report.PIPELINE, "report", "semantic-preflight",
                    "decisions", "claims", "universes", "census", "impact", "error-report", "guardrail",
-                   "constant-sensitivity"}
+                   "constant-sensitivity", "report-audit", "challenge", "signature", "pairs"}
 # Module-level import closure of the expected side of each recomputed row (the module itself left out).
 RECOMPUTED_CLOSURES = {
     "closure_oracle": {"canon", "compare", "constraints", "cube_client", "db", "ident", "naming", "result",

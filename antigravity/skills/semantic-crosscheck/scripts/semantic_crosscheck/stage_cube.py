@@ -29,7 +29,7 @@ import http.client
 import re
 from pathlib import Path
 
-from . import cube_gen, cube_run, db, naming
+from . import cube_gen, cube_run, db, naming, pair_binding
 from .cube_client import CubeError
 from .result import EXIT_CONFIG, Result, StageError, load_result, reset_append_log
 
@@ -185,6 +185,7 @@ def _next_action(res: Result, cfg, cube_names: set[str], out: Path) -> str:
 def run(cfg, args, out: Path) -> Result:
     res = Result("cube")
     cube_dir = Path(out) / "cube"
+    pair_binding.require_pairs(cfg, out, "cube")
     model, notes = generate(cfg)
     cube_gen.write_model(model, cube_dir / "model")
     everything, public = cube_gen.members(model), public_members(model)

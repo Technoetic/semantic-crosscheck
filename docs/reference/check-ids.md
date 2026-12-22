@@ -68,6 +68,11 @@
 | constant-sensitivity | `constant_sensitivity:plan`, `constant_sensitivity:output` | 0.61.0부터: PFE altered-constant 변조 사례 계획(닫힌 5종)과 상수 다이제스트만 기록 |
 | constant-sensitivity | `alter:<kind>:<target>` | 0.61.0부터: `hardcoded_constant`(gold SQL이 대상 열 비교에 원래 상수를 하드코딩 → fail), `sensitive`(pass), `inert_expectation`(하드코딩 질의의 `[[gold.expect]]` 공시) |
 | reason | `reason:subset:jena:<group>` | 0.61.0부터, `reason --jena --subset-acceptance`: 빠른 엔진(pySHACL) 수락 집합 ⊆ 참조 오라클(Jena) 수락 집합. 참조만 수락하는 차이는 공시하며 실패가 아님 |
+| claims | `claims:status`, `claims:revisions`, `claims:withdrawn_ref` | 0.62.0부터(확장 필드가 있을 때만): `active|withdrawn|superseded` 상태·gap 사유·retraction 링크, 연속 판본과 이전 source 보존(`previous_edition_missing`), namespace 불일치(`namespace_mismatch`, `needs_confirmation`), 철회·대체 claim 참조 실패. 산문·URL은 해시만 기록 |
+| pairs | `pair:source_binding`, `pair:artifact_digest`, `pair:legacy` | 0.62.0부터, `[pairs] bind = true`: 짝 아티팩트 `source.json`의 `source_id` 일치, 산출물 바이트 해시 일치, `source.json` 없는 산출물은 `not_run`·`not_proven`(`source_id_absent`)으로 공시 |
+| challenge | `challenge:sources`, `challenge:statement`, `challenge:assumptions`, `challenge:dependencies`, `challenge:manifest`, `challenge:output`, `challenge:summary` | 0.62.0부터: 고정 challenge 해시·입력 지문, 설정에서 독립 계산한 검사 문장과 서명, 허용 가정·의존성 화이트리스트, 의존성 매니페스트 diff. `report --challenge-check`가 다섯 검사 요약을 붙임 |
+| signature | `signature:elaborated`, `signature:mismatch`, `signature:lock` | 0.62.0부터: 완전 전개 명세 서명 비교. `diff_kind` 닫힌 7종(`implicit_cast`, `alias`, `default`, `type`, `nullability`, `key`, `column_order`). 스냅샷 누락은 `not_run`·`not_proven`(`catalog_snapshot_missing`) |
+| report-audit | `meta_audit:T1_names`, `meta_audit:T2_dependencies`, `meta_audit:T3_source`, `meta_audit:T4_numbers` | 0.62.0부터: 신뢰한 단계 결과에서 report 뷰를 독립 재유도해 대조. 닫힌 finding 19계열(예: `ext_project`, `drop_edge`, `rename`, `source_text`, `range`, `cone`, `dominator`)의 건수·논리 id만 기록 |
 
 조기 중단의 `stage`, doctor의 `database`, demo의 `demo:load`, verify의 `v4:suite`, 범위를 나타내는 `scope:*`, 설치의 `cube_install:*`까지 포함한 전체 목록은 [설계 문서의 카탈로그](../../docs/design.md#6-check-catalogue)를 참고합니다.
 

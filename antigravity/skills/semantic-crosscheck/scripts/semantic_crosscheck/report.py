@@ -863,6 +863,25 @@ def run(cfg, args, out: Path) -> Result:
         if failure_attribution_flag:
             summary["failure_attribution"] = epistemic_audit.failure_attribution(
                 summary, results, counted, stale, [{"id": c.id, "status": c.status} for c in res.checks])
+        if getattr(args, "pair_check", False):
+            from . import pair_binding
+            pair_info = pair_binding.report_pair_check(cfg, out)
+            res.add("pair:source_binding", pair_info["status"], "pairs",
+                    comparisons=pair_info.get("comparisons", 0),
+                    mismatched=pair_info.get("mismatched", 0),
+                    mismatched_pairs=pair_info.get("mismatched_pairs", []),
+                    legacy_stages=pair_info.get("legacy_stages", []),
+                    **({} if "reason" not in pair_info else {"reason": pair_info["reason"]}))
+            summary["pair_check"] = pair_info
+            summary["status"] = res.status
+        challenge_check_path = getattr(args, "challenge_check", None)
+        if challenge_check_path:
+            from . import challenge_contract
+            cc = challenge_contract.report_challenge_check(Path(challenge_check_path))
+            status = cc.pop("status")
+            res.add("challenge:summary", status, "challenge", **cc)
+            summary["challenge_check"] = {"status": status, **cc}
+            summary["status"] = res.status
         return summary
 
     def changed():

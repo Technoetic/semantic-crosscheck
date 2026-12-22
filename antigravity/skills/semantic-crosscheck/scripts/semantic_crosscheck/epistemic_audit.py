@@ -41,6 +41,7 @@ PIPELINE_STAGES: tuple[str, ...] = ("doctor", "demo", "build", "reason", "cube",
 KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "boundary_schema",
     "census",
+    "challenge",
     "claims",
     "constant_sensitivity",
     "contracts",
@@ -65,14 +66,17 @@ KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "pgvector_defaults",
     "plan_compare",
     "rdfunit",
+    "report_audit",
     "robot",
     "self_audit",
     "semantic_preflight",
     "shacl_corpus",
     "shacl_repair",
+    "signature",
     "sql_structure",
     "tlp",
     "universes",
+    "pairs",
 })
 
 VERDICT_BASES: tuple[str, ...] = (

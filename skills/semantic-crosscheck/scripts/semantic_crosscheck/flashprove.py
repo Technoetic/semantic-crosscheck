@@ -280,15 +280,24 @@ def _scope(args) -> dict:
     return {"only": _list("only"), "gold": _list("gold"), "operators": _list("operators")}
 
 
-def _commitment(config_sha: str, engine_sha: str, rules_sha: str, safeguard_sha: str, scope: dict) -> str:
-    return _sha({"config_sha256": config_sha, "engine_sha256": engine_sha, "rules_sha256": rules_sha,
-                 "safeguard_spec_sha256": safeguard_sha, "scope": scope})
+def _commitment(config_sha: str, engine_sha: str, rules_sha: str, safeguard_sha: str, scope: dict,
+                challenge_sha: str = "") -> str:
+    payload = {"config_sha256": config_sha, "engine_sha256": engine_sha, "rules_sha256": rules_sha,
+               "safeguard_spec_sha256": safeguard_sha, "scope": scope}
+    if challenge_sha:
+        payload["challenge_sha256"] = challenge_sha
+    return _sha(payload)
 
 
 def guardrail_commit(cfg, args) -> dict:
     rules_sha, safeguard_sha = _rules_and_safeguard(cfg)
     inputs = inputs_fingerprint(cfg)
     scope = _scope(args)
+    challenge_sha = ""
+    challenge_path = getattr(args, "challenge", None)
+    if challenge_path:
+        raw = _read_bounded(Path(challenge_path), "guardrail challenge")
+        challenge_sha = hashlib.sha256(raw).hexdigest()
     body = {
         "format": GUARDRAIL_COMMIT_FORMAT,
         "schema_version": 1,
@@ -298,8 +307,10 @@ def guardrail_commit(cfg, args) -> dict:
         "safeguard_spec_sha256": safeguard_sha,
         "scope": scope,
     }
+    if challenge_sha:
+        body["challenge_sha256"] = challenge_sha
     return {**body, "commitment": _commitment(body["config_sha256"], body["engine_sha256"], rules_sha,
-                                               safeguard_sha, scope)}
+                                               safeguard_sha, scope, challenge_sha)}
 
 
 def _results_executed(out: Path) -> tuple[list[str], dict, dict]:
@@ -378,7 +389,9 @@ def run_guardrail_receipt(cfg, args, out) -> Result:
     rules_sha, safeguard_sha = _rules_and_safeguard(cfg)
     inputs = inputs_fingerprint(cfg)
     scope = commit.get("scope") if isinstance(commit.get("scope"), dict) else {}
-    commitment_now = _commitment(inputs["config_sha256"], inputs["engine_sha256"], rules_sha, safeguard_sha, scope)
+    challenge_sha = commit.get("challenge_sha256", "") if isinstance(commit.get("challenge_sha256", ""), str) else ""
+    commitment_now = _commitment(inputs["config_sha256"], inputs["engine_sha256"], rules_sha, safeguard_sha, scope,
+                                 challenge_sha)
     mismatch_fields = []
     if commit.get("config_sha256") != inputs["config_sha256"]:
         mismatch_fields.append("config_sha256")
@@ -391,7 +404,7 @@ def run_guardrail_receipt(cfg, args, out) -> Result:
     committed = commit.get("commitment")
     commit_ok = (not mismatch_fields) and committed == commitment_now == _commitment(
         commit.get("config_sha256"), commit.get("engine_sha256"), commit.get("rules_sha256"),
-        commit.get("safeguard_spec_sha256"), scope)
+        commit.get("safeguard_spec_sha256"), scope, challenge_sha)
     ids, outcomes, stage_info = _results_executed(Path(out))
     receipt = {
         "format": GUARDRAIL_RECEIPT_FORMAT,
@@ -439,7 +452,9 @@ def report_guardrail_check(receipt_path: Path, cfg, out: Path, results: dict) ->
     except StageError:
         return {"status": "fail", "reason": "current_rules_unavailable"}
     scope = commit.get("scope") if isinstance(commit.get("scope"), dict) else {}
-    commitment_now = _commitment(inputs["config_sha256"], inputs["engine_sha256"], rules_sha, safeguard_sha, scope)
+    challenge_sha = commit.get("challenge_sha256", "") if isinstance(commit.get("challenge_sha256", ""), str) else ""
+    commitment_now = _commitment(inputs["config_sha256"], inputs["engine_sha256"], rules_sha, safeguard_sha, scope,
+                                 challenge_sha)
     fields = {}
     if commit.get("config_sha256") != inputs["config_sha256"]:
         fields["config_sha256"] = "changed"

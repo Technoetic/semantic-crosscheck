@@ -16,7 +16,7 @@ Run the optional `knowledge-evolution` diagnostic. Pass user arguments
 python "<PLUGIN_ROOT>/skills/semantic-crosscheck/scripts/sxc.py" knowledge-evolution --out .sxc-evolution --quiet
 ```
 
-`--out` selects the diagnostic result directory and `--quiet` prints a summary.
+`--out` selects the diagnostic result directory and `--quiet` prints a summary. Since v0.62.0, `--history` replays the `withdraw_spec` and `supersede_spec` history provenance operations (default five checkpoints unchanged).
 `--config` is rejected and cwd configuration is ignored. There is no external
 fixture input. Output is `<out>/knowledge_evolution/result.json`; it preserves
 fixture and engine hashes within the explicit knowledge_evolution namespace.

@@ -292,6 +292,11 @@ since 0.11.0, `<iri>shape/<id>/pair` for the reason-time property-pair shape of 
 | semantic-preflight | `input_validation` | Explicit captured inputs could not be parsed/validated safely | sanitized `error`; no business text or paths |
 | semantic-preflight | `contract_<index>` | Authored metric binding/grain/aggregation agrees with existing Config declarations | `fail` on declared binding disagreement; not SQL meaning proof |
 | semantic-preflight | `selection_<index>` | Structured metric/context/period declarations match the reviewed caller contract | missing/ambiguous/candidate is `not_run`; complete conflict is `fail` |
+| claims | `claims:status`, `claims:revisions`, `claims:withdrawn_ref` | since v0.62.0 (only when status or edition fields are configured): status enum `active|withdrawn|superseded` with required gap/retraction fields, contiguous editions with `supersedes` links and preserved previous sources, namespace mismatch disclosure; references to withdrawn or superseded claims are reported | `fail` on `previous_edition_missing`, missing `gap_reason` or invalid `supersedes`; `needs_confirmation` on namespace mismatch; prose and URLs are hashed only |
+| pairs | `pair:source_binding`, `pair:artifact_digest`, `pair:legacy` | since v0.62.0, opt-in `[pairs] bind = true`: paired artifact `source.json` `source_id` match, artifact byte digest, legacy artifacts disclosed | `fail` on source mismatch or changed artifact bytes; `not_run` (`source_id_absent`, `pairs_not_enabled`) with `not_proven` for legacy artifacts |
+| challenge | `challenge:sources`, `challenge:statement`, `challenge:assumptions`, `challenge:dependencies`, `challenge:manifest`, `challenge:output`, `challenge:summary` | since v0.62.0, openai-bsd untrusted export contract: pinned challenge hash and input fingerprint, config-derived check statement and signature, allowed assumptions, dependency whitelist, manifest diff | `fail` on hash/config drift, missing/unknown ids, disallowed assumptions or dependencies, changed manifest; `not_run` (`built_only`, `manifest_missing`, `report_assumptions_unavailable`) |
+| signature | `signature:elaborated`, `signature:mismatch`, `signature:lock` | since v0.62.0, fully elaborated statement signature: gold catalog columns/types/nullability/key against Cube member kind with closed `diff_kind` (`implicit_cast`, `alias`, `default`, `type`, `nullability`, `key`, `column_order`) | `fail` on any diff; `not_run` (`catalog_snapshot_missing`, `cube_model_missing`, `catalog_gold_missing`) with `not_proven`; `error` when the lock cannot be written |
+| report-audit | `meta_audit:T1_names`, `meta_audit:T2_dependencies`, `meta_audit:T3_source`, `meta_audit:T4_numbers` | since v0.62.0, openai-bsd Meta-Audit: independent re-derivation of the report view from trusted stage results across T1 names/flags/kinds, T2 dependency edges/trusted_sql/assumptions/census buckets, T3 source text/links/ranges/completeness, T4 root/used marks/numbers/staleness | `fail` with closed finding enum counts and up to 50 ids (19 families) on any finding; `not_run` (`view_missing`); exit 1 on findings, exit 2 on refused view inputs |
 
 Since v0.15.0, [offline evolution](knowledge-evolution.md) uses one packaged bounded
 fixture and a separate literal oracle. Five checkpoints retain 26 contracts even
@@ -407,7 +412,7 @@ configuration ids; `<member>` is a Cube member (`cube.member`); `<stratum>` is a
 | grain | `grain:c<case>:evidence` | actual bounded visible source/node key and join obligations all completed and passed | `fail` on null/duplicate keys, orphan/fanout or disallowed exclusion; `not_run` on empty/unsupported/oversized scope |
 | grain | `grain:execution` | never passes | `error` on incomplete SQL, input binding or connection cleanup |
 | okf | `okf:profile` | since v0.15.0: selected metadata export or local preview completed within the closed profile | `error` for unsupported profiles, noncurrent inputs, unsafe output or exceeded bounds; runtime, correctness, authenticity and application remain unproven |
-| knowledge-evolution | `knowledge_evolution:<checkpoint>:<contract>` | since v0.15.0: fixed synthetic observation agrees with independent literal oracle; five checkpoints, 26 contracts | `fail` on disagreement, `error` on missing/unavailable observations; no engine or semantic coverage claim |
+| knowledge-evolution | `knowledge_evolution:<checkpoint>:<contract>` | since v0.15.0: fixed synthetic observation agrees with independent literal oracle; five checkpoints, 26 contracts; since v0.62.0 also `withdraw_spec`/`supersede_spec` history operations | `fail` on disagreement, `error` on missing/unavailable observations; no engine or semantic coverage claim |
 | morph-kgc | `morph_kgc:<case>` | since v0.56.0: fixed synthetic RML case materialized by external Morph-KGC 2.11.0 equals the independently authored N-Triples set | `fail` on triple-set difference (counts only); `error` on engine failure or malformed output; `not_run` (`morph_kgc_unavailable`, timeout) when no Morph-KGC Python is configured; synthetic wiring only, no production mapping claim |
 | pgvector-defaults | `pgvector:hnsw_iterative_scan`, `pgvector:ivfflat_probes`, `pgvector:distance_filter`, `pgvector:tail_recall`, `pgvector:boundary_invariants` | since 0.59.0 (extended in 0.60.0): pgvector 1.0.0 default-change detection from a captured pg_settings fixture (hnsw.iterative_scan off→strict_order, ivfflat.probes 1→-1), lexical WHERE-clause distance-filter scan of `--sql` files (operator forms, distance functions, non-materialized CTE aliases), and optional captured exact-vs-ANN tail-recall@k and vector boundary-invariant diagnostics (`--recall`); no database connection | `pass` with classification/statistics in the detail and `not_proven` warnings (a changed default or recall/boundary warning is a recorded fact); `fail` under `--fail-on-warning` or unconditionally on truncated recall results, duplicate result IDs, dimension mismatch, or non-finite vectors; `not_run` on a missing/unknown fixture value or all-vacuous recall queries |
 | odcs | `odcs:export`, `odcs:datacontract_lint`, `odcs:coverage` | since v0.56.0: ODCS v3.2.0 YAML export of entities/measures/shape bounds written with recorded SHA-256; external datacontract-cli 1.3.0 lint agrees the document is valid | `fail` on lint rejection; lint `not_run` (`datacontract_unavailable`) when the CLI is absent; metadata only, trusted SQL never exported |
@@ -431,6 +436,7 @@ configuration ids; `<member>` is a Cube member (`cube.member`); `<stratum>` is a
 | verify | `v3:pair:<member>+<member>` | the two measures queried together equal the same measures queried alone, per key; since 0.25.0 a pass that compared no key has `empty = true` and is listed in `not_proven` | as `v3:total:<member>`; since 0.9.0 also `not_run` (`keys_not_answered`): a chunked test whose Cube answers left out keys it asked for |
 | verify | `v3w:pair_witness:<member>+<member>` | since 0.11.0, opt-in (`verify.existence_witness`), for a sampled or chunked `v3:pair:<member>+<member>` test: every asked key the together answer holds but an alone answer leaves out has no row satisfying the measure's `cube_gen.where_sql` in two PostgreSQL reads that bracket Cube's queries, and its together value is NULL (`absent_no_facts`); passes with nothing absent when every key was answered | `fail` (`absent_with_facts`: a row in both reads, for the closure `qty` a closure row; `witness_value_mismatch`: no row but a non-empty together value); `not_run` (`witness_incomplete`: a key missing from the together answer, a failed cast or statement, a change between the two reads; `pair_error`: the witnessed pair test is an `error` after its key read). The pair test's own status, detail and V4 role are unchanged, also when the witness fails; an unfiltered pair test (or one whose key read failed) gets no witness, not even when it errors |
 | verify | `v3:closure_oracle:<h>` | raw edges independently recomputed in Python match every stored closure pair's exact quantity, logical path count and minimum/maximum depth in one read-only REPEATABLE READ snapshot | `fail` on differences, error-mode cycles or an exceeded configured depth; `error` on query failure or an internal oracle defect (`scc_removal_left_cycle`); `not_run` for a failed build gate, unsupported keys/quantities or exceeded resource bounds. In `on_cycle = report` mode the oracle removes the edges inside strongly connected components itself and records `cycle_handling`, `dropped_cycle_edges` and `cycle_nodes` (informational, never compared with build's statistics); a pass that removed edges is listed in `not_proven` |
+| pairs | `pair:<member>+<member>` | shape_q internal V3 pair-test item id (suite item id, not a top-level result check; grouped here so the prefix is catalogued) | internal item id only; never emitted as a result check |
 | verify | `v4:<operator>:<target>` | the mutant was killed: a replayed suite item failed against it (`killed_by`). The item can be a gold item or a V3 item; `detection` says which kind (`authored` only when a gold item a person wrote failed). With `verify.gold_observation = "require"` only an `authored` kill passes, or a kill `verify.accepted_gaps` lists | `fail` (it survived; in require mode also a kill whose `detection` is `generated_only` or `unattributed`, with that `reason` and `killed_by` kept); `error` (`suite_error`, `startup`, `cube`, `write`, `model_mismatch`, `witness`); `not_run` (`closure_not_passed`, `suite_incomplete`: a survivor of a suite with items left out, and in require mode also such a kill). Equivalent and not applicable mutants get no check, only a `not_proven` line |
 | verify | `v4:suite` | never passes | `not_run` (`no_passing_suite_item`): no suite item passes on the unmutated model |
 | verify | `scope:v1`, `scope:v2`, `scope:v3`, `scope:v4`, `scope:gold:<gold>` | never pass | `not_run` (`excluded_by_only`, `excluded_by_gold`): the part or gold query a narrowed run left out |
@@ -1250,7 +1256,7 @@ more id segments.
 | 10 | verify | `v4:suite`, `scope:v1`, `scope:v2`, `scope:v3`, `scope:v4`, `scope:gold:<gold>`, `gold_evidence:<element>`, `gold_lineage:deployed_relations` | structural | scope, suite coverage, element evidence and deployed relation structure |
 | 11 | verify | `v4:<operator>:<target>` | mutation | a broken copy of the generated model served to the suite; pass means a suite item failed against it |
 | 12 | reason | `reason:subset:jena:<group>` | generated | the fast engine's accepted set checked as a subset of the reference oracle's accepted set over one generated shape and data graph (a second engine is not an independent side) |
-| 13 | decisions, claims, universes, census, impact, error-report, guardrail, constant-sensitivity | every id | structural | an optional offline diagnostic contract over local declarations, files or receipts: one side |
+| 13 | decisions, claims, universes, census, impact, error-report, guardrail, constant-sensitivity, report-audit, challenge, signature, pairs | every id | structural | an optional offline diagnostic contract over local declarations, files or receipts: one side |
 
 The only kind a stage records is the kind of a gold query in the verify result, and it applies to `v1:<gold>` and
 `v2:<gold>:<stratum>` only. It can lower authored to generated, never raise a kind: a gold entry recorded as
@@ -1833,3 +1839,45 @@ locks and reports byte-identically to v0.60.0 (compat goldens unchanged).
   `verify.mutation_operators = "default"`; `report --failure-attribution` adds the four-axis
   `failure_attribution` block (`parse_or_execution_error`, `procedure_omission`, `substantive_disagreement`,
   `undetermined`).
+
+## v0.62.0 opt-in contracts (Meta-Audit, challenge/signature, claims history, pair binding)
+
+Version 0.62.0 absorbs five offline verification-contract patterns from openai-bsd,
+openai/math `history.md`, and meta-models/muse-inference without adding a runtime dependency,
+network call or changing default `build`/`report` outputs or the v0.61.0 `contracts.build_lock`
+digest for existing configurations.
+
+- **Meta-Audit (`report_audit.py`, `tools/report_mutation_check.py`)**: `report-audit --config FILE
+  --out DIR` treats `report.json`, `report.md`, `census/census.json` and `impact/blast_radius.json`
+  as an untrusted view. Trusted inputs are validated stage results, `crosscheck.toml`, gold SQL and
+  the current input fingerprint. Checks `meta_audit:T1_names`, `meta_audit:T2_dependencies`,
+  `meta_audit:T3_source` and `meta_audit:T4_numbers` report closed findings
+  (`drop_edge`, `add_edge`, `edge_flag`, `ext_drop`, `ext_add`, `ext_project`, `rename`,
+  `flag_mismatch`, `kind_relabel`, `source_text`, `link_target`, `range`, `drop_stage`, `used_off`,
+  `used_on`, `root`, `cone`, `dominator`, `count_mismatch`) with counts and logical ids only;
+  `ext-project` blocks generated or fixture artifacts misclassified as trusted authored inputs.
+  Symlinked, duplicate-key or non-finite view files are refused with exit 2; any finding exits 1.
+  `tools/report_mutation_check.py` plants 19 single-field mutations and asserts 19/19 detection and
+  minimality.
+- **Challenge and signature (`challenge_contract.py`, `signature.py`)**: `[challenge]` holds
+  `spec` and `sha256` of a pinned `challenge.toml` (`schema_version = 1`, `allowed_assumptions`,
+  `[[dependencies]]` closed names, `[[statement.gold]]`). `challenge build|verify|manifest` writes
+  the config-derived expected statement and dependency manifest; `guardrail commit --challenge
+  FILE`, `verify --challenge FILE` (hash mismatch exit 2) and `report --challenge-check FILE` opt in
+  without changing default bytes. `signature --catalog SNAPSHOT.json` compares elaborated gold and
+  Cube signatures (implicit cast, alias, default, type, nullability, key, column order); a missing
+  snapshot is `not_run` + `not_proven` (`catalog_snapshot_missing`).
+- **Claims history (`astra_spec.py`, `knowledge_evolution.py`)**: optional claim fields `status`,
+  `status_reason`, `retraction_url`, `superseded_by`, `edition` and `[[claims.editions]]` preserve
+  withdrawn and superseded editions; `claims:status`, `claims:revisions` and `claims:withdrawn_ref`
+  appear only when configured and hash prose/URLs. `knowledge-evolution --history` replays
+  `withdraw_spec` and `supersede_spec`; the original five checkpoints stay byte-identical.
+- **Pair binding (`pair_binding.py`)**: `[pairs] bind = true` writes `<stage>/source.json`
+  (`sxc-source-id/v1`) beside build/reason/cube/verify artifacts, refuses downstream starts with
+  exit 2 on missing or mismatched `source_id` (`pair_source_missing`/mismatch, truncated hashes
+  only), and adds `pairs` (`pair:source_binding`, `pair:artifact_digest`, `pair:legacy`) and
+  `report --pair-check`.
+- **Excluded scope**: mathematical proofs, Lean/Mathlib/lean4export/comparator/kernel, GPU inference
+  runtimes and the Muse Glimmer 1.5 model itself are not implemented; they are recorded only in
+  `docs/references.md`. New guides: `docs/report-meta-audit.md`, `docs/challenge-contract.md`,
+  `docs/pair-source-binding.md`.

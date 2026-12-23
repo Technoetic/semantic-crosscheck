@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.63.0] - 2026-12-22
+
+- Add three pure-stdlib offline verification tracks (zero new runtime dependencies, no network calls, Cube stays pinned at `1.8.41`, default `build`/`report` outputs byte-identical to `v0.62.0`):
+  - **Track 1 — SQL refutation, identifiability & stratified self-audit (`sql_refutation.py`, `epistemic_audit.py`, `self_audit.py`)**:
+    - `sql_refutation.py` (`self-audit --refutation-audit FILE`, `self_audit:sql_refutation`): SQLWitness (`arXiv:2610.22442`) boundary literal candidate-pool extraction and Good-Turing/Rule-of-Three saturation stopping, ParSEval (`doi:10.14778/3749646.3749727`) non-empty logical branch-coverage accounting, and SQLution (`arXiv:2611.28516`) three-case `ORDER BY` + set-operator/outer-join equivalence classification.
+    - `epistemic_audit.py`: LensAudit (`arXiv:2612.04426`) zero-residual identifiability audit (`identifiability_audit`, `fit_pass_but_underdetermined`) attached inside `report --epistemic-audit`, plus `detectability_floor_check` (`arXiv:2609.00095`) and `open_set_failure_classify` (`arXiv:2607.08044`/`2607.07272`, adding `out_of_taxonomy` + conformal abstention while keeping `FAILURE_AXES` unchanged).
+    - `self_audit.py` (`self-audit --stratified-falsify`, `self_audit:stratified_falsify`): 4×3 stratified error-class × severity negative-control matrix paired with clean-input false-positive rate (`clean_fpr`, informed by `arXiv:2611.17052`), keeping `run_falsification_suite()` at its 8 controls.
+  - **Track 2 — Apache Ossie (OSI), SHACL 1.2 2026-12 WD, OWL×SHACL hazards, Why-Not provenance & DDLCheck (`ossie.py`, `shacl12_corpus.py`, `shacl_preflight.py`, `provenance_fixtures.py`, `ddl_equivalence.py`)**:
+    - `ossie` diagnostic stage (`sxc.py ossie --config FILE --export FILE [--require-full-coverage]`, `ossie:export`, `ossie:coverage`): deterministic Apache Ossie / OSI `0.1.1` YAML export with independent readback audit and explicit `loss_disclosure` (never exporting filter values or trusted SQL); registered in `epistemic_audit.KNOWN_OPTIONAL_DISK_STAGES` and `commands/xc-ossie.md`.
+    - `shacl12_corpus.py`: 2026-12 W3C Working Draft tracking (`shacl12-profiling` WD 2026-12-15, `sparql12-rl` WD 2026-12-14), offline `check_srl_stratification`, and optional `shacl-corpus --shacl12 --include-eyeleng` (`SXC_EYELENG`, `not_run` when absent), keeping existing cases and the pinned suite digest unchanged.
+    - `shacl_preflight.analyze_ontology_shacl_hazards` (Oudshoorn et al., AIJ 2026, `arXiv:2507.12286`): offline OWA-vs-CWA interaction hazard audit wired into `self_audit:shacl_preflight`.
+    - `provenance_fixtures.why_not_missing_row` (KR 2026 `doi:10.24963/kr.2026/19`, `arXiv:2609.06301`): metadata-only why-not witness across base presence, SQL 3VL equality filters, joins and stratified negation.
+    - `ddl_equivalence.py` (`self-audit --ddl-equivalence FILE`, `self_audit:ddl_equivalence`, DDLCheck PVLDB 2025): offline DDL evolution vs fresh `CREATE TABLE` comparison distinguishing logical equivalence from dropped-column `attnum` drift.
+  - **Track 3 — Unabsorbed BioQ & AstroQ offline epistemic contracts (`disagreement.py`, `stage_self_audit.py`)**:
+    - `self-audit --epistemic-contracts FILE` (`self_audit:epistemic_contracts`): unified v1 contract bundle evaluator covering `two_stage_engine_merge_audit` (BioQ `/semantic_search`), `hierarchy_rollup_audit` (BioQ `/biome` DAG anti-subtraction), `split_half_replication_audit` (BioQ `/immune_cell`), `applicability_3vl_audit` (BioQ `/topology`, `/gwas_ancestry`, `/tox/predict`, `/domain`, `/hmmscan`), `reference_calibration_audit` (AstroQ `/isochrone` `solar_check`), `build_flip_manifest_audit` (AstroQ `/catalog`, `/smallbodies/viz`, `/new`), and 7-state `EXTENDED_LAYER_STATUSES` / `layer_employment_extended` adding `policy_locked` (AstroQ `/microlensing/lightcurve`) without altering `LAYER_STATUSES`.
+- Reference sources recorded in `docs/references.md`; new tests `tests/test_v0630_sql_refutation_and_audit.py`, `tests/test_v0630_ossie_shacl12_owl.py`, `tests/test_v0630_bioq_astroq_contracts.py`; command doc `commands/xc-ossie.md`; rebuild the deterministic Antigravity package (33 skills).
+- [Release notes and verification](docs/releases/v0.63.0.md)
+
 ## [0.62.0] - 2026-12-22
 
 - Absorb five offline verification-contract patterns (zero new runtime dependency, no network call, Cube stays pinned at `1.8.41`, default `build`/`report` outputs byte-identical to `v0.61.0`):
@@ -1540,3 +1558,4 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.39.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.39.0
 [0.61.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.61.0
 [0.62.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.62.0
+[0.63.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.63.0

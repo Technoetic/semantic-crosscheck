@@ -214,6 +214,11 @@ def _engine_tuples(engine, case, home, java, timeout_ms, root):
             if got["status"] != "pass":
                 return got["status"], None, None, got["reason"]
             tuples, conforms = tuple(got["tuples"]), got["conforms"]
+        elif engine == "eyeleng":
+            got = _eyeleng_validate(case, timeout_ms)
+            if got["status"] != "pass":
+                return got["status"], None, None, got["reason"]
+            tuples, conforms = tuple(got["tuples"]), got["conforms"]
         else:
             got = shacl_engine.validate(case.data, case.shapes,
                                         timeout=max(1, timeout_ms // 1000))
@@ -230,6 +235,167 @@ def _engine_tuples(engine, case, home, java, timeout_ms, root):
     return ("supported" if tuples == case.expected else "unsupported"), tuples, conforms, ""
 
 
+EYELENG_ENV = "SXC_EYELENG"
+
+WD_2026_12_SPECS: tuple[dict[str, str], ...] = (
+    {
+        "id": "shacl12-profiling",
+        "title": "SHACL 1.2 Profiling",
+        "status": "W3C Working Draft",
+        "date": "2026-12-15",
+        "url": "https://www.w3.org/TR/shacl12-profiling/",
+    },
+    {
+        "id": "sparql12-rl",
+        "title": "SPARQL 1.2 Rule Language (SPARQL 1.2 RL)",
+        "status": "W3C Working Draft",
+        "date": "2026-12-14",
+        "url": "https://www.w3.org/TR/sparql12-rl/",
+    },
+)
+
+DRAFT_2026_12_CASES: tuple[DraftCase, ...] = (
+    _case(
+        "profile_declaration", "sh:Profile / sh:implies (SHACL 1.2 Profiling)",
+        "SHACL 1.2 Profiling WD 2026-12-15",
+        """
+        ex:p1 a ex:Part .
+        """,
+        """
+        ex:CoreProfile a sh:Profile ;
+            sh:implies sh:Core .
+        ex:PartShape a sh:NodeShape ;
+            sh:targetClass ex:Part ;
+            sh:property [ sh:path ex:sku ; sh:minCount 1 ] .
+        """,
+        [(NS + "p1", NS + "sku", _MIN_COUNT, _VIOLATION)],
+    ),
+    _case(
+        "srl_stratified_rule", "SPARQL 1.2 RL stratified rule derivation",
+        "SPARQL 1.2 RL WD 2026-12-14",
+        """
+        ex:p1 a ex:Part ; ex:child ex:p2 .
+        ex:p2 a ex:Part .
+        """,
+        """
+        ex:DerivedLeafShape a sh:NodeShape ;
+            sh:targetClass ex:Part ;
+            sh:property [ sh:path ex:leafMark ; sh:minCount 1 ] .
+        """,
+        [(NS + "p1", NS + "leafMark", _MIN_COUNT, _VIOLATION)],
+    ),
+)
+
+
+def eyeleng_executable(env=None) -> str | None:
+    """External eyeleng/eyemind SRL CLI (https://github.com/eyereasoner/eyeleng, MIT): SXC_EYELENG or PATH."""
+    from . import procutil
+    env = os.environ if env is None else env
+    configured = env.get(EYELENG_ENV)
+    if configured:
+        return configured if os.path.isabs(configured) and os.path.isfile(configured) else procutil.which(configured)
+    return procutil.which("eyeleng")
+
+
+def eyeleng_available(env=None) -> bool:
+    return eyeleng_executable(env) is not None
+
+
+def _eyeleng_validate(case: DraftCase, timeout_ms: int, env=None) -> dict:
+    """Optional external eyeleng adapter; fail-closed not_run when absent (never bundled)."""
+    import subprocess
+    exe = eyeleng_executable(env)
+    if exe is None:
+        return {"status": "not_run", "reason": "eyeleng_unavailable", "tuples": (), "conforms": None}
+    with tempfile.TemporaryDirectory(prefix="sxc-eyeleng-") as tmp:
+        root = Path(tmp)
+        data_p = root / "data.ttl"
+        shapes_p = root / "shapes.ttl"
+        data_p.write_text(case.data, encoding="utf-8")
+        shapes_p.write_text(case.shapes, encoding="utf-8")
+        try:
+            proc = subprocess.run(
+                [exe, "--data", str(data_p), "--shapes", str(shapes_p)],
+                capture_output=True, text=True, timeout=max(1, timeout_ms // 1000),
+            )
+        except subprocess.TimeoutExpired:
+            return {"status": "not_run", "reason": "eyeleng_timeout", "tuples": (), "conforms": None}
+        except OSError:
+            return {"status": "not_run", "reason": "eyeleng_unavailable", "tuples": (), "conforms": None}
+        if proc.returncode != 0:
+            return {"status": "error", "reason": "eyeleng_nonzero_exit", "tuples": (), "conforms": None}
+        return {"status": "error", "reason": "eyeleng_report_parser_unconfigured", "tuples": (), "conforms": None}
+
+
+def check_srl_stratification(rules: list[dict] | tuple[dict, ...]) -> dict:
+    """Offline stratification check for SPARQL 1.2 RL (WD 2026-12-14) rule sets.
+
+    Each rule dict declares ``head`` (predicate str), ``pos_body`` (iterable of
+    positive dependency predicates), and ``neg_body`` (iterable of negated
+    dependency predicates). A rule set is stratifiable iff its dependency graph
+    contains no cycle passing through a negative edge (detected via Bellman-Ford
+    over weight -1 negative edges / 0 positive edges). Emits counts and booleans
+    only; never echoes predicate names.
+    """
+    if not isinstance(rules, (list, tuple)):
+        return {"schema_version": 1, "status": "invalid_input", "stratifiable": False,
+                "rules_checked": 0, "negative_edges": 0, "negative_cycle_count": 0}
+    edges: list[tuple[str, str, int]] = []
+    nodes: set[str] = set()
+    neg_count = 0
+    for rule in rules:
+        if not isinstance(rule, dict):
+            return {"schema_version": 1, "status": "invalid_input", "stratifiable": False,
+                    "rules_checked": 0, "negative_edges": 0, "negative_cycle_count": 0}
+        head = rule.get("head")
+        pos_body = rule.get("pos_body", ())
+        neg_body = rule.get("neg_body", ())
+        if (not isinstance(head, str) or not head.strip()
+                or not isinstance(pos_body, (list, tuple, set, frozenset))
+                or not isinstance(neg_body, (list, tuple, set, frozenset))):
+            return {"schema_version": 1, "status": "invalid_input", "stratifiable": False,
+                    "rules_checked": 0, "negative_edges": 0, "negative_cycle_count": 0}
+        h = head.strip()
+        nodes.add(h)
+        for dep in pos_body:
+            if not isinstance(dep, str) or not dep.strip():
+                return {"schema_version": 1, "status": "invalid_input", "stratifiable": False,
+                        "rules_checked": 0, "negative_edges": 0, "negative_cycle_count": 0}
+            d = dep.strip()
+            nodes.add(d)
+            edges.append((d, h, 0))
+        for dep in neg_body:
+            if not isinstance(dep, str) or not dep.strip():
+                return {"schema_version": 1, "status": "invalid_input", "stratifiable": False,
+                        "rules_checked": 0, "negative_edges": 0, "negative_cycle_count": 0}
+            d = dep.strip()
+            nodes.add(d)
+            edges.append((d, h, -1))
+            neg_count += 1
+
+    ordered = sorted(nodes)
+    dist = dict.fromkeys(ordered, 0)
+    for _ in range(max(len(ordered) - 1, 0)):
+        changed = False
+        for u, v, w in edges:
+            if dist[u] + w < dist[v]:
+                dist[v] = dist[u] + w
+                changed = True
+        if not changed:
+            break
+    neg_cycles = sum(1 for u, v, w in edges if dist[u] + w < dist[v])
+    stratifiable = neg_cycles == 0
+    return {
+        "schema_version": 1,
+        "status": "stratifiable" if stratifiable else "unstratifiable_negative_cycle",
+        "stratifiable": stratifiable,
+        "rules_checked": len(rules),
+        "predicates": len(ordered),
+        "negative_edges": neg_count,
+        "negative_cycle_count": neg_cycles,
+    }
+
+
 def run_draft(args, timeout_ms) -> Result:
     """The ``shacl-corpus --shacl12`` mode: one check per engine and draft
     case, ``shacl12:<engine>:<case>``, recording the support status. Each
@@ -237,10 +403,10 @@ def run_draft(args, timeout_ms) -> Result:
     stage error, because the point is the support matrix itself."""
     result = Result("shacl_corpus")
     result.not_proven.append(
-        "SHACL 1.2 is a Working Draft: these cases record per-engine support for draft features "
-        "(targetWhere, derived values, inference rules, explicit shape targets) against hand-written "
-        "draft expectations. Unsupported means the engine does not implement the draft feature yet; "
-        "it is not a conformance failure, and the draft semantics may still change."
+        "SHACL 1.2 is a Working Draft (including 2026-12-15 SHACL 1.2 Profiling and 2026-12-14 SPARQL 1.2 RL): "
+        "these cases record per-engine support for draft features (targetWhere, derived values, inference rules, "
+        "explicit shape targets) against hand-written draft expectations. Unsupported means the engine does not "
+        "implement the draft feature yet; it is not a conformance failure, and the draft semantics may still change."
     )
     configured = getattr(args, "jena_home", None) or os.environ.get("SXC_JENA_HOME")
     home = Path(configured) if configured else None
@@ -248,7 +414,12 @@ def run_draft(args, timeout_ms) -> Result:
         home = None
     java = owl.java_executable() if home is not None else None
     include_rudof = bool(getattr(args, "include_rudof", False))
-    engines = (*ENGINES, "rudof") if include_rudof else ENGINES
+    include_eyeleng = bool(getattr(args, "include_eyeleng", False))
+    engines = list(ENGINES)
+    if include_rudof:
+        engines.append("rudof")
+    if include_eyeleng:
+        engines.append("eyeleng")
     with tempfile.TemporaryDirectory(prefix="sxc-shacl12-") as temporary:
         root = Path(temporary)
         for case in CASES:

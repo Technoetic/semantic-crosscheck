@@ -2655,3 +2655,821 @@ def query_provenance_audit(spec: Any) -> dict[str, Any]:
         "binding_mismatches": binding_mismatches,
         "caveats": caveats,
     }
+
+
+# ---------------------------------------------------------------------------
+# v0.63.0 offline epistemic contracts (BioQ & AstroQ, pure stdlib, zero leaks)
+# ---------------------------------------------------------------------------
+
+EXTENDED_LAYER_STATUSES: tuple[str, ...] = (*LAYER_STATUSES, "policy_locked")
+_EXTENDED_LAYER_SET: frozenset[str] = frozenset(EXTENDED_LAYER_STATUSES)
+TWO_STAGE_FOUND_BY: tuple[str, ...] = ("primary", "secondary", "both")
+TWO_STAGE_STAGE_STATUSES: tuple[str, ...] = ("ok", "error", "timeout", "unavailable")
+THREE_VALUED_BOOLEANS: tuple[str, ...] = ("true", "false", "unknown")
+SENTINEL_STATUSES: tuple[str, ...] = ("reported", "NR", "null")
+CALL_TIER_MODES: tuple[str, ...] = ("ga", "evalue")
+REDISTRIBUTION_STATUSES: tuple[str, ...] = ("open", "non-commercial", "unconfirmed")
+_SHA256_HEX_CHARS: frozenset[str] = frozenset("0123456789abcdefABCDEF")
+
+
+def normalize_layer_status_extended(value: Any) -> str:
+    """Normalize one layer status across the 7-state vocabulary (adding `policy_locked`).
+
+    Informed by AstroQ `/api/v1/microlensing/lightcurve` (403 policy-locked):
+    keeps `LAYER_STATUSES` unchanged for v0.45+ callers while distinguishing
+    policy-restricted access (`policy_locked`) from `miss`, `not_applicable`,
+    and `unavailable`. Unknown values fail closed as `unavailable`.
+    """
+    if isinstance(value, str):
+        norm = value.strip().lower()
+        if norm in _EXTENDED_LAYER_SET:
+            return norm
+    return "unavailable"
+
+
+def layer_employment_extended(spec: Any) -> dict[str, Any]:
+    """7-state layer employment accounting separating `policy_locked` from absence (v0.63.0).
+
+    Emits counts, booleans and closed-enum caveats only; never layer names.
+    """
+    counts: dict[str, int] = dict.fromkeys(EXTENDED_LAYER_STATUSES, 0)
+    raw_layers = spec.get("layers") if isinstance(spec, dict) else None
+    if not isinstance(raw_layers, dict) or not raw_layers:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "declared": 0,
+            "applicable": 0,
+            "answered": 0,
+            "counts": counts,
+            "absence_proven": None,
+            "caveats": ["no_layer_declared"],
+        }
+    for entry in raw_layers.values():
+        raw_st = entry.get("status") if isinstance(entry, dict) else entry
+        st = normalize_layer_status_extended(raw_st)
+        counts[st] += 1
+
+    declared = sum(counts.values())
+    applicable = declared - counts["not_applicable"]
+    answered = counts["hit"] + counts["miss"]
+
+    caveats: list[str] = []
+    if counts["not_applicable"] > 0:
+        caveats.append("layers_cannot_address_check")
+    if counts["policy_locked"] > 0:
+        caveats.append("layers_policy_locked")
+    if counts["unavailable"] > 0:
+        caveats.append("layers_unavailable")
+    if counts["timeout"] > 0:
+        caveats.append("layers_timed_out")
+    if counts["error"] > 0:
+        caveats.append("layers_errored")
+
+    if applicable == 0:
+        absence_proven: bool | None = None
+    elif counts["hit"] > 0:
+        absence_proven = False
+        caveats.append("absence_not_proven_while_a_layer_hit")
+    elif counts["policy_locked"] == 0 and counts["unavailable"] == 0 and counts["timeout"] == 0 and counts["error"] == 0:
+        absence_proven = True
+        caveats.append("absence_proven_by_all_applicable_layers")
+    else:
+        absence_proven = False
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "declared": declared,
+        "applicable": applicable,
+        "answered": answered,
+        "counts": counts,
+        "absence_proven": absence_proven,
+        "caveats": caveats,
+    }
+
+
+def two_stage_engine_merge_audit(spec: Any) -> dict[str, Any]:
+    """Non-blended two-stage engine merge & fail-closed atomicity audit (v0.63.0).
+
+    Conceptually informed by BioQ `POST /semantic_search`:
+      - refuses synthetic blended scores across incommensurable engines;
+      - enforces fail-closed atomicity (partial single-stage hits when the
+        other stage failed/timed out are rejected);
+      - requires closed-enum `found_by` (`primary|secondary|both`) and explicit
+        `regime = "primary_no_hit"` shift when only secondary returned hits.
+    Emits counts, booleans and closed-enum labels only; never item IDs or scores.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "passed": False,
+        "found_by_counts": dict.fromkeys(TWO_STAGE_FOUND_BY, 0),
+        "blended_score_detected": False,
+        "fail_closed_intact": False,
+        "regime_shift_detected": False,
+        "caveats": ["invalid_two_stage_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    stages = spec.get("stages")
+    items = spec.get("items")
+    if not isinstance(stages, dict) or not isinstance(items, list):
+        return undetermined
+    p_st = stages.get("primary")
+    s_st = stages.get("secondary")
+    if p_st not in TWO_STAGE_STAGE_STATUSES or s_st not in TWO_STAGE_STAGE_STATUSES:
+        return undetermined
+
+    blended = spec.get("blended_score_present", False)
+    if type(blended) is not bool:
+        return undetermined
+    regime = spec.get("regime", "standard")
+    if not isinstance(regime, str) or regime not in ("standard", "primary_no_hit"):
+        return undetermined
+
+    counts: dict[str, int] = dict.fromkeys(TWO_STAGE_FOUND_BY, 0)
+    for item in items:
+        if not isinstance(item, dict):
+            return undetermined
+        fb = item.get("found_by")
+        if fb not in TWO_STAGE_FOUND_BY:
+            return undetermined
+        item_blend = item.get("blended_score", False)
+        if type(item_blend) is not bool:
+            return undetermined
+        if item_blend:
+            blended = True
+        counts[fb] += 1
+
+    stage_failed = p_st != "ok" or s_st != "ok"
+    fail_closed_intact = not (stage_failed and len(items) > 0)
+    primary_hits = counts["primary"] + counts["both"]
+    secondary_only = counts["secondary"]
+    needs_regime_shift = (not stage_failed) and primary_hits == 0 and secondary_only > 0
+
+    caveats: list[str] = []
+    if not fail_closed_intact:
+        caveats.append("partial_single_stage_leak")
+    if blended:
+        caveats.append("synthetic_score_blending_forbidden")
+    if stage_failed and fail_closed_intact:
+        caveats.append("fail_closed_empty_on_stage_failure")
+    if needs_regime_shift and regime != "primary_no_hit":
+        caveats.append("undisclosed_regime_shift")
+    elif needs_regime_shift:
+        caveats.append("primary_no_hit_secondary_leads_only")
+
+    if not fail_closed_intact:
+        status = "fail_closed_violation"
+    elif blended:
+        status = "blended_score_violation"
+    elif needs_regime_shift and regime != "primary_no_hit":
+        status = "undisclosed_regime_shift"
+    elif stage_failed:
+        status = "stage_unavailable"
+    elif needs_regime_shift:
+        status = "regime_shift"
+    else:
+        status = "verified"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "passed": status in ("verified", "regime_shift"),
+        "primary_stage_ok": p_st == "ok",
+        "secondary_stage_ok": s_st == "ok",
+        "items_checked": len(items),
+        "found_by_counts": counts,
+        "blended_score_detected": blended,
+        "fail_closed_intact": fail_closed_intact,
+        "regime_shift_detected": needs_regime_shift,
+        "caveats": caveats,
+    }
+
+
+def hierarchy_rollup_audit(spec: Any) -> dict[str, Any]:
+    """Inclusive rollup vs exact-node count separation & DAG anti-subtraction audit (v0.63.0).
+
+    Conceptually informed by BioQ `GET /biome`:
+      - verifies inclusive `rollup_count` and direct `exact_count` are kept separate
+        and satisfy `rollup_count >= exact_count`;
+      - forbids naive `rollup(parent) - rollup(child)` subtraction whenever DAG /
+        multi-parent overlapping membership exists.
+    Emits counts, booleans and closed-enum labels only; never node identifiers.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "passed": False,
+        "nodes_checked": 0,
+        "missing_exact_nodes": 0,
+        "monotonicity_violations": 0,
+        "overlap_nodes": 0,
+        "caveats": ["invalid_hierarchy_rollup_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    is_dag = spec.get("is_dag", False)
+    subtraction_used = spec.get("subtraction_used", False)
+    nodes = spec.get("nodes")
+    if type(is_dag) is not bool or type(subtraction_used) is not bool or not isinstance(nodes, list) or not nodes:
+        return undetermined
+
+    missing_exact = 0
+    mono_violations = 0
+    overlap_nodes = 0
+    for node in nodes:
+        if not isinstance(node, dict):
+            return undetermined
+        rollup = node.get("rollup_count")
+        if type(rollup) is not int or rollup < 0:
+            return undetermined
+        exact = node.get("exact_count")
+        if exact is None:
+            missing_exact += 1
+        elif type(exact) is not int or exact < 0:
+            return undetermined
+        elif rollup < exact:
+            mono_violations += 1
+        if "child_rollup_sum" in node and node["child_rollup_sum"] is not None:
+            csum = node["child_rollup_sum"]
+            if type(csum) is not int or csum < 0:
+                return undetermined
+            if csum > rollup:
+                overlap_nodes += 1
+
+    has_overlap = is_dag or overlap_nodes > 0
+    invalid_sub = has_overlap and subtraction_used
+
+    caveats: list[str] = []
+    if missing_exact > 0:
+        caveats.append("exact_node_count_missing")
+    if mono_violations > 0:
+        caveats.append("rollup_below_exact_count")
+    if overlap_nodes > 0:
+        caveats.append("multi_parent_overlap_detected")
+    if invalid_sub:
+        caveats.append("dag_overlap_subtraction_forbidden")
+
+    if invalid_sub:
+        status = "invalid_dag_subtraction"
+    elif mono_violations > 0:
+        status = "monotonicity_violation"
+    elif missing_exact > 0:
+        status = "missing_exact_separation"
+    else:
+        status = "verified"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "passed": status == "verified",
+        "is_dag": has_overlap,
+        "subtraction_used": subtraction_used,
+        "nodes_checked": len(nodes),
+        "missing_exact_nodes": missing_exact,
+        "monotonicity_violations": mono_violations,
+        "overlap_nodes": overlap_nodes,
+        "caveats": caveats,
+    }
+
+
+def split_half_replication_audit(spec: Any) -> dict[str, Any]:
+    """Disjoint split-half internal replication & non-independence disclosure audit (v0.63.0).
+
+    Conceptually informed by BioQ `GET /immune_cell`: verifies that internal
+    replication halves are strictly disjoint, sufficiently powered, meet their
+    agreement threshold, and disclose that split-half agreement is internal
+    consistency rather than independent external replication.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "passed": False,
+        "disjoint_halves": False,
+        "non_independent_disclosed": False,
+        "caveats": ["invalid_split_half_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    disjoint = spec.get("disjoint_halves")
+    shared = spec.get("shared_units", 0)
+    half_a = spec.get("half_a_n")
+    half_b = spec.get("half_b_n")
+    min_half = spec.get("min_half_n", 5)
+    agreement = _value(spec.get("agreement"))
+    min_agreement = _value(spec.get("min_agreement", 0.7))
+    disclosed = spec.get("non_independent_disclosed")
+
+    if (
+        type(disjoint) is not bool
+        or type(shared) is not int or shared < 0
+        or type(half_a) is not int or half_a < 0
+        or type(half_b) is not int or half_b < 0
+        or type(min_half) is not int or min_half < 1
+        or agreement is None or not (-1.0 <= agreement <= 1.0)
+        or min_agreement is None or not (-1.0 <= min_agreement <= 1.0)
+        or type(disclosed) is not bool
+    ):
+        return undetermined
+
+    caveats: list[str] = []
+    if (not disjoint) or shared > 0:
+        caveats.append("non_disjoint_split_halves")
+    if not disclosed:
+        caveats.append("non_independence_undisclosed")
+    if half_a < min_half or half_b < min_half:
+        caveats.append("underpowered_split_half")
+    if agreement < min_agreement:
+        caveats.append("split_half_agreement_below_threshold")
+
+    if (not disjoint) or shared > 0:
+        status = "non_disjoint_violation"
+    elif not disclosed:
+        status = "non_independence_undisclosed"
+    elif half_a < min_half or half_b < min_half:
+        status = "underpowered"
+    elif agreement < min_agreement:
+        status = "replication_failed"
+    else:
+        status = "replicated"
+
+    out: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "passed": status == "replicated",
+        "disjoint_halves": disjoint and shared == 0,
+        "shared_units": shared,
+        "half_a_n": half_a,
+        "half_b_n": half_b,
+        "agreement": round(agreement, 6),
+        "non_independent_disclosed": disclosed,
+        "caveats": caveats,
+    }
+    if status == "replicated":
+        out.update({
+            "tolerance_basis": "threshold",
+            "tolerance_kind": "min_agreement",
+            "tolerance_value": round(min_agreement, 6),
+            "close_variant_possible": True,
+        })
+    return out
+
+
+def applicability_3vl_audit(spec: Any) -> dict[str, Any]:
+    """3-valued logic, NR sentinel, in-domain gating, lower-bound coverage & call-tier audit (v0.63.0).
+
+    Conceptually informed by BioQ `/topology` (3VL `true|false|unknown`),
+    `/gwas_ancestry` (`'NR'` vs `NULL`), `/tox/predict` (`in_domain` gating),
+    `/domain` (`coverage: "lower_bound"` on truncated slices), and `/hmmscan`
+    (curated `ga` vs exploratory `evalue` call-tier separation).
+    Emits counts, booleans and closed-enum caveats only.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "passed": False,
+        "violation_count": 0,
+        "caveats": ["invalid_applicability_3vl_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    sections = ("derived_booleans", "sentinels", "domain_checks", "truncated", "call_tiers")
+    if not any(k in spec for k in sections):
+        return undetermined
+
+    unknown_coerced = 0
+    nr_collapsed = 0
+    out_of_domain_eval = 0
+    truncated_unmarked = 0
+    tier_conflated = 0
+    partial_lower_bound = False
+    booleans_checked = 0
+    sentinels_checked = 0
+    domain_checked = 0
+    tiers_checked = 0
+
+    if "derived_booleans" in spec:
+        raw_b = spec["derived_booleans"]
+        if not isinstance(raw_b, list):
+            return undetermined
+        for item in raw_b:
+            if not isinstance(item, dict) or item.get("value") not in THREE_VALUED_BOOLEANS:
+                return undetermined
+            coerced = item.get("coerced_unknown_to_false", False)
+            if type(coerced) is not bool:
+                return undetermined
+            booleans_checked += 1
+            if coerced:
+                unknown_coerced += 1
+
+    if "sentinels" in spec:
+        raw_s = spec["sentinels"]
+        if not isinstance(raw_s, list):
+            return undetermined
+        for item in raw_s:
+            if not isinstance(item, dict) or item.get("status") not in SENTINEL_STATUSES:
+                return undetermined
+            collapsed = item.get("nr_collapsed_to_null", False)
+            if type(collapsed) is not bool:
+                return undetermined
+            sentinels_checked += 1
+            if collapsed:
+                nr_collapsed += 1
+
+    if "domain_checks" in spec:
+        raw_d = spec["domain_checks"]
+        if not isinstance(raw_d, list):
+            return undetermined
+        for item in raw_d:
+            if not isinstance(item, dict) or type(item.get("in_domain")) is not bool:
+                return undetermined
+            verdict = item.get("verdict")
+            if verdict not in ("pass", "fail", "abstain", "not_applicable"):
+                return undetermined
+            domain_checked += 1
+            if not item["in_domain"] and verdict in ("pass", "fail"):
+                out_of_domain_eval += 1
+
+    if "truncated" in spec:
+        trunc = spec["truncated"]
+        cov = spec.get("coverage", "complete")
+        if type(trunc) is not bool or cov not in ("complete", "lower_bound"):
+            return undetermined
+        if trunc and cov != "lower_bound":
+            truncated_unmarked += 1
+        elif trunc and cov == "lower_bound":
+            partial_lower_bound = True
+
+    if "call_tiers" in spec:
+        raw_t = spec["call_tiers"]
+        if not isinstance(raw_t, list):
+            return undetermined
+        for item in raw_t:
+            if not isinstance(item, dict) or item.get("mode") not in CALL_TIER_MODES:
+                return undetermined
+            conflated = item.get("conflated", False)
+            if type(conflated) is not bool:
+                return undetermined
+            tiers_checked += 1
+            if conflated:
+                tier_conflated += 1
+
+    caveats: list[str] = []
+    if unknown_coerced > 0:
+        caveats.append("unknown_coerced_to_false")
+    if nr_collapsed > 0:
+        caveats.append("nr_sentinel_collapsed_to_null")
+    if out_of_domain_eval > 0:
+        caveats.append("out_of_domain_evaluated")
+    if truncated_unmarked > 0:
+        caveats.append("truncated_missing_lower_bound")
+    if tier_conflated > 0:
+        caveats.append("call_tiers_conflated")
+    if partial_lower_bound:
+        caveats.append("coverage_is_lower_bound")
+
+    violations = unknown_coerced + nr_collapsed + out_of_domain_eval + truncated_unmarked + tier_conflated
+    if violations > 0:
+        status = "violation"
+    elif partial_lower_bound:
+        status = "partial_lower_bound"
+    else:
+        status = "verified"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "passed": status in ("verified", "partial_lower_bound"),
+        "violation_count": violations,
+        "booleans_checked": booleans_checked,
+        "unknown_coerced_to_false": unknown_coerced,
+        "sentinels_checked": sentinels_checked,
+        "nr_collapsed_to_null": nr_collapsed,
+        "domain_checks_evaluated": domain_checked,
+        "out_of_domain_evaluated": out_of_domain_eval,
+        "truncated_unmarked": truncated_unmarked,
+        "call_tiers_checked": tiers_checked,
+        "tier_conflated": tier_conflated,
+        "caveats": caveats,
+    }
+
+
+def reference_calibration_audit(spec: Any) -> dict[str, Any]:
+    """Canonical reference-object forward-vs-inverse systematic bias audit (v0.63.0).
+
+    Conceptually informed by AstroQ `GET /api/v1/isochrone` (`solar_check`):
+    verifies an oracle/model carries its canonical reference calibration check,
+    explicitly discloses any nonzero forward-vs-inverse systematic bias residual,
+    and respects declared bias tolerances. Never echoes reference labels or raw values.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "passed": False,
+        "checks_evaluated": 0,
+        "max_abs_bias": None,
+        "exceeded_count": 0,
+        "caveats": ["invalid_reference_calibration_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    ref_present = spec.get("reference_present")
+    bias_disclosed = spec.get("bias_disclosed")
+    residuals = spec.get("residuals")
+    if type(ref_present) is not bool or type(bias_disclosed) is not bool:
+        return undetermined
+    if not ref_present:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "missing_reference",
+            "passed": False,
+            "checks_evaluated": 0,
+            "max_abs_bias": None,
+            "exceeded_count": 0,
+            "caveats": ["missing_reference_calibration"],
+        }
+    if not isinstance(residuals, list) or not residuals:
+        return undetermined
+
+    max_bias = 0.0
+    exceeded = 0
+    max_tol = 0.0
+    used_nonzero_tol = False
+    for entry in residuals:
+        if not isinstance(entry, dict):
+            return undetermined
+        fwd = _value(entry.get("forward"))
+        inv = _value(entry.get("inverse"))
+        tol = _value(entry.get("tolerance", 0.0))
+        if fwd is None or inv is None or tol is None or tol < 0.0:
+            return undetermined
+        diff = abs(fwd - inv)
+        if not math.isfinite(diff):
+            return undetermined
+        max_bias = max(max_bias, diff)
+        if tol > 0.0:
+            used_nonzero_tol = True
+            max_tol = max(max_tol, tol)
+        if diff > tol:
+            exceeded += 1
+
+    caveats: list[str] = []
+    if max_bias > 0.0 and not bias_disclosed:
+        caveats.append("undisclosed_systematic_bias")
+    if exceeded > 0:
+        caveats.append("systematic_bias_exceeds_tolerance")
+
+    if exceeded > 0:
+        status = "bias_exceeds_tolerance"
+    elif max_bias > 0.0 and not bias_disclosed:
+        status = "undisclosed_bias"
+    else:
+        status = "calibrated"
+
+    out: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "passed": status == "calibrated",
+        "checks_evaluated": len(residuals),
+        "max_abs_bias": round(max_bias, 6),
+        "exceeded_count": exceeded,
+        "bias_disclosed": bias_disclosed,
+        "caveats": caveats,
+    }
+    if status == "calibrated" and used_nonzero_tol:
+        out.update({
+            "tolerance_basis": "threshold",
+            "tolerance_kind": "max_abs_bias",
+            "tolerance_value": round(max_tol, 6),
+            "close_variant_possible": True,
+        })
+    return out
+
+
+def build_flip_manifest_audit(spec: Any) -> dict[str, Any]:
+    """Atomic catalog build-flip proof, manifest, redistribution & deprecation audit (v0.63.0).
+
+    Conceptually informed by AstroQ `/api/v1/catalog` (`flip_basis`, `redistribution_status`,
+    `behind_upstream`), `/smallbodies/viz` (build-addressed `{bytes, sha256, count, format}`),
+    and `/api/v1/new` (`upcoming_deprecations`). Emits counts, booleans and closed-enum
+    statuses only; never echoes dataset names, URLs, or hashes.
+    """
+    undetermined: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "undetermined",
+        "passed": False,
+        "caveats": ["invalid_build_flip_spec"],
+    }
+    if not isinstance(spec, dict):
+        return undetermined
+    flip = spec.get("flip_basis")
+    redist = spec.get("redistribution_status")
+    behind = spec.get("behind_upstream", False)
+    if (
+        not isinstance(flip, dict)
+        or redist not in REDISTRIBUTION_STATUSES
+        or type(behind) is not bool
+    ):
+        return undetermined
+
+    c_match = flip.get("chunk_counts_match")
+    c_tile = flip.get("chunk_ranges_tile_sky")
+    s_ok = flip.get("sentinel_invariants_ok")
+    if type(c_match) is not bool or type(c_tile) is not bool or type(s_ok) is not bool:
+        return undetermined
+    flip_ok = c_match and c_tile and s_ok
+
+    manifest_ok = True
+    manifest_checked = False
+    if "manifest" in spec and spec["manifest"] is not None:
+        man = spec["manifest"]
+        if not isinstance(man, dict):
+            return undetermined
+        manifest_checked = True
+        b = man.get("bytes")
+        sha = man.get("sha256")
+        cnt = man.get("count")
+        fmt = man.get("format")
+        sha_valid = isinstance(sha, str) and len(sha) == 64 and all(ch in _SHA256_HEX_CHARS for ch in sha)
+        manifest_ok = (
+            type(b) is int and b > 0
+            and sha_valid
+            and type(cnt) is int and cnt >= 0
+            and isinstance(fmt, str) and bool(fmt.strip())
+        )
+
+    lag_days = spec.get("lag_days")
+    max_lag_days = spec.get("max_lag_days")
+    lag_exceeded = False
+    if lag_days is not None:
+        if type(lag_days) is not int or lag_days < 0:
+            return undetermined
+    if max_lag_days is not None:
+        if type(max_lag_days) is not int or max_lag_days < 0:
+            return undetermined
+        if lag_days is not None and lag_days > max_lag_days:
+            lag_exceeded = True
+
+    unmapped_deprecations = 0
+    deprecations_checked = 0
+    if "upcoming_deprecations" in spec and spec["upcoming_deprecations"] is not None:
+        deps = spec["upcoming_deprecations"]
+        if not isinstance(deps, list):
+            return undetermined
+        for item in deps:
+            if not isinstance(item, dict):
+                return undetermined
+            in_eng = item.get("in_engine")
+            has_rep = item.get("has_replacement")
+            has_sun = item.get("has_sunset_date")
+            if type(in_eng) is not bool or type(has_rep) is not bool or type(has_sun) is not bool:
+                return undetermined
+            deprecations_checked += 1
+            if in_eng and not (has_rep or has_sun):
+                unmapped_deprecations += 1
+
+    caveats: list[str] = []
+    if not flip_ok:
+        caveats.append("build_flip_proof_incomplete")
+    if manifest_checked and not manifest_ok:
+        caveats.append("manifest_incomplete_or_invalid")
+    if redist == "unconfirmed":
+        caveats.append("redistribution_status_unconfirmed")
+    if unmapped_deprecations > 0:
+        caveats.append("active_deprecation_unmapped")
+    if behind or lag_exceeded:
+        caveats.append("behind_upstream_lag")
+
+    if not flip_ok:
+        status = "flip_incomplete"
+    elif manifest_checked and not manifest_ok:
+        status = "manifest_invalid"
+    elif redist == "unconfirmed":
+        status = "redistribution_unconfirmed"
+    elif unmapped_deprecations > 0:
+        status = "deprecation_unmapped"
+    elif behind or lag_exceeded:
+        status = "lag_warning"
+    else:
+        status = "verified"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "passed": status in ("verified", "lag_warning"),
+        "flip_ok": flip_ok,
+        "manifest_checked": manifest_checked,
+        "manifest_ok": manifest_ok,
+        "redistribution_status": redist,
+        "behind_upstream": behind,
+        "lag_exceeded": lag_exceeded,
+        "deprecations_checked": deprecations_checked,
+        "unmapped_deprecations": unmapped_deprecations,
+        "caveats": caveats,
+    }
+
+
+_EP_CONTRACT_KEYS: tuple[str, ...] = (
+    "two_stage_merge",
+    "hierarchy_rollup",
+    "split_half",
+    "applicability_3vl",
+    "reference_calibration",
+    "build_flip_manifest",
+    "extended_layers",
+)
+
+
+def epistemic_contracts_bundle_audit(spec: Any) -> dict[str, Any]:
+    """Evaluate a v1 bundle of v0.63.0 BioQ/AstroQ offline epistemic contracts (metadata only)."""
+    invalid: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "error",
+        "contracts_evaluated": 0,
+        "passed_contracts": 0,
+        "failed_contracts": 0,
+        "not_run_contracts": 0,
+        "error_contracts": 1,
+        "sections": {},
+        "caveats": ["invalid_epistemic_contracts_bundle"],
+    }
+    if not isinstance(spec, dict) or type(spec.get("version")) is not int or spec["version"] != 1:
+        return invalid
+    present = [k for k in _EP_CONTRACT_KEYS if k in spec]
+    unknown = set(spec) - set(_EP_CONTRACT_KEYS) - {"version"}
+    if not present or unknown:
+        return invalid
+
+    sections: dict[str, dict[str, Any]] = {}
+    passed = failed = not_run = errored = 0
+    caveats: list[str] = []
+
+    for key in present:
+        payload = spec[key]
+        if key == "two_stage_merge":
+            res = two_stage_engine_merge_audit(payload)
+            st = res["status"]
+            bucket = "error" if st == "undetermined" else ("not_run" if st == "stage_unavailable" else ("pass" if res["passed"] else "fail"))
+        elif key == "hierarchy_rollup":
+            res = hierarchy_rollup_audit(payload)
+            st = res["status"]
+            bucket = "error" if st == "undetermined" else ("pass" if res["passed"] else "fail")
+        elif key == "split_half":
+            res = split_half_replication_audit(payload)
+            st = res["status"]
+            bucket = "error" if st == "undetermined" else ("not_run" if st == "underpowered" else ("pass" if res["passed"] else "fail"))
+        elif key == "applicability_3vl":
+            res = applicability_3vl_audit(payload)
+            st = res["status"]
+            bucket = "error" if st == "undetermined" else ("pass" if res["passed"] else "fail")
+        elif key == "reference_calibration":
+            res = reference_calibration_audit(payload)
+            st = res["status"]
+            bucket = "error" if st == "undetermined" else ("pass" if res["passed"] else "fail")
+        elif key == "build_flip_manifest":
+            res = build_flip_manifest_audit(payload)
+            st = res["status"]
+            bucket = "error" if st == "undetermined" else ("pass" if res["passed"] else "fail")
+        else:  # extended_layers
+            res = layer_employment_extended(payload)
+            if res["declared"] == 0:
+                bucket = "error"
+            elif res["counts"]["policy_locked"] > 0 or res["counts"]["unavailable"] > 0 or res["counts"]["timeout"] > 0:
+                bucket = "not_run"
+            elif res["counts"]["error"] > 0:
+                bucket = "fail"
+            else:
+                bucket = "pass"
+        sections[key] = {"verdict": bucket, **{k: v for k, v in res.items() if k != "schema_version"}}
+        for cav in res.get("caveats", ()):
+            if cav not in caveats:
+                caveats.append(cav)
+        if bucket == "pass":
+            passed += 1
+        elif bucket == "fail":
+            failed += 1
+        elif bucket == "not_run":
+            not_run += 1
+        else:
+            errored += 1
+
+    if errored > 0:
+        overall = "error"
+    elif failed > 0:
+        overall = "fail"
+    elif not_run > 0:
+        overall = "not_run"
+    else:
+        overall = "pass"
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": overall,
+        "contracts_evaluated": len(present),
+        "passed_contracts": passed,
+        "failed_contracts": failed,
+        "not_run_contracts": not_run,
+        "error_contracts": errored,
+        "sections": sections,
+        "caveats": caveats,
+    }

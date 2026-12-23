@@ -10,7 +10,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import constraints, disagreement, seam_assembly, self_audit, shacl_preflight, sql_anti_cheat
+from . import (
+    constraints,
+    ddl_equivalence,
+    disagreement,
+    seam_assembly,
+    self_audit,
+    shacl_preflight,
+    sql_anti_cheat,
+    sql_refutation,
+)
 from .result import EXIT_CONFIG, Result, StageError
 
 _REVISIT_FILE_LIMIT = 16 * 1024 * 1024
@@ -38,6 +47,9 @@ def prepare_run(args, out) -> None:
     control_balance = getattr(args, "control_balance", None)
     repr_audit = getattr(args, "representation_audit", None)
     query_prov = getattr(args, "query_provenance", None)
+    refutation_audit = getattr(args, "refutation_audit", None)
+    ddl_equiv = getattr(args, "ddl_equivalence", None)
+    ep_contracts = getattr(args, "epistemic_contracts", None)
     fail_on_reg = bool(getattr(args, "fail_on_regression", False))
     if (allowlist or allow_sha) and not anti_cheat:
         raise StageError("self-audit: --allowlist and --allowlist-sha256 require --sql-anti-cheat", EXIT_CONFIG)
@@ -60,6 +72,9 @@ def prepare_run(args, out) -> None:
             ("--control-balance", control_balance),
             ("--representation-audit", repr_audit),
             ("--query-provenance", query_prov),
+            ("--refutation-audit", refutation_audit),
+            ("--ddl-equivalence", ddl_equiv),
+            ("--epistemic-contracts", ep_contracts),
         ):
             if not val:
                 continue
@@ -99,6 +114,7 @@ def run(cfg, args, out) -> Result:
             return res
 
     run_falsify = bool(getattr(args, "falsify", False))
+    run_stratified = bool(getattr(args, "stratified_falsify", False))
     run_anti_cheat = bool(getattr(args, "sql_anti_cheat", False))
     run_seam = bool(getattr(args, "seam_check", False))
     run_shacl_preflight = bool(getattr(args, "shacl_preflight", False))
@@ -108,8 +124,12 @@ def run(cfg, args, out) -> Result:
     control_balance_path = getattr(args, "control_balance", None)
     repr_audit_path = getattr(args, "representation_audit", None)
     query_prov_path = getattr(args, "query_provenance", None)
+    refutation_path = getattr(args, "refutation_audit", None)
+    ddl_equiv_path = getattr(args, "ddl_equivalence", None)
+    ep_contracts_path = getattr(args, "epistemic_contracts", None)
     if not (
         run_falsify
+        or run_stratified
         or run_anti_cheat
         or run_seam
         or run_shacl_preflight
@@ -117,6 +137,9 @@ def run(cfg, args, out) -> Result:
         or control_balance_path
         or repr_audit_path
         or query_prov_path
+        or refutation_path
+        or ddl_equiv_path
+        or ep_contracts_path
     ):
         run_falsify = True
 
@@ -146,6 +169,28 @@ def run(cfg, args, out) -> Result:
         res.not_proven.append(
             "self-audit: negative-control falsification exercises a bounded synthetic tamper suite; passing does not "
             "exclude untested defect classes"
+        )
+
+    if run_stratified:
+        strat = self_audit.run_stratified_falsification_suite()
+        res.add(
+            "self_audit:stratified_falsify",
+            "pass" if strat["passed"] else "fail",
+            "",
+            tampered_total=strat["tampered_total"],
+            tampered_detected=strat["tampered_detected"],
+            detection_rate=strat["detection_rate"],
+            clean_total=strat["clean_total"],
+            clean_false_positives=strat["clean_false_positives"],
+            clean_fpr=strat["clean_fpr"],
+            by_error_class=strat["by_error_class"],
+            by_severity=strat["by_severity"],
+            missed_controls=strat["missed_controls"],
+            false_positive_controls=strat["false_positive_controls"],
+        )
+        res.not_proven.append(
+            "self-audit: stratified falsification covers a fixed 4x3 synthetic error-class/severity matrix and "
+            "bounded clean positive controls; it does not measure real-world defect prevalence"
         )
 
     if run_anti_cheat:
@@ -200,6 +245,7 @@ def run(cfg, args, out) -> Result:
 
     if run_shacl_preflight:
         preflight = shacl_preflight.analyze_shapes(cfg)
+        hazards = shacl_preflight.analyze_ontology_shacl_hazards(cfg)
         res.add(
             "self_audit:shacl_preflight",
             "pass" if preflight["passed"] else "fail",
@@ -213,10 +259,13 @@ def run(cfg, args, out) -> Result:
             pair_cycles=preflight["pair_cycles"],
             subsumed=preflight["subsumed"],
             duplicates=preflight["duplicates"],
+            ontology_hazard_count=hazards["hazard_count"],
+            ontology_hazards=hazards["hazards"],
         )
         res.not_proven.append(
-            "self-audit: SHACL static preflight checks numeric bound intervals and property-pair inequality "
-            "cycles offline; it does not evaluate arbitrary custom sql_violation predicates or external RDF shapes"
+            "self-audit: SHACL static preflight checks numeric bound intervals, property-pair inequality "
+            "cycles and OWL x SHACL OWA-vs-CWA interaction hazards offline; it does not evaluate arbitrary "
+            "custom sql_violation predicates or external RDF shapes"
         )
 
     if run_revisit:
@@ -299,5 +348,52 @@ def run(cfg, args, out) -> Result:
             status = "pass" if qp_st == "verified" else ("error" if qp_st == "undetermined" else "fail")
             qp_detail = {k: v for k, v in qp_res.items() if k != "status"}
             res.add("self_audit:query_provenance", status, "", audit_status=qp_st, **qp_detail)
+
+    if refutation_path:
+        try:
+            rf_doc = _read_revisit_json(refutation_path)
+            rf_res = sql_refutation.refutation_audit(rf_doc)
+        except (OSError, UnicodeError, ValueError, TypeError, ArithmeticError):
+            res.add("self_audit:sql_refutation", "error", "", reason="invalid_refutation_json")
+        else:
+            rf_st = rf_res["status"]
+            if rf_st == "invalid_input":
+                status = "error"
+            elif rf_st == "saturated_covered":
+                status = "pass"
+            elif rf_st in ("vacuous", "incomplete"):
+                status = "not_run"
+            else:
+                status = "fail"
+            rf_detail = {k: v for k, v in rf_res.items() if k != "status"}
+            res.add("self_audit:sql_refutation", status, "", audit_status=rf_st, **rf_detail)
+
+    if ddl_equiv_path:
+        try:
+            ddl_doc = _read_revisit_json(ddl_equiv_path)
+            ddl_res = ddl_equivalence.ddl_equivalence_audit(ddl_doc)
+        except (OSError, UnicodeError, ValueError, TypeError, ArithmeticError):
+            res.add("self_audit:ddl_equivalence", "error", "", reason="invalid_ddl_equivalence_json")
+        else:
+            ddl_st = ddl_res["status"]
+            if ddl_st == "invalid_input":
+                status = "error"
+            elif ddl_st == "equivalent":
+                status = "pass"
+            else:
+                status = "fail"
+            ddl_detail = {k: v for k, v in ddl_res.items() if k != "status"}
+            res.add("self_audit:ddl_equivalence", status, "", audit_status=ddl_st, **ddl_detail)
+
+    if ep_contracts_path:
+        try:
+            ep_doc = _read_revisit_json(ep_contracts_path)
+            ep_res = disagreement.epistemic_contracts_bundle_audit(ep_doc)
+        except (OSError, UnicodeError, ValueError, TypeError, ArithmeticError):
+            res.add("self_audit:epistemic_contracts", "error", "", reason="invalid_epistemic_contracts_json")
+        else:
+            ep_st = ep_res["status"]
+            ep_detail = {k: v for k, v in ep_res.items() if k != "status"}
+            res.add("self_audit:epistemic_contracts", ep_st, "", audit_status=ep_st, **ep_detail)
 
     return res

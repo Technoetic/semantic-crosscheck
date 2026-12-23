@@ -268,3 +268,155 @@ def run_falsification_suite() -> dict[str, Any]:
         "failed_controls": failed,
         "controls": controls,
     }
+
+
+STRATIFIED_ERROR_CLASSES: tuple[str, ...] = ("general", "logic", "numeric", "provenance")
+STRATIFIED_SEVERITIES: tuple[str, ...] = ("critical", "major", "minor")
+
+
+def run_stratified_falsification_suite() -> dict[str, Any]:
+    """Stratified error-class x severity negative-control matrix paired with clean-input FPR (v0.63.0).
+
+    Conceptually informed by "Auditing AI Peer Reviewers" (arXiv:2611.17052, 2026-11):
+    evaluates defect detection stratified across 4 error classes (`general`, `logic`,
+    `numeric`, `provenance`) x 3 severities (`critical`, `major`, `minor`) alongside
+    clean positive controls to measure clean-input false-positive rate (`clean_fpr`).
+    Runs entirely offline on ephemeral fixtures; emits counts, rates and closed enums only.
+    """
+    from . import disagreement, provenance_fixtures, shacl_preflight, sql_refutation
+
+    with tempfile.TemporaryDirectory(prefix="sxc_strat_falsify_") as tmp:
+        root = Path(tmp)
+        (root / "gold.sql").write_text("SELECT 1 AS qty\n", encoding="utf-8", newline="\n")
+        cfg_path = root / "crosscheck.toml"
+        cfg_path.write_text(_SYNTHETIC_CONFIG, encoding="utf-8", newline="\n")
+        cfg = config.load(cfg_path)
+        fp = inputs_fingerprint(cfg)
+
+        dup_rej, nan_rej = _tamper_result_contract()
+        forged_rej, stale_rej, missing_rej = _tamper_report_gates(root, cfg, fp)
+        contract_rej, anti_cheat_ok = _tamper_contract_and_anti_cheat(root, cfg_path, cfg)
+
+        # Logic / minor: unsatisfiable cross-shape bounds caught by shacl_preflight
+        bad_shapes_cfg = root / "bad_shapes.toml"
+        bad_shapes_cfg.write_text(
+            _SYNTHETIC_CONFIG
+            + "\n[[shapes]]\nid = \"lo\"\ntarget = \"edge\"\npath = \"qty\"\nmin_inclusive = 10\n"
+            + "\n[[shapes]]\nid = \"hi\"\ntarget = \"edge\"\npath = \"qty\"\nmax_inclusive = 5\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        unsat_rej = not shacl_preflight.analyze_shapes(config.load(bad_shapes_cfg))["passed"]
+
+        # Logic / major: why-not missing row under negation detected as missing
+        wn = provenance_fixtures.why_not_missing_row("a", [("a",)], negated_rows=[("a",)])
+        neg_missing_rej = wn["status"] == "missing" and "eliminated_by_negation" in wn["reasons"]
+
+        # Numeric / major: covariate imbalance detected by disagreement.control_balance_audit
+        imbal = disagreement.control_balance_audit({
+            "seed": 1,
+            "balance": {"c": {"targets_mean": 10.0, "controls_mean": 15.0, "targets_std": 1.0, "controls_std": 1.0}},
+        })
+        imbal_rej = imbal["status"] == "imbalanced"
+
+        # Numeric / minor: vacuous-only fixtures detected by sql_refutation.evaluate_branch_coverage
+        vac = sql_refutation.evaluate_branch_coverage(
+            ["b1", "b2"],
+            [{"branches": ["b1"], "ref_rows": 0, "cand_rows": 0}],
+        )
+        vac_rej = vac["status"] == "vacuous_only"
+
+        # Provenance / minor: truncated query provenance rejected
+        trunc = disagreement.query_provenance_audit({
+            "truncated": True,
+            "tables": {"t": "b1"},
+            "provenance": [{"build_id": "b1", "retrieved_at": "2026-12-22T00:00:00Z", "license": "MIT"}],
+        })
+        trunc_rej = trunc["status"] == "truncated"
+
+        # Clean positive controls (must NOT trigger false positives)
+        clean_out = root / "out_clean"
+        clean_out.mkdir()
+        cube_rt = cube_run.runtime_facts(cfg.cube.version)
+        _write_synth_stage(clean_out, "build", [{"id": "closure:bom", "status": "pass"}],
+                           started="2026-12-13T00:00:00+0000", finished="2026-12-13T00:00:01+0000", inputs=fp)
+        _write_synth_stage(clean_out, "reason", [{"id": "shacl:qty_pos", "status": "pass"}],
+                           started="2026-12-13T00:00:02+0000", finished="2026-12-13T00:00:03+0000", inputs=fp)
+        _write_synth_stage(clean_out, "cube", [{"id": "cube:meta", "status": "pass", "detail": dict(cube_rt)}],
+                           started="2026-12-13T00:00:02+0000", finished="2026-12-13T00:00:03+0000", inputs=fp)
+        _write_synth_stage(clean_out, "verify", [{"id": "v1:g1", "status": "pass"}],
+                           started="2026-12-13T00:00:04+0000", finished="2026-12-13T00:00:05+0000", inputs=fp)
+        clean_report_args = SimpleNamespace(
+            require_doctor=False, permitted_assumptions=None, epistemic_audit=False, spec_lock=None
+        )
+        clean_report_ok = report.run(cfg, clean_report_args, clean_out).status == "pass"
+
+    tampered_cases: tuple[tuple[str, str, str, bool], ...] = (
+        ("forged_pass_status", "general", "critical", forged_rej),
+        ("missing_required_stage", "general", "major", missing_rej),
+        ("duplicate_json_key", "general", "minor", dup_rej),
+        ("sql_anti_cheat_escape", "logic", "critical", anti_cheat_ok),
+        ("negation_missing_witness", "logic", "major", neg_missing_rej),
+        ("unsatisfiable_shape_bounds", "logic", "minor", unsat_rej),
+        ("nonfinite_json_number", "numeric", "critical", nan_rej),
+        ("covariate_imbalance", "numeric", "major", imbal_rej),
+        ("vacuous_branch_coverage", "numeric", "minor", vac_rej),
+        ("contract_lock_drift", "provenance", "critical", contract_rej),
+        ("stale_dependency_timestamp", "provenance", "major", stale_rej),
+        ("truncated_query_provenance", "provenance", "minor", trunc_rej),
+    )
+
+    clean_controls: dict[str, bool] = {
+        "clean_pipeline_report_passes": clean_report_ok,
+        "clean_sql_comment_passes": bool(
+            sql_anti_cheat.scan_sql("gold:g1", "SELECT 1 -- RANDOM()\nWHERE 'DROP' <> ''")["passed"]
+        ),
+        "clean_balanced_control_passes": disagreement.control_balance_audit({
+            "seed": 7,
+            "balance": {"c": {"targets_mean": 1.0, "controls_mean": 1.01, "targets_std": 1.0, "controls_std": 1.0}},
+        })["status"] == "balanced",
+        "clean_query_provenance_passes": disagreement.query_provenance_audit({
+            "truncated": False,
+            "tables": {"t": "b1"},
+            "provenance": [{
+                "build_id": "b1", "retrieved_at": "2026-12-22T00:00:00Z",
+                "license": "MIT", "basis_tier": "execution_oracle",
+            }],
+        })["status"] == "verified",
+    }
+
+    by_class: dict[str, dict[str, Any]] = {}
+    for cls in STRATIFIED_ERROR_CLASSES:
+        items = [ok for _name, c, _sev, ok in tampered_cases if c == cls]
+        det = sum(1 for ok in items if ok)
+        by_class[cls] = {"total": len(items), "detected": det, "rate": round(det / float(len(items)), 6)}
+
+    by_severity: dict[str, dict[str, Any]] = {}
+    for sev in STRATIFIED_SEVERITIES:
+        items = [ok for _name, _c, s, ok in tampered_cases if s == sev]
+        det = sum(1 for ok in items if ok)
+        by_severity[sev] = {"total": len(items), "detected": det, "rate": round(det / float(len(items)), 6)}
+
+    missed = sorted(name for name, _c, _s, ok in tampered_cases if not ok)
+    false_positives = sorted(name for name, ok in clean_controls.items() if not ok)
+    total_tampered = len(tampered_cases)
+    detected_total = total_tampered - len(missed)
+    clean_total = len(clean_controls)
+    fp_count = len(false_positives)
+    detection_rate = round(detected_total / float(total_tampered), 6)
+    clean_fpr = round(fp_count / float(clean_total), 6)
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "passed": not missed and not false_positives,
+        "tampered_total": total_tampered,
+        "tampered_detected": detected_total,
+        "detection_rate": detection_rate,
+        "clean_total": clean_total,
+        "clean_false_positives": fp_count,
+        "clean_fpr": clean_fpr,
+        "by_error_class": by_class,
+        "by_severity": by_severity,
+        "missed_controls": missed,
+        "false_positive_controls": false_positives,
+    }

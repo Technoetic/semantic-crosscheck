@@ -332,3 +332,79 @@ def affected_shapes_for_update(cfg, entity: str, columns: Iterable[str]) -> dict
         "affected_shape_ids": sorted(affected),
         "unaffected_shape_ids": sorted(unaffected),
     }
+
+
+ONTOLOGY_SHACL_HAZARD_KINDS: tuple[str, ...] = (
+    "owa_cwa_negation_hazard",
+    "inferred_class_target_drift",
+    "closure_materialization_dependency",
+)
+
+
+def analyze_ontology_shacl_hazards(cfg) -> dict[str, Any]:
+    """Offline OWL x SHACL OWA-vs-CWA interaction hazard audit (v0.63.0).
+
+    Conceptually informed by Oudshoorn, Ortiz & Simkus, "SHACL Validation in the
+    Presence of Ontologies" (Artificial Intelligence Vol. 352, 2026-01,
+    arXiv:2507.12286): flags configured shapes whose closed-world SHACL validation
+    outcome can diverge between the raw asserted graph and an OWL-inferred graph:
+      1. ``owa_cwa_negation_hazard``: a SHACL referential/custom shape targets the
+         ontology node entity when OWL ``no_children`` / negative axioms apply
+         (open-world absence vs closed-world violation flip).
+      2. ``inferred_class_target_drift``: a shape targets the ontology node entity
+         when OWL ``defined`` classes exist (inferred typings can expand targets;
+         recommends cross-checking with ``reason --shacl-gold``).
+      3. ``closure_materialization_dependency``: a shape targets the ontology node
+         or edge entity while ``contains_class`` defined classes depend on
+         transitive hierarchy closure materialization.
+
+    Metadata only: shape IDs, counts and closed-enum hazard kinds (never SQL or paths).
+    """
+    ontology = getattr(cfg, "ontology", None)
+    hierarchies = getattr(cfg, "hierarchies", None) or {}
+    all_shapes = list(getattr(cfg, "shapes", ()) or ())
+    by_kind: dict[str, int] = dict.fromkeys(ONTOLOGY_SHACL_HAZARD_KINDS, 0)
+    hazards: list[dict[str, str]] = []
+
+    if ontology is None or not getattr(ontology, "hierarchy", ""):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "ontology_configured": False,
+            "hazard_count": 0,
+            "has_hazards": False,
+            "by_kind": by_kind,
+            "hazards": hazards,
+        }
+
+    hier = hierarchies.get(ontology.hierarchy) if isinstance(hierarchies, dict) else None
+    node_entity = getattr(hier, "node", "") if hier is not None else ""
+    edge_entity = getattr(hier, "edge", "") if hier is not None else ""
+    defined_list = list(getattr(ontology, "defined", ()) or ())
+    no_children_list = list(getattr(ontology, "no_children", ()) or ())
+    has_contains_class = any(getattr(d, "kind", "") == "contains_class" for d in defined_list)
+
+    for shape in sorted(all_shapes, key=lambda s: s.id):
+        targets_node = bool(node_entity) and (shape.target == node_entity or shape.class_ == node_entity)
+        targets_edge = bool(edge_entity) and shape.target == edge_entity
+
+        if no_children_list and (targets_node or targets_edge) and (shape.class_ or shape.sql_violation):
+            by_kind["owa_cwa_negation_hazard"] += 1
+            hazards.append({"kind": "owa_cwa_negation_hazard", "shape_id": shape.id})
+
+        if defined_list and targets_node:
+            by_kind["inferred_class_target_drift"] += 1
+            hazards.append({"kind": "inferred_class_target_drift", "shape_id": shape.id})
+
+        if has_contains_class and (targets_node or targets_edge):
+            by_kind["closure_materialization_dependency"] += 1
+            hazards.append({"kind": "closure_materialization_dependency", "shape_id": shape.id})
+
+    total = len(hazards)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "ontology_configured": True,
+        "hazard_count": total,
+        "has_hazards": total > 0,
+        "by_kind": by_kind,
+        "hazards": hazards[:100],
+    }

@@ -6,7 +6,7 @@
 Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counterexample,
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
 sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
-contracts, self-audit, morph-kgc, odcs, pgvector-defaults, decisions, claims, universes, census, impact,
+contracts, self-audit, morph-kgc, odcs, ossie, pgvector-defaults, decisions, claims, universes, census, impact,
 error-report, guardrail, constant-sensitivity, report-audit, challenge, signature, pairs.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
@@ -82,6 +82,7 @@ STAGES = {
     "self-audit": "stage_self_audit",
     "morph-kgc": "morph_kgc",
     "odcs": "odcs",
+    "ossie": "ossie",
     "pgvector-defaults": "pgvector_defaults",
     "decisions": "astra_spec",
     "claims": "astra_spec",
@@ -97,12 +98,12 @@ STAGES = {
     "pairs": "pair_binding",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
-                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs",
+                "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs", "ossie",
                 "decisions", "claims", "universes", "census", "impact", "guardrail", "constant-sensitivity",
                 "report-audit", "challenge", "signature", "pairs"}
 DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "boundary-schema", "semantic-preflight",
                      "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit",
-                     "morph-kgc", "odcs", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact",
+                     "morph-kgc", "odcs", "ossie", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact",
                      "error-report", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature",
                      "pairs"}
 DEFAULT_CONFIG = "crosscheck.toml"
@@ -251,6 +252,14 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="audit numeric representation vectors JSON for uninitialized or degenerate outputs")
     s.add_argument("--query-provenance", default=None, metavar="FILE",
                    help="audit query truncation, table build provenance, basis tier and reported-vs-artifact count bindings")
+    s.add_argument("--stratified-falsify", action="store_true",
+                   help="run the 4x3 stratified error-class x severity negative-control matrix with clean-input FPR")
+    s.add_argument("--refutation-audit", default=None, metavar="FILE",
+                   help="audit SQL equivalence refutation saturation, non-empty branch coverage and ordered-bag regime JSON")
+    s.add_argument("--ddl-equivalence", default=None, metavar="FILE",
+                   help="compare a DDL evolution statement sequence against fresh CREATE TABLE JSON (DDLCheck)")
+    s.add_argument("--epistemic-contracts", default=None, metavar="FILE",
+                   help="audit v1 BioQ/AstroQ offline epistemic contract bundle JSON (two-stage merge, rollup, split-half, 3VL, calibration, flip manifest, policy_locked)")
 
     sub.add_parser("cube", parents=[common], help="generate the Cube model, start Cube and check its metadata")
 
@@ -398,6 +407,8 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                         "for SHACL 1.2 Working Draft features against hand-written draft expectations")
     s.add_argument("--include-rudof", action="store_true",
                    help="with --shacl12: also record the external rudof Rust CLI validator (SXC_RUDOF or PATH; not_run when absent)")
+    s.add_argument("--include-eyeleng", action="store_true",
+                   help="with --shacl12: also record the external eyeleng SRL runner (SXC_EYELENG or PATH; not_run when absent)")
     s.add_argument("--shacl12-suite", nargs="?", const="", default=None, metavar="DIR",
                    help="instead of the fixed corpus, record the SemOps engine per approved Core case of the "
                         "official SHACL 1.2 test suite against its expected reports; DIR is a w3c/data-shapes "
@@ -451,6 +462,13 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="write the ODCS YAML export to FILE (never the config itself)")
     s.add_argument("--require-full-coverage", action="store_true",
                    help="also fail ODCS coverage on partial or unsupported measure and shape declarations")
+    s = sub.add_parser("ossie", parents=[common], allow_abbrev=False,
+                       help="export crosscheck.toml as an Apache Ossie (OSI v0.1.1) semantic model with "
+                            "independent readback and explicit loss disclosure (diagnostic)")
+    s.add_argument("--export", required=True, metavar="FILE",
+                   help="write the Apache Ossie (OSI) YAML export to FILE (never the config itself)")
+    s.add_argument("--require-full-coverage", action="store_true",
+                   help="also fail Ossie coverage when partial measures or omitted shapes/hierarchies/OWL/gold exist")
     s = sub.add_parser("pgvector-defaults", parents=[common], allow_abbrev=False,
                        help="detect pgvector 1.0.0 default changes (hnsw.iterative_scan, "
                             "ivfflat.probes), scan SQL for distance filters, and audit "
@@ -593,7 +611,7 @@ def _brief(detail: dict) -> str:
 
 def _summary(res: Result, path, quiet: bool) -> str:
     standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "morph_kgc", "odcs",
-                                "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit",
+                                "ossie", "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit",
                                 "decisions", "claims", "universes", "census", "impact", "error_report", "guardrail",
                                 "constant_sensitivity", "report_audit", "challenge", "signature", "pairs"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
@@ -776,11 +794,14 @@ def _diagnostic_cli_inputs(argv):
     args = argparse.Namespace(stage=argv[offset], spec=None, config=None, out=None, quiet=False,
                               revisit_before=None, revisit_after=None, control_balance=None,
                               representation_audit=None, query_provenance=None,
-                              allowlist=None, show=None, recall=None, sql=[], _boundary_inputs=[])
+                              refutation_audit=None, ddl_equivalence=None, epistemic_contracts=None,
+                              export=None, allowlist=None, show=None, recall=None, sql=[], _boundary_inputs=[])
     fields = {"--spec": "spec", "--config": "config", "--out": "out",
               "--revisit-before": "revisit_before", "--revisit-after": "revisit_after",
               "--control-balance": "control_balance", "--representation-audit": "representation_audit",
-              "--query-provenance": "query_provenance", "--allowlist": "allowlist",
+              "--query-provenance": "query_provenance", "--refutation-audit": "refutation_audit",
+              "--ddl-equivalence": "ddl_equivalence", "--epistemic-contracts": "epistemic_contracts",
+              "--export": "export", "--allowlist": "allowlist",
               "--show": "show", "--recall": "recall"}
     tokens = argv[offset + 1:]
     if "--" in tokens:
@@ -810,7 +831,7 @@ def _diagnostic_cli_inputs(argv):
 def _diagnostic_output(args):
     if args.out:
         return Path(args.out)
-    if args.stage in ("grain", "contracts", "self-audit", "odcs", "decisions", "claims", "universes", "census",
+    if args.stage in ("grain", "contracts", "self-audit", "odcs", "ossie", "decisions", "claims", "universes", "census",
                       "impact", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature",
                       "pairs"):
         return (Path(args.config).parent if args.config else Path.cwd()) / ".sxc"
@@ -1183,7 +1204,7 @@ def main(argv=None) -> int:
             res.inputs["configuration"] = inputs
         if stage == "knowledge-evolution":
             res.inputs = {'knowledge_evolution': res.inputs['knowledge_evolution']}
-        if stage in ("morph-kgc", "odcs", "pgvector-defaults"):
+        if stage in ("morph-kgc", "odcs", "ossie", "pgvector-defaults"):
             key = stage.replace("-", "_")
             res.inputs = {key: res.inputs[key]}
         res = provenance.finish(None if diagnostic_mode else cfg, res, revision_start)

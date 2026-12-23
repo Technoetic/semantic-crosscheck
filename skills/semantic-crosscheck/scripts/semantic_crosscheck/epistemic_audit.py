@@ -23,6 +23,7 @@ are emitted: never row values, SQL text, credentials, or filesystem paths.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import stat
@@ -63,6 +64,7 @@ KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "odcs",
     "okf",
     "ontop",
+    "ossie",
     "pgvector_defaults",
     "plan_compare",
     "rdfunit",
@@ -701,6 +703,100 @@ def _numeric_basis_extra(out: Path) -> dict[str, Any] | None:
     return basis
 
 
+IDENTIFIABILITY_STATUSES: tuple[str, ...] = (
+    "identifiable",
+    "fit_pass_but_underdetermined",
+    "not_applicable",
+)
+IDENTIFIABILITY_REASONS: tuple[str, ...] = (
+    "vacuous_zero_row_pass",
+    "single_row_per_key_agg_unidentifiable",
+    "degenerate_constant_input",
+    "below_detectability_floor",
+    "equivalent_or_unobserved_mutant",
+)
+
+
+def identifiability_audit(
+    summary: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    counted: dict[str, str | None],
+    stale: dict[str, Any],
+) -> dict[str, Any]:
+    """Zero-residual parameter degeneracy audit (v0.63.0, informed by LensAudit arXiv:2612.04426).
+
+    Flags current passing checks where observed residual/discrepancy is zero yet the
+    underlying semantic or measure parameters remain underdetermined (`fit_pass_but_underdetermined`):
+      - vacuous zero-row passes (empty=True or zero_row_checks)
+      - single-row-per-key aggregation degeneracy (measure_agg_to_max not killed by authored gold)
+      - degenerate/constant inputs or zero-norm vectors
+      - passing checks flagged below the detectability floor (arXiv:2609.00095)
+      - equivalent mutants or unexercised facet gaps under a passing verdict
+    Metadata only: check IDs, counts and closed-enum reason codes.
+    """
+    zero_ids = _zero_row_id_set(summary)
+    by_reason: dict[str, int] = dict.fromkeys(IDENTIFIABILITY_REASONS, 0)
+    flagged: list[dict[str, str]] = []
+    passing_checked = 0
+
+    for stage, doc in results.items():
+        if counted.get(stage) is None or stage in stale:
+            continue
+        for check in _safe_checks(doc):
+            cid = check.get("id")
+            if check.get("status") != "pass" or not isinstance(cid, str):
+                continue
+            passing_checked += 1
+            detail = _as_dict(check.get("detail"))
+            if _is_zero_row_check(cid, detail, zero_ids):
+                by_reason["vacuous_zero_row_pass"] += 1
+                flagged.append({"stage": stage, "check_id": cid, "reason": "vacuous_zero_row_pass"})
+            if cid.startswith("v4:measure_agg_to_max:") and detail.get("detection") in ("generated_only", "unattributed"):
+                by_reason["single_row_per_key_agg_unidentifiable"] += 1
+                flagged.append({
+                    "stage": stage, "check_id": cid,
+                    "reason": "single_row_per_key_agg_unidentifiable",
+                })
+            if (
+                detail.get("degenerate_input") is True
+                or detail.get("constant_values") is True
+                or (type(detail.get("zero_norm_vectors")) is int and detail["zero_norm_vectors"] > 0)
+            ):
+                by_reason["degenerate_constant_input"] += 1
+                flagged.append({"stage": stage, "check_id": cid, "reason": "degenerate_constant_input"})
+            if detail.get("below_detectability_floor") is True:
+                by_reason["below_detectability_floor"] += 1
+                flagged.append({"stage": stage, "check_id": cid, "reason": "below_detectability_floor"})
+
+    ev = _as_dict(summary.get("evidence"))
+    mut = _as_dict(ev.get("mutation"))
+    equiv_muts = _nonneg_count(mut, "equivalent")
+    facets = _as_dict(ev.get("facets"))
+    facet_gaps = facets.get("gaps") if isinstance(facets.get("gaps"), list) else []
+    if equiv_muts > 0:
+        by_reason["equivalent_or_unobserved_mutant"] += equiv_muts
+        flagged.append({"stage": "verify", "check_id": "v4:suite", "reason": "equivalent_or_unobserved_mutant"})
+    if facet_gaps:
+        by_reason["equivalent_or_unobserved_mutant"] += len(facet_gaps)
+        flagged.append({"stage": "verify", "check_id": "gold_evidence:facets", "reason": "equivalent_or_unobserved_mutant"})
+
+    total_flagged = sum(by_reason.values())
+    if total_flagged > 0:
+        ident_status = "fit_pass_but_underdetermined"
+    elif passing_checked > 0:
+        ident_status = "identifiable"
+    else:
+        ident_status = "not_applicable"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": ident_status,
+        "passing_checks_inspected": passing_checked,
+        "underdetermined_count": total_flagged,
+        "by_reason": by_reason,
+        "flagged": flagged[:50],
+    }
+
+
 def audit(
     out: Path,
     status: str,
@@ -742,6 +838,7 @@ def audit(
     tcb = tcb_disclosure(summary, results, counted, stale, checks_with_wiring)
     transferability = verdict_transferability(basis, triage)
     basis_breakdown = evidence_basis_breakdown(basis)
+    identifiability = identifiability_audit(summary, results, counted, stale)
     approx = approximation_block(summary, results, counted, stale)
     block = {
         "schema_version": SCHEMA_VERSION,
@@ -751,6 +848,7 @@ def audit(
         "tcb_disclosure": tcb,
         "verdict_transferability": transferability,
         "evidence_basis_breakdown": basis_breakdown,
+        "identifiability": identifiability,
     }
     if approx["non_exact_pass_count"]:
         block["approximation"] = approx
@@ -922,6 +1020,12 @@ def render_md(epistemic: dict[str, Any]) -> list[str]:
             f"`via_basis={breakdown.get('via_basis', 0)}`, "
             f"`generated_only_share={breakdown.get('generated_only_share')}`"
         )
+    ident = epistemic.get("identifiability")
+    if isinstance(ident, dict):
+        lines.append(
+            f"- Identifiability: `status={_md_safe(str(ident.get('status', '')))}`, "
+            f"`underdetermined_count={ident.get('underdetermined_count', 0)}`"
+        )
     approx = epistemic.get("approximation")
     if isinstance(approx, dict):
         lines.append(
@@ -936,3 +1040,143 @@ def render_md(epistemic: dict[str, Any]) -> list[str]:
             f"`self_drift_p99_5={numeric.get('self_drift_p99_5')}`"
         )
     return lines
+
+
+OPEN_SET_FAILURE_AXES: tuple[str, ...] = (*FAILURE_AXES, "out_of_taxonomy")
+
+
+def detectability_floor_check(
+    observed_signal: Any,
+    floor: Any,
+    *,
+    upper_limit: Any = None,
+) -> dict[str, Any]:
+    """Classify whether an observed signal/effect lies above the observable detectability floor (v0.63.0).
+
+    Conceptually informed by arXiv:2609.00095 (non-detection floor): a zero-discrepancy
+    observation below the resolution/detectability floor cannot distinguish absence from
+    an undetectable effect (`below_detectability_floor`). Finite numeric validation only.
+    """
+    invalid: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "invalid_input",
+        "detectable": False,
+        "below_detectability_floor": False,
+        "signal_to_floor_ratio": None,
+    }
+    if type(observed_signal) is bool or type(floor) is bool:
+        return invalid
+    if not isinstance(observed_signal, (int, float)) or not isinstance(floor, (int, float)):
+        return invalid
+    sig = float(observed_signal)
+    flr = float(floor)
+    if not (math.isfinite(sig) and math.isfinite(flr)) or sig < 0.0 or flr <= 0.0:
+        return invalid
+    ulim: float | None = None
+    if upper_limit is not None:
+        if type(upper_limit) is bool or not isinstance(upper_limit, (int, float)):
+            return invalid
+        ulim = float(upper_limit)
+        if not math.isfinite(ulim) or ulim < 0.0:
+            return invalid
+    ratio = sig / flr
+    if not math.isfinite(ratio):
+        return invalid
+    effective_below = sig < flr or (ulim is not None and ulim < flr)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "below_detectability_floor" if effective_below else "detectable",
+        "detectable": not effective_below,
+        "below_detectability_floor": effective_below,
+        "signal_to_floor_ratio": round(ratio, 6),
+    }
+
+
+def open_set_failure_classify(
+    records: Any,
+    *,
+    known_reasons: frozenset[str] | set[str] | None = None,
+    min_confidence: float | None = None,
+) -> dict[str, Any]:
+    """Open-set failure attribution with explicit `out_of_taxonomy` rejection (v0.63.0).
+
+    Conceptually informed by ASTRANet (arXiv:2607.08044) open-set rejection and
+    conformal pipeline combination (arXiv:2607.07272): extends the four-axis failure
+    taxonomy with an explicit `out_of_taxonomy` bucket when a record has an unrecognized
+    status/reason or falls below a conformal confidence threshold (`min_confidence`).
+    Emits counts and closed-enum labels only; never echoes untrusted free text.
+    """
+    invalid: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "status": "invalid_input",
+        "axes": list(OPEN_SET_FAILURE_AXES),
+        "counts": dict.fromkeys(OPEN_SET_FAILURE_AXES, 0),
+        "total_classified": 0,
+        "out_of_taxonomy_count": 0,
+        "conformal_abstained_count": 0,
+    }
+    if not isinstance(records, (list, tuple)):
+        return invalid
+    conf_thresh: float | None = None
+    if min_confidence is not None:
+        if type(min_confidence) is bool or not isinstance(min_confidence, (int, float)):
+            return invalid
+        conf_thresh = float(min_confidence)
+        if not math.isfinite(conf_thresh) or not (0.0 <= conf_thresh <= 1.0):
+            return invalid
+
+    known_set = frozenset(known_reasons) if known_reasons is not None else None
+    counts: dict[str, int] = dict.fromkeys(OPEN_SET_FAILURE_AXES, 0)
+    conformal_abstained = 0
+
+    for item in records:
+        if not isinstance(item, dict):
+            return invalid
+        st = item.get("status")
+        reason = item.get("reason", "")
+        if not isinstance(st, str) or not isinstance(reason, str):
+            return invalid
+        conf = item.get("confidence")
+        if conf is not None:
+            if type(conf) is bool or not isinstance(conf, (int, float)):
+                return invalid
+            conf_f = float(conf)
+            if not math.isfinite(conf_f) or not (0.0 <= conf_f <= 1.0):
+                return invalid
+        else:
+            conf_f = None
+
+        if conf_thresh is not None and conf_f is not None and conf_f < conf_thresh:
+            counts["out_of_taxonomy"] += 1
+            conformal_abstained += 1
+            continue
+
+        if st not in ("fail", "error", "not_run", "pass"):
+            counts["out_of_taxonomy"] += 1
+            continue
+
+        if known_set is not None and reason and reason not in known_set and reason not in PROCEDURE_OMISSION_REASONS:
+            counts["out_of_taxonomy"] += 1
+            continue
+
+        if st == "pass":
+            continue
+        if st == "error":
+            counts["parse_or_execution_error"] += 1
+        elif st == "fail":
+            counts["substantive_disagreement"] += 1
+        elif reason in PROCEDURE_OMISSION_REASONS:
+            counts["procedure_omission"] += 1
+        else:
+            counts["undetermined"] += 1
+
+    total = sum(counts.values())
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "out_of_taxonomy_present" if counts["out_of_taxonomy"] > 0 else "closed_set",
+        "axes": list(OPEN_SET_FAILURE_AXES),
+        "counts": counts,
+        "total_classified": total,
+        "out_of_taxonomy_count": counts["out_of_taxonomy"],
+        "conformal_abstained_count": conformal_abstained,
+    }

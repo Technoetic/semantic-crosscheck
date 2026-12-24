@@ -261,6 +261,10 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 - **Muse Glimmer 문서 (비고만)** — [https://dev.meta.ai/docs/muse-glimmer](https://dev.meta.ai/docs/muse-glimmer). `Muse Glimmer 1.5` 모델 자체는 이 저장소의 범위가 아니며 구현하지 않았다(decision-router 모델 카탈로그 후보로만 비고). 제외 범위 확인용으로만 참고했다.
 - **Cube 1.8.41 고정**: 변동 없음.
 
+## v0.64.0 — axionMultiPhysics 검증 규율 패턴
+
+- `bsafdi/axionMultiPhysics` (BSD-3-Clause, v0.3.0 alpha, https://github.com/bsafdi/axionMultiPhysics): 액시온 검출기 설계용 유한요소 패키지. 솔버·물리 모델은 도메인 불일치로 제외하고, 주변 검증 규율만 패턴으로 재구현했다(코드 복사 없음): 모든 솔브의 기록과 호출자 정확도 게이트·기록되는 재시도 체인·비수렴 전용 종료 상태 → 오라클 실행 기록(`oracle_ledger.py`, `engine_failure`를 findings·거부와 분리), 기능별 beta 성숙도 라벨링과 그 정의 명시 → 단계 성숙도 레지스트리(`stage_maturity.py`, `doctor --maturity`).
+
 ## v0.63.0 — SQL 반증·식별가능성, Apache Ossie·SHACL 1.2 2026-12 WD·OWL×SHACL·Why-Not·DDLCheck, BioQ/AstroQ 미흡수 계약
 
 다음 논문·표준 초안·오픈소스·API 계약에서 검증 원칙과 오프라인 계약만 참고했다. 외부 코드나 무라이선스 데이터셋은 복사·번들하지 않았고 새 실행 의존성도 추가하지 않았다(Python 3.11+ 표준 라이브러리만, 네트워크 호출 없음). 각 항목의 범위는 `tests/test_v0630_sql_refutation_and_audit.py`, `tests/test_v0630_ossie_shacl12_owl.py`, `tests/test_v0630_bioq_astroq_contracts.py`에서 확인할 수 있다.

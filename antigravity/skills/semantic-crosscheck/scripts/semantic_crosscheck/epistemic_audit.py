@@ -54,6 +54,7 @@ KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "demo",
     "doctor",
     "error_report",
+    "oracle_ledger",
     "expect",
     "grain",
     "guardrail",

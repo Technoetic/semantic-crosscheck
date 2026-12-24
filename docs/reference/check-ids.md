@@ -64,6 +64,7 @@
 | census | `census:scan`, `census:name_collision`, `census:reference_scope`, `census:output` | 0.61.0부터: SpannerCG 스캔 경계 — 픽스처·생성물 기본 제외 버킷, 작성 이름과 픽스처 이름 충돌(fail), 픽스처 전용 관계 참조 공시. 경로 문자열은 기록하지 않음 |
 | impact | `impact:config`, `impact:output` | 0.61.0부터: `--config` 대 `--config-new` 변경 엔트리 → 영향 단계·검사 ID 접두·gold ID (`report --blast-radius`도 동일) |
 | error-report | `error_report:worst_case`, `error_report:self_drift`, `error_report:verdict` | 0.61.0부터: FlashProve `L∞` 최악 오차·분위수와 자기 기준선(self-drift) 이중 보고; 기준선 초과 시 fail, 기준선 없으면 `undetermined_no_baseline` |
+| oracle-ledger | `oracle_ledger:schema`, `oracle_ledger:verdict`, `oracle_ledger:engine_failures` | 0.64.0부터: 오라클 실행 기록(strict v1 JSON) 감사. 최종 상태는 선언이 아니라 마지막 시도에서 유도되며 품질 게이트 실패는 `accepted`를 `findings`로 강등, `engine_failure`는 findings·거부와 분리해 별도 검사로 실패. `doctor --maturity`는 `maturity:stable`/`maturity:beta`/`maturity:experimental` 단계 성숙도 레지스트리를 보고 |
 | guardrail | `guardrail:commit`, `guardrail:receipt` | 0.61.0부터: FlashProve Proof of Safeguards — 사전 커밋 해시와 실행 검사 ID·결과 건수·입력 지문 결속. 영수증은 실행을 증명할 뿐 효과를 증명하지 않음 |
 | constant-sensitivity | `constant_sensitivity:plan`, `constant_sensitivity:output` | 0.61.0부터: PFE altered-constant 변조 사례 계획(닫힌 5종)과 상수 다이제스트만 기록 |
 | constant-sensitivity | `alter:<kind>:<target>` | 0.61.0부터: `hardcoded_constant`(gold SQL이 대상 열 비교에 원래 상수를 하드코딩 → fail), `sensitive`(pass), `inert_expectation`(하드코딩 질의의 `[[gold.expect]]` 공시) |

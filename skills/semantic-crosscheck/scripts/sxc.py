@@ -7,7 +7,7 @@ Stages: doctor, demo, build, reason, cube, verify, report, cube-install, counter
 cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schema, semantic-preflight,
 sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
 contracts, self-audit, morph-kgc, odcs, ossie, pgvector-defaults, decisions, claims, universes, census, impact,
-error-report, guardrail, constant-sensitivity, report-audit, challenge, signature, pairs.
+error-report, guardrail, constant-sensitivity, report-audit, challenge, signature, pairs, oracle-ledger.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -48,7 +48,7 @@ _UNRESOLVED = object()
 _STANDALONE_NO_CFG = {
     "counterexample", "cube-replay", "tlp", "shacl-corpus",
     "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc",
-    "pgvector-defaults", "error-report",
+    "pgvector-defaults", "error-report", "oracle-ledger",
 }
 
 STAGES = {
@@ -96,6 +96,7 @@ STAGES = {
     "challenge": "challenge_contract",
     "signature": "signature",
     "pairs": "pair_binding",
+    "oracle-ledger": "oracle_ledger",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
                 "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs", "ossie",
@@ -105,7 +106,7 @@ DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "bou
                      "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit",
                      "morph-kgc", "odcs", "ossie", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact",
                      "error-report", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature",
-                     "pairs"}
+                     "pairs", "oracle-ledger"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -139,6 +140,8 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
 
     s = sub.add_parser("doctor", parents=[common], help="check Python, PostgreSQL 17, role privileges and optional components")
     s.add_argument("--require", type=_csv, default=["core"], help="components that must be ready: core,reason,cube (default: core)")
+    s.add_argument("--maturity", action="store_true",
+                   help="also report the diagnostic stage maturity registry (stable/beta/experimental)")
     s.add_argument("--coverage", action="store_true",
                    help="include read-only platform/CI verification coverage matrix and Cube install near-miss diagnostics")
 
@@ -562,6 +565,12 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
 
     sub.add_parser("pairs", parents=[common], allow_abbrev=False,
                    help="check paired artifact source_id binding and artifact digests on disk (diagnostic)")
+
+    s = sub.add_parser("oracle-ledger", parents=[common], allow_abbrev=False,
+                       help="audit a recorded oracle execution ledger: retry chains, gate verdicts, "
+                            "engine failures kept distinct from findings (diagnostic)")
+    s.add_argument("--ledger", required=True, metavar="FILE",
+                   help="strict version 1 JSON ledger with per-run oracle records")
     return p
 
 
@@ -573,7 +582,7 @@ def config_path(stage: str, given: str | None) -> Path | None:
             raise StageError("counterexample uses synthetic fixtures, not --config; pass the trusted SQL instead "
                              "(--reference-sql and --candidate-sql, or --metamorphic-sql)", EXIT_CONFIG)
         return None
-    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc", "pgvector-defaults", "error-report"}:
+    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc", "pgvector-defaults", "error-report", "oracle-ledger"}:
         if given is not None:
             raise StageError(f"{stage} uses standalone synthetic inputs, not --config", EXIT_CONFIG)
         return None
@@ -613,7 +622,7 @@ def _summary(res: Result, path, quiet: bool) -> str:
     standalone = (res.stage in {"cube_replay", "tlp", "shacl_corpus", "shacl_repair", "grain", "okf", "morph_kgc", "odcs",
                                 "ossie", "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit",
                                 "decisions", "claims", "universes", "census", "impact", "error_report", "guardrail",
-                                "constant_sensitivity", "report_audit", "challenge", "signature", "pairs"}
+                                "constant_sensitivity", "report_audit", "challenge", "signature", "pairs", "oracle_ledger"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
     if standalone:

@@ -70,6 +70,7 @@ default.
 | `report-audit` (since v0.62.0) | [xc-report.md](../../xc-report/SKILL.md) | `sxc.py report-audit --config crosscheck.toml --out .sxc` |
 | `challenge`, `signature`, `pairs` (since v0.62.0) | [xc-verify.md](../../xc-verify/SKILL.md) | `sxc.py challenge verify --config crosscheck.toml --out .sxc`, `sxc.py signature --config crosscheck.toml --catalog catalog.json --out .sxc`, `sxc.py pairs --config crosscheck.toml --out .sxc` |
 | `ossie` (since v0.63.0) | [xc-ossie.md](../../xc-ossie/SKILL.md) | `sxc.py ossie --config crosscheck.toml --export ossie.yaml` (optional `--require-full-coverage`) |
+| `oracle-ledger` (since v0.64.0) | [xc-oracle-ledger.md](../../xc-oracle-ledger/SKILL.md) | `sxc.py oracle-ledger --ledger ledger.json` (rejects `--config`); `sxc.py doctor --maturity` reports stage maturity labels |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

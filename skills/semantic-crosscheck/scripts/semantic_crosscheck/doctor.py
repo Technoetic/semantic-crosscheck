@@ -41,7 +41,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, coverage_matrix, cube_install, cube_run, db, demo, ident, procutil
+from . import config, coverage_matrix, cube_install, cube_run, db, demo, ident, procutil, stage_maturity
 from .result import EXIT_CONFIG, Result, StageError
 
 COMPONENTS = ("core", "reason", "cube")
@@ -927,6 +927,11 @@ def run(cfg, args, out: Path) -> Result:
         res.not_proven.append("the check role's privileges on the source tables and the output schema were not checked "
                               "(no crosscheck.toml; rerun doctor with --config)")
     _components(cfg, require, res, hints)
+    if getattr(args, "maturity", False):
+        grouped = stage_maturity.summarize()
+        for level in stage_maturity.LEVELS:
+            res.add(f"maturity:{level}", "pass", "", stages=len(grouped[level]),
+                    names=",".join(grouped[level]))
     if getattr(args, "coverage", False):
         home = cube_run.cube_home(cfg.cube.version if cfg else config.CUBE_VERSION)
         setattr(res, "coverage", coverage_matrix.build_coverage_report(home))

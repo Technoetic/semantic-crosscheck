@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.64.0] - 2026-12-24
+
+- Absorb two verification-discipline patterns from `bsafdi/axionMultiPhysics` (BSD-3-Clause; pattern reimplementation only, no code copied; zero new runtime dependencies, no network calls, Cube stays pinned at `1.8.41`, default `build`/`report` outputs byte-identical to `v0.63.0`):
+  - **Oracle execution ledger (`oracle_ledger.py`, `oracle-ledger` diagnostic stage)**: strict version 1 JSON ledger recording each external oracle run (oracle name, pinned version, command argv, attempt chain with status, duration, exit code, quality-gate verdict and reason). The final status is derived, never declared: `accepted` / `findings` / `refused` / `not_run` / `engine_failure`, with a failed gate demoting `accepted` to `findings` and `engine_failure` kept distinct from findings and refusal so an engine outage is never read as a verdict. `sxc.py oracle-ledger --ledger FILE` audits a recorded ledger (`oracle_ledger:schema`, `oracle_ledger:verdict`, `oracle_ledger:engine_failures`); `timed_attempt` records one call, turning an exception into an `engine_failure` attempt carrying only the exception type name.
+  - **Stage maturity labels (`stage_maturity.py`, `doctor --maturity`)**: every CLI stage carries one registry label (`stable` core pipeline, `beta` optional diagnostic, `experimental` recent opt-in contract) with the level definitions recorded; the registry is machine-checked against the CLI stage table so a new stage cannot ship unlabeled, and `doctor --maturity` reports `maturity:stable` / `maturity:beta` / `maturity:experimental` with stage names.
+- Reference source recorded in `docs/references.md`; new tests `tests/test_v0640_oracle_ledger_maturity.py`; command doc `commands/xc-oracle-ledger.md`; rebuild the deterministic Antigravity package.
+- [Release notes and verification](docs/releases/v0.64.0.md)
+
 ## [0.63.0] - 2026-12-22
 
 - Add three pure-stdlib offline verification tracks (zero new runtime dependencies, no network calls, Cube stays pinned at `1.8.41`, default `build`/`report` outputs byte-identical to `v0.62.0`):
@@ -1559,3 +1567,4 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.61.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.61.0
 [0.62.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.62.0
 [0.63.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.63.0
+[0.64.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.64.0

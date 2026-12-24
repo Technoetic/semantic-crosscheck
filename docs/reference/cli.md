@@ -57,6 +57,7 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `signature` | 완전 전개 명세 서명 비교(암묵적 캐스트·별칭·기본값·타입·nullability·key·컬럼 순서) | `--catalog SNAPSHOT.json`, `--gold ID`, `--write-lock FILE` | `signature/result.json` |
 | `pairs` | 짝 아티팩트 `source_id` 교차 바인딩·산출물 다이제스트 검사(진단) | 별도 옵션 없음 | `pairs/result.json` |
 | `ossie` | Apache Ossie(OSI 0.1.1) 시맨틱 모델 YAML 내보내기·독립 재독·손실 공시(진단) | `--export FILE`, `--require-full-coverage` | `ossie/result.json`, 지정한 `--export` 파일 |
+| `oracle-ledger` | 오라클 실행 기록 감사: 재시도 체인·품질 게이트 판정, 엔진 실패를 findings·거부와 분리(진단) | `--ledger FILE`; `--config` 불가 | `oracle_ledger/result.json` |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.
 
@@ -128,6 +129,7 @@ The first two are standalone diagnostics outside the default report pipeline. Th
 | `challenge` | Since v0.62.0, openai-bsd untrusted export contract (`build`/`verify`/`manifest`, `--catalog FILE`); `verify --challenge FILE`, `report --challenge-check FILE`, `guardrail commit --challenge FILE` |
 | `signature` | Since v0.62.0, fully elaborated statement signature (`--catalog FILE`, `--gold ID`, `--write-lock FILE`); a missing snapshot is `not_run` + `not_proven` |
 | `pairs` | Since v0.62.0, paired artifact `source_id` binding check (`[pairs] bind = true`); `report --pair-check` attaches the summary |
+| `oracle-ledger` | Since v0.64.0, oracle execution ledger audit (`--ledger FILE`): strict v1 JSON, derived final status (`accepted`/`findings`/`refused`/`not_run`/`engine_failure`), gate failure demotes `accepted` to `findings`; rejects `--config`; no database connection. `doctor --maturity` reports the stage maturity registry (`stable`/`beta`/`experimental`) |
 
 The [offline knowledge evolution diagnostic](../../docs/knowledge-evolution.md)
 checks five fixed source transitions and 26 contracts through actual source and

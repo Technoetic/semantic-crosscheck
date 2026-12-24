@@ -225,7 +225,7 @@ git clone --branch v0.64.0 --depth 1 https://github.com/Technoetic/semantic-cros
 추가되는 명령은 아래와 같습니다. 이름은 `/xc-<단계>`이며, `/xc-install`은 `cube-install` 단계를, `/xc-preflight`는 `semantic-preflight` 단계를 실행합니다.
 
 - **핵심 파이프라인:** [`/xc-doctor`](commands/xc-doctor.md) · [`/xc-demo`](commands/xc-demo.md) · [`/xc-build`](commands/xc-build.md) · [`/xc-reason`](commands/xc-reason.md) · [`/xc-cube`](commands/xc-cube.md) · [`/xc-verify`](commands/xc-verify.md) · [`/xc-report`](commands/xc-report.md) · [`/xc-install`](commands/xc-install.md)
-- **선택 단계·진단:** [`/xc-expect`](commands/xc-expect.md) · [`/xc-data-rules`](commands/xc-data-rules.md) · [`/xc-counterexample`](commands/xc-counterexample.md) · [`/xc-cube-replay`](commands/xc-cube-replay.md) · [`/xc-tlp`](commands/xc-tlp.md) · [`/xc-shacl-corpus`](commands/xc-shacl-corpus.md) · [`/xc-shacl-repair`](commands/xc-shacl-repair.md) · [`/xc-grain`](commands/xc-grain.md) · [`/xc-boundary-schema`](commands/xc-boundary-schema.md) · [`/xc-preflight`](commands/xc-preflight.md) · [`/xc-sql-structure`](commands/xc-sql-structure.md) · [`/xc-okf`](commands/xc-okf.md) · [`/xc-knowledge-evolution`](commands/xc-knowledge-evolution.md) · [`/xc-ontop`](commands/xc-ontop.md) · [`/xc-robot`](commands/xc-robot.md) · [`/xc-rdfunit`](commands/xc-rdfunit.md) · [`/xc-contracts`](commands/xc-contracts.md) · [`/xc-self-audit`](commands/xc-self-audit.md) · [`/xc-morph-kgc`](commands/xc-morph-kgc.md) · [`/xc-odcs`](commands/xc-odcs.md) · [`/xc-ossie`](commands/xc-ossie.md) · [`/xc-pgvector-defaults`](commands/xc-pgvector-defaults.md)
+- **선택 단계·진단:** [`/xc-expect`](commands/xc-expect.md) · [`/xc-data-rules`](commands/xc-data-rules.md) · [`/xc-counterexample`](commands/xc-counterexample.md) · [`/xc-cube-replay`](commands/xc-cube-replay.md) · [`/xc-tlp`](commands/xc-tlp.md) · [`/xc-shacl-corpus`](commands/xc-shacl-corpus.md) · [`/xc-shacl-repair`](commands/xc-shacl-repair.md) · [`/xc-grain`](commands/xc-grain.md) · [`/xc-boundary-schema`](commands/xc-boundary-schema.md) · [`/xc-preflight`](commands/xc-preflight.md) · [`/xc-sql-structure`](commands/xc-sql-structure.md) · [`/xc-okf`](commands/xc-okf.md) · [`/xc-knowledge-evolution`](commands/xc-knowledge-evolution.md) · [`/xc-ontop`](commands/xc-ontop.md) · [`/xc-robot`](commands/xc-robot.md) · [`/xc-rdfunit`](commands/xc-rdfunit.md) · [`/xc-contracts`](commands/xc-contracts.md) · [`/xc-self-audit`](commands/xc-self-audit.md) · [`/xc-morph-kgc`](commands/xc-morph-kgc.md) · [`/xc-odcs`](commands/xc-odcs.md) · [`/xc-ossie`](commands/xc-ossie.md) · [`/xc-pgvector-defaults`](commands/xc-pgvector-defaults.md) · [`/xc-oracle-ledger`](commands/xc-oracle-ledger.md)
 
 - **선택 독립 검산·계획 비교:** [`/xc-measure-oracle`](commands/xc-measure-oracle.md) · [`/xc-plan-compare`](commands/xc-plan-compare.md). 두 진단은 기본 `report` 판정에 포함되지 않습니다.
 
@@ -252,7 +252,7 @@ Windows PowerShell에서 실행 정책 때문에 `codex.ps1`이 거부되면 두
 agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.64.0/antigravity
 ```
 
-공용 스킬 `semantic-crosscheck`와 32개 `/xc-*` 명령 스킬, Python 엔진, Cube 1.8.41 어댑터, 고정 `requirements/`, `demo/`, `examples/`가 함께 설치됩니다. 설치 확인·한계·갱신 절차는 [Antigravity CLI 사용 안내](docs/antigravity.md)를 참고합니다.
+공용 스킬 `semantic-crosscheck`와 33개 `/xc-*` 명령 스킬, Python 엔진, Cube 1.8.41 어댑터, 고정 `requirements/`, `demo/`, `examples/`가 함께 설치됩니다. 설치 확인·한계·갱신 절차는 [Antigravity CLI 사용 안내](docs/antigravity.md)를 참고합니다.
 
 <a id="plugin-setup"></a>
 ### 플러그인 설치 후 준비

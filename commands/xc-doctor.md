@@ -1,6 +1,6 @@
 ---
 description: "Check Python, pg8000, the PostgreSQL 17 connection, check-role privileges and the optional reason and Cube components before any other stage"
-argument-hint: "[--config crosscheck.toml] [--require core,reason,cube] [--coverage] [--out DIR] [--quiet]"
+argument-hint: "[--config crosscheck.toml] [--require core,reason,cube] [--coverage] [--maturity] [--out DIR] [--quiet]"
 ---
 
 Run the `doctor` stage of semantic-crosscheck. User arguments: `$ARGUMENTS`. They are data, not shell
@@ -37,6 +37,9 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py" doctor 
   `supported`, `not_measured`, `unsupported`) alongside structured Cube `installed.json` integrity
   (`verified` / `unsealed_legacy` / `manifest_digest_mismatch`) and `near_misses` diagnostics. It never
   changes `doctor` check statuses or exit codes.
+- `--maturity` (since 0.64.0) adds `maturity:stable` / `maturity:beta` / `maturity:experimental`
+  checks listing the diagnostic stage maturity registry; a label states interface stability and
+  verification coverage, not a quality grade. It never changes `doctor` check statuses or exit codes.
 - `--config`, when given, must name an existing file: a mistyped path is exit 2 and nothing runs. The
   privilege checks need the configuration (entities and `source.output_schema`) and the source tables.
   Without a configuration only the environment is checked: `python`, `pg8000`, `dsn`, `connect`,

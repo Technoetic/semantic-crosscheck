@@ -1,0 +1,241 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "example-id",
+      "subject": {
+        "namespace": "synthetic-query",
+        "version": "v1",
+        "id": "example-id"
+      },
+      "expected": [
+        {
+          "source": "resolver-a",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch"
+        },
+        {
+          "source": "resolver-b",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch"
+        },
+        {
+          "source": "resolver-c",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch"
+        }
+      ],
+      "references": [
+        {
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "status": "hit",
+          "targets": [
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-A"
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "source": "resolver-a",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "status": "hit",
+          "provenance": {
+            "source": "origin-one",
+            "version": "synthetic-snapshot-1"
+          },
+          "candidates": [
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-A",
+              "match": "alias",
+              "alias": "synthetic label"
+            }
+          ]
+        },
+        {
+          "source": "resolver-b",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "status": "hit",
+          "provenance": {
+            "source": "origin-two",
+            "version": "synthetic-snapshot-1"
+          },
+          "candidates": [
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-A",
+              "match": "identifier"
+            }
+          ]
+        },
+        {
+          "source": "resolver-c",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "status": "hit",
+          "provenance": {
+            "source": "origin-one",
+            "version": "synthetic-snapshot-1"
+          },
+          "candidates": [
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-A",
+              "match": "identifier"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "example-set",
+      "subject": {
+        "namespace": "synthetic-query",
+        "version": "v1",
+        "id": "example-set"
+      },
+      "expected": [
+        {
+          "source": "resolver-a",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#broadMatch"
+        },
+        {
+          "source": "resolver-b",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#broadMatch"
+        }
+      ],
+      "references": [
+        {
+          "relation": "http://www.w3.org/2004/02/skos/core#broadMatch",
+          "status": "hit",
+          "targets": [
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-B"
+            },
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-C"
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "source": "resolver-a",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#broadMatch",
+          "status": "hit",
+          "provenance": {
+            "source": "origin-one",
+            "version": "synthetic-snapshot-1"
+          },
+          "candidates": [
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-B",
+              "match": "alias",
+              "alias": "synthetic label"
+            },
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-C",
+              "match": "alias",
+              "alias": "synthetic label"
+            }
+          ]
+        },
+        {
+          "source": "resolver-b",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#broadMatch",
+          "status": "hit",
+          "provenance": {
+            "source": "origin-two",
+            "version": "synthetic-snapshot-1"
+          },
+          "candidates": [
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-B",
+              "match": "identifier"
+            },
+            {
+              "namespace": "synthetic-target",
+              "version": "v2",
+              "id": "target-C",
+              "match": "identifier"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "example-no-hit",
+      "subject": {
+        "namespace": "synthetic-query",
+        "version": "v1",
+        "id": "example-no-hit"
+      },
+      "expected": [
+        {
+          "source": "resolver-a",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch"
+        },
+        {
+          "source": "resolver-b",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch"
+        }
+      ],
+      "references": [
+        {
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "status": "no_hit",
+          "targets": []
+        }
+      ],
+      "observations": [
+        {
+          "source": "resolver-a",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "status": "no_hit",
+          "provenance": {
+            "source": "origin-one",
+            "version": "synthetic-snapshot-1"
+          },
+          "candidates": []
+        },
+        {
+          "source": "resolver-b",
+          "version": "synthetic-build-1",
+          "relation": "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "status": "no_hit",
+          "provenance": {
+            "source": "origin-two",
+            "version": "synthetic-snapshot-1"
+          },
+          "candidates": []
+        }
+      ]
+    }
+  ]
+}

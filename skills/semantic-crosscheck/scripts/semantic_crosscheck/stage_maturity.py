@@ -66,6 +66,7 @@ REGISTRY = {
     "oracle-ledger": ("experimental", "recent opt-in contract"),
     "shacl12-profile": ("experimental", "recent opt-in contract"),
     "sssom": ("experimental", "recent opt-in contract"),
+    "mapping-evidence": ("experimental", "recent opt-in contract"),
 }
 
 

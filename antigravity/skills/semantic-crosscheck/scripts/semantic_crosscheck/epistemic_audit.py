@@ -75,6 +75,7 @@ KNOWN_OPTIONAL_DISK_STAGES: frozenset[str] = frozenset({
     "semantic_preflight",
     "shacl12_profile",
     "sssom",
+    "mapping_evidence",
     "shacl_corpus",
     "shacl_repair",
     "signature",

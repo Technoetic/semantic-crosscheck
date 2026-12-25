@@ -59,7 +59,8 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `ossie` | Apache Ossie(OSI 0.1.1) 시맨틱 모델 YAML 내보내기·독립 재독·손실 공시(진단) | `--export FILE`, `--require-full-coverage` | `ossie/result.json`, 지정한 `--export` 파일 |
 | `oracle-ledger` | 오라클 실행 기록 감사: 재시도 체인·품질 게이트 판정, 엔진 실패를 findings·거부와 분리(진단) | `--ledger FILE`; `--config` 불가 | `oracle_ledger/result.json` |
 | `shacl12-profile` | SHACL 1.2 Profiling/Inference Rules 선언 감사: profile import·정의/사용 shape·추론 provenance·node expression 커버리지(실험, Working Draft 규율이며 적합성 주장이 아님) | `--declaration FILE`; `--config` 불가 | `shacl12_profile/result.json` |
-| `sssom` | SSSOM 매핑 provenance 감사: justification 어휘·어휘 일치만으로 exactMatch를 주장하는 과잉 주장·중복 행(실험) | `--mappings FILE`, `--export FILE`; `--config` 불가 | `sssom/result.json`, 지정한 `--export` 파일 |
+| `sssom` | SSSOM 매핑 근거·네임스페이스·부정 관계 감사 및 메타데이터 보존 내보내기(실험) | `--mappings FILE`, `--export FILE`; `--config` 불가 | `sssom/result.json`, 감사 통과 시 지정한 `--export` 파일 |
+| `mapping-evidence` | 개체 동일성의 범위·모호성·출처 및 선언된 평가 커버리지 감사(실험) | `--spec FILE`; `--config` 불가 | `mapping_evidence/result.json` |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.
 

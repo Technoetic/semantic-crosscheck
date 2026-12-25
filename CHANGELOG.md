@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.66.0] - 2026-12-26
+
+- **SSSOM exchange (P0, experimental):** preserve the supported mapping-set metadata, source versions and negative assertions, resolve declared namespaces before assessing strong predicates, and distinguish identical records from different evidence and competing positive/negative assertions. Refuse unsupported metadata and suppress new exports when the audit fails. The legacy table-only subset still reports unresolved prefixes.
+- **Mapping evidence and selection coverage (P1/P2, experimental):** a new standalone `mapping-evidence --spec FILE` diagnostic compares scoped identifiers, candidates, declared provenance and authored reference assertions. Report evaluated and unresolved slots by source/version/relation separately from observed agreement. Shared declared sources are not independent, and unobserved slots are not proof of absence. SKOS-specific guard uses resolved relation IRIs and directed concepts. No automatic reconciliation or field accuracy claim.
+- Preserve default V1–V5 report gates, PostgreSQL 17 and Cube 1.8.47; no live provider calls or new runtime dependencies. Add repository-owned release preparation and verified publication instructions.
+- [Release notes and verification](docs/releases/v0.66.0.md)
+
 ## [0.65.0] - 2026-12-25
 
 - SHACL 1.2 Profiling/Inference Rules declaration audit, ODCS v3.2.0 delta, SSSOM provenance audit, and the Cube 1.8.47 pin (zero new runtime dependencies, no network calls, default `build`/`report` outputs byte-identical to `v0.64.0`):
@@ -1579,3 +1586,5 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.63.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.63.0
 [0.65.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.65.0
 [0.64.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.64.0
+
+[0.66.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.66.0

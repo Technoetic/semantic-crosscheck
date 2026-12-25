@@ -290,3 +290,13 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 - **BioQ 미흡수 오프라인 인식론 계약** ([BioQ OpenAPI](https://bioq.bio/docs)) — 기존 반영분 외에 `POST /semantic_search`(비혼합 2단계 엔진 병합·`primary_no_hit` 레짐 전환·부분 실패 거부 → `two_stage_engine_merge_audit`), `GET /biome`(계층 롤업 vs 정확 노드 분리·DAG 뺄셈 금지 → `hierarchy_rollup_audit`), `GET /immune_cell`(분리 반분 내부 재현 + 비독립 공시 → `split_half_replication_audit`), `/topology`·`/gwas_ancestry`·`/tox/predict`·`/domain`·`/hmmscan`(3VL `true|false|unknown`, `'NR'` 센티널, `in_domain`, `lower_bound`, `ga` vs `evalue` → `applicability_3vl_audit`)을 `disagreement.py`에 흡수했다.
 - **AstroQ 미흡수 오프라인 인식론 계약** ([AstroQ Docs](https://astroq.ai3discovery.com/docs)) — 기존 반영분 외에 `GET /api/v1/isochrone` `solar_check`(기준 객체 순방향-역방향 계통 오차 공시 → `reference_calibration_audit`), `GET /api/v1/catalog` + `/smallbodies/viz` + `/new`(원자적 빌드 플립 증명 `flip_basis`·매니페스트·`redistribution_status`·`behind_upstream`·`upcoming_deprecations` → `build_flip_manifest_audit`), `GET /api/v1/microlensing/lightcurve` 403 잠금(7번째 계층 상태 `policy_locked` → `EXTENDED_LAYER_STATUSES`·`layer_employment_extended`, 기존 6상태 `LAYER_STATUSES` 불변)을 흡수했다.
 - **Cube 1.8.41 고정**: 변동 없음.
+
+
+## v0.66.0 — SSSOM 무손실 지원 범위·매핑 동일성 근거·선택 커버리지
+
+- **SSSOM 1.1.0a6 명세·예제** ([고정 명세](https://github.com/mapping-commons/sssom/blob/v1.1.0a6/src/docs/spec-model.md), [공식 CURIE 예제](https://github.com/mapping-commons/sssom/blob/v1.1.0a6/examples/schema/curie_map.sssom.tsv), [predicate_modifier](https://github.com/mapping-commons/sssom/blob/v1.1.0a6/src/sssom_schema/schema/sssom_schema.yaml#L397-L411)): 지원하는 메타데이터와 부정 관계 보존, 선언된 접두사, 관계와 근거 레코드 중복을 분리하는 진단. 임의 YAML 상속이나 완전한 SSSOM 적합성은 지원하지 않는다. [SSSOM-Py](https://github.com/mapping-commons/sssom-py)는 선택 독립 읽기 비교 도구로만 검토했다.
+- **OntoPortal-Astro** ([논문](https://arxiv.org/abs/2504.12897), [오픈소스](https://github.com/ontoportal-astro)): 어휘·온톨로지·출처의 식별과 버전 범위를 기록하는 개념을 참고했다.
+- **Gaia DR3 Cross-match** ([논문](https://arxiv.org/abs/2207.01946)) 및 **Probabilistic multi-catalogue positional cross-match** ([논문](https://arxiv.org/abs/1609.00818)): 후보 비교, 모호성·유보 및 출처별 관측 구분, 입력 순서에 독립적인 합성 대조 설계에 참고했다. 천체 위치·확률 모델을 구현하거나 가져오지 않는다.
+- **Completeness of the Gaia-verse V** ([논문](https://arxiv.org/abs/2111.04127)): 출처/유형별 관측 대상의 분모와 평가된 결과의 일치율을 분리하는 원리만 참고했다. 모집단 정확도나 통계적 보장은 주장하지 않는다.
+- **SKOS Reference** ([S46 및 관계 정의](https://www.w3.org/TR/skos-reference/#mapping)): 특정 SKOS 술어의 정합성 진단에 참고했다. [LogMap](https://github.com/ernestojimenezruiz/logmap-matcher) 및 [매핑 복구 연구](https://arxiv.org/abs/1307.5322)는 외부 도구/문헌 후보이며 연결하거나 자동으로 매핑을 수정하지 않는다.
+- AstroQ 문헌 API와 이름 확인은 연구 시점의 탐색에 한정했다. 동일한 원본 데이터의 별칭 응답은 독립 출처가 아니며 타임아웃은 부재가 아니다. BioQ 조회는 월 한도에 걸려 실데이터를 받지 못했다. 실행 키·외부 자료·서비스 접속 코드는 패키지에 넣지 않았다.

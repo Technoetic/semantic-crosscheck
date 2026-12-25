@@ -178,7 +178,9 @@ class ToolsAndMessagesTest(InstallCase):
                          "the --home directory is not empty and is not a Cube adapter install; choose an empty directory")
         with self.assertRaises(StageError) as caught:
             self.run_stage(home=str(busy), force=True)
-        self.assertEqual(caught.exception.exit_code, EXIT_CONFIG)
+        # On a platform with no pinned native module (macOS Intel since the
+        # Cube 1.8.47 pin) the environment error fires before the home check.
+        self.assertEqual(caught.exception.exit_code, EXIT_CONFIG if KEY else EXIT_ENV)
         self.assertNotIn(self.tmp.name, str(caught.exception))
 
     def test_smoke_output_goes_to_the_log(self):

@@ -1,33 +1,28 @@
 {
-  "cube_version": "1.8.41",
+  "cube_version": "1.8.47",
   "package": "@cubejs-backend/native",
   "build": "fallback",
   "member": "native/index.node",
   "assets": {
     "win32-x64-unknown": {
-      "url": "https://github.com/cube-js/cube/releases/download/v1.8.41/native-win32-x64-unknown-fallback.tar.gz",
-      "sha256": "5d8aa7be16aa9aa10b7de7785c82b04f611befd2d913d57c34a13017ae8a4373",
-      "size": 21926570
+      "url": "https://github.com/cube-js/cube/releases/download/v1.8.47/native-win32-x64-unknown-fallback.tar.gz",
+      "sha256": "286e31d40822da3899757b283be7a58c4f709aedb64f90c272dbdef3ca384baf",
+      "size": 21864459
     },
     "linux-x64-glibc": {
-      "url": "https://github.com/cube-js/cube/releases/download/v1.8.41/native-linux-x64-glibc-fallback.tar.gz",
-      "sha256": "bc7c7871bb3c30acd9c36870e23260664ce71fd2722b1f885b6b5a2a1e2602b8",
-      "size": 24517347
+      "url": "https://github.com/cube-js/cube/releases/download/v1.8.47/native-linux-x64-glibc-fallback.tar.gz",
+      "sha256": "67fd47f55bbbcbcf2148f9d792dff3180d9a861dbdde6f7d2173a03204bda29e",
+      "size": 24392962
     },
     "linux-arm64-glibc": {
-      "url": "https://github.com/cube-js/cube/releases/download/v1.8.41/native-linux-arm64-glibc-fallback.tar.gz",
-      "sha256": "b8c61da4a12f8e9f6a32a3c84efbfd11719feb7bee1c132acaa92421b6b4fbb3",
-      "size": 24772203
-    },
-    "darwin-x64-unknown": {
-      "url": "https://github.com/cube-js/cube/releases/download/v1.8.41/native-darwin-x64-unknown-fallback.tar.gz",
-      "sha256": "94977f8218dacaacb0de173ac2ca873b300f46999516de19e5b19259ebca00c3",
-      "size": 10330112
+      "url": "https://github.com/cube-js/cube/releases/download/v1.8.47/native-linux-arm64-glibc-fallback.tar.gz",
+      "sha256": "59bddac154447ce4934246a162f47e5cf92cf3f981688d4a2940e8b17e588233",
+      "size": 24730926
     },
     "darwin-arm64-unknown": {
-      "url": "https://github.com/cube-js/cube/releases/download/v1.8.41/native-darwin-arm64-unknown-fallback.tar.gz",
-      "sha256": "f0575033a10f32f520346bb8c540f3ebb2b969163e2598b38c1eb15ca9eede1f",
-      "size": 21552628
+      "url": "https://github.com/cube-js/cube/releases/download/v1.8.47/native-darwin-arm64-unknown-fallback.tar.gz",
+      "sha256": "cf616264f4f2185b428f209cd826299258a0af35fa5e6488d8f22c99507a307e",
+      "size": 21513453
     }
   }
 }

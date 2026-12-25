@@ -261,6 +261,13 @@ v0.50.0에서 새로 참고한 다섯 건이다. 각 항목은 어떤 모듈·�
 - **Muse Glimmer 문서 (비고만)** — [https://dev.meta.ai/docs/muse-glimmer](https://dev.meta.ai/docs/muse-glimmer). `Muse Glimmer 1.5` 모델 자체는 이 저장소의 범위가 아니며 구현하지 않았다(decision-router 모델 카탈로그 후보로만 비고). 제외 범위 확인용으로만 참고했다.
 - **Cube 1.8.41 고정**: 변동 없음.
 
+## v0.65.0 — SHACL 1.2 선언 감사·ODCS v3.2 델타·SSSOM·Cube 1.8.47
+
+- **W3C SHACL 1.2 Profiling / Inference Rules Working Drafts** ([Profiling WD](https://www.w3.org/TR/2026/WD-shacl12-profiling-20261123/), [Inference Rules WD](https://www.w3.org/TR/2026/WD-shacl12-inference-rules-20261215/), W3C Document License 2023): 스펙 본문은 벤더링하지 않고 링크·인용과 자체 코드로만 흡수했다. `shacl12_profile.py`(`shacl12-profile --declaration FILE`, 실험)가 profile import·정의/사용 shape·`sh:sourceRule` 추론 provenance·node expression 커버리지를 strict v1 JSON 선언으로 감사한다. Working Draft 규율이며 SHACL 1.2 적합성 주장이 아니다.
+- **ODCS v3.2.0 델타** ([Open Data Contract Standard](https://github.com/bitol-io/open-data-contract-standard), Apache-2.0): `odcs.py` 내보내기가 계약 수준 `context` 블록(instructions/constraints, verifiedStatements는 만들지 않음)을 싣고, `odcs:v320_delta`가 semanticType 열거·synonyms 형태·vector dimensions/distanceMetric을 감사한다. verifiedStatements는 검증 증거가 아니라 주장으로만 센다.
+- **SSSOM** ([mapping-commons/sssom](https://github.com/mapping-commons/sssom), 저장소 LICENSE 본문 BSD-3-Clause·패키지 메타데이터 MIT 병기, sssom-schema 1.1.0a6 pre-release 핀): `sssom.py`(`sssom --mappings FILE [--export FILE]`, 실험)가 매핑 provenance를 감사한다. 어휘 일치 justification만으로 강한 술어를 주장하면 과잉 주장 finding이다. 코드·스키마는 복사·번들하지 않았다.
+- **Cube 1.8.47 핀 상향**: 1.8.46 dev-token scope 수정과 1.8.47 JWK use/alg 수정을 받는다. macOS Intel(`darwin-x64`) native 모듈은 더 이상 고정되지 않는다(Cube가 1.8.42에서 x86_64-apple-darwin native 빌드를 제거, cubestored Intel은 1.8.40에서 이미 소멸). 순수 Python 단계는 macOS Intel에서도 동작한다.
+
 ## v0.64.0 — axionMultiPhysics 검증 규율 패턴
 
 - `bsafdi/axionMultiPhysics` (BSD-3-Clause, v0.3.0 alpha, https://github.com/bsafdi/axionMultiPhysics): 액시온 검출기 설계용 유한요소 패키지. 솔버·물리 모델은 도메인 불일치로 제외하고, 주변 검증 규율만 패턴으로 재구현했다(코드 복사 없음): 모든 솔브의 기록과 호출자 정확도 게이트·기록되는 재시도 체인·비수렴 전용 종료 상태 → 오라클 실행 기록(`oracle_ledger.py`, `engine_failure`를 findings·거부와 분리), 기능별 beta 성숙도 라벨링과 그 정의 명시 → 단계 성숙도 레지스트리(`stage_maturity.py`, `doctor --maturity`).

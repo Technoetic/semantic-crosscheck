@@ -10,7 +10,7 @@
 PostgreSQL 17 이상의 부모·자식 계층 데이터(예: BOM)에 대한 데이터 규칙·OWL 분류·Cube 시맨틱 레이어를 설정 하나로 정의하고,<br/>
 이 계층들이 같은 답을 내는지 확인하려는 팀과 그 검증을 맡은 코딩 에이전트(Claude Code · Codex · Antigravity CLI)를 위한 검증 도구입니다.
 
-[![Release](https://img.shields.io/badge/Release-v0.64.0-0D9488?style=for-the-badge)](docs/releases/v0.64.0.md)
+[![Release](https://img.shields.io/badge/Release-v0.65.0-0D9488?style=for-the-badge)](docs/releases/v0.65.0.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/Technoetic/semantic-crosscheck/tests.yml?branch=main&style=for-the-badge&label=CI&logo=github)](https://github.com/Technoetic/semantic-crosscheck/actions/workflows/tests.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-8B5CF6?style=for-the-badge)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-Plugin-191919?style=for-the-badge&logo=anthropic&logoColor=white)](#claude-code)
@@ -19,7 +19,7 @@ PostgreSQL 17 이상의 부모·자식 계층 데이터(예: BOM)에 대한 데�
 
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%2B-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](#requirements)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#requirements)
-[![Cube](https://img.shields.io/badge/Cube-1.8.41-FF6492?style=for-the-badge)](#requirements)
+[![Cube](https://img.shields.io/badge/Cube-1.8.47-FF6492?style=for-the-badge)](#requirements)
 [![Verification](https://img.shields.io/badge/검증-V1–V5-F59E0B?style=for-the-badge)](#verification)
 
 <br/>
@@ -189,9 +189,9 @@ $$
 | Node.js + npm | `cube-install`, `cube`, `verify` | **Node.js 22 이상** | 2027-04-30 · [Node.js 릴리스 일정](https://github.com/nodejs/Release) |
 | Cube 네이티브 모듈 지원 플랫폼 | `cube`, `verify` | Windows x64 · macOS x64/arm64 · Linux x64/arm64 | — |
 
-상류 지원 종료 날짜는 각 프로젝트가 공개한 일정을 2026-11-16에 확인한 값이며, 일정은 바뀔 수 있습니다. 이 저장소가 날짜를 강제하지는 않습니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)이며, Node.js 최소 버전을 올리는 일은 Cube 1.8.41 고정을 옮기는 결정과 함께 합니다.
+상류 지원 종료 날짜는 각 프로젝트가 공개한 일정을 2026-11-16에 확인한 값이며, 일정은 바뀔 수 있습니다. 이 저장소가 날짜를 강제하지는 않습니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)이며, Node.js 최소 버전을 올리는 일은 Cube 1.8.47 고정을 옮기는 결정과 함께 합니다.
 
-Cube는 항상 Tesseract SQL 플래너(`CUBEJS_TESSERACT_SQL_PLANNER=true`)로 실행하고 `cube:meta`에 Cube 버전과 플래너를 기록합니다. 기록이 없거나 다르면 report가 이전 결과를 최신으로 인정하지 않으므로, 0.3.0에서 만든 cube·verify 결과는 다시 실행합니다. Cube 1.8.41의 파일 크기와 SHA-256은 [native-sha256.json](skills/semantic-crosscheck/adapters/cube/native-sha256.json)에 고정되어 있습니다. Linux는 x64에서 **glibc 2.34** 이상, arm64에서 **glibc 2.30** 이상이 필요하며 musl은 지원하지 않습니다.
+Cube는 항상 Tesseract SQL 플래너(`CUBEJS_TESSERACT_SQL_PLANNER=true`)로 실행하고 `cube:meta`에 Cube 버전과 플래너를 기록합니다. 기록이 없거나 다르면 report가 이전 결과를 최신으로 인정하지 않으므로, 0.3.0에서 만든 cube·verify 결과는 다시 실행합니다. Cube 1.8.47의 파일 크기와 SHA-256은 [native-sha256.json](skills/semantic-crosscheck/adapters/cube/native-sha256.json)에 고정되어 있습니다. Linux는 x64에서 **glibc 2.34** 이상, arm64에서 **glibc 2.30** 이상이 필요하며 musl은 지원하지 않습니다.
 
 > [!NOTE]
 > **지원 목록과 실제 통합 시험 범위는 다릅니다.** CI 단위 테스트는 Linux·Windows·macOS 15 Intel(x64, `macos-15-intel`)·macOS 15 Apple Silicon(arm64, `macos-15`) × Python 3.11/3.13으로 구성하고, Linux x64에서 PostgreSQL 17·Java 21·Node.js 22 통합과 데모를 실행합니다. 각 단위·통합 CI의 실제 성공 여부는 실행 후 검증 JSON에 기록합니다. Java 11 자체, macOS 및 Linux arm64의 Cube 전체 실행은 통합 시험하지 않았습니다.
@@ -214,7 +214,7 @@ Cube는 항상 Tesseract SQL 플래너(`CUBEJS_TESSERACT_SQL_PLANNER=true`)로 �
 기본 브랜치를 따라가는 설치입니다. 특정 릴리스 태그로 고정하려면 해당 태그를 복제한 뒤 로컬 경로를 등록합니다.
 
 ```bash
-git clone --branch v0.64.0 --depth 1 https://github.com/Technoetic/semantic-crosscheck.git
+git clone --branch v0.65.0 --depth 1 https://github.com/Technoetic/semantic-crosscheck.git
 ```
 
 ```text
@@ -225,7 +225,7 @@ git clone --branch v0.64.0 --depth 1 https://github.com/Technoetic/semantic-cros
 추가되는 명령은 아래와 같습니다. 이름은 `/xc-<단계>`이며, `/xc-install`은 `cube-install` 단계를, `/xc-preflight`는 `semantic-preflight` 단계를 실행합니다.
 
 - **핵심 파이프라인:** [`/xc-doctor`](commands/xc-doctor.md) · [`/xc-demo`](commands/xc-demo.md) · [`/xc-build`](commands/xc-build.md) · [`/xc-reason`](commands/xc-reason.md) · [`/xc-cube`](commands/xc-cube.md) · [`/xc-verify`](commands/xc-verify.md) · [`/xc-report`](commands/xc-report.md) · [`/xc-install`](commands/xc-install.md)
-- **선택 단계·진단:** [`/xc-expect`](commands/xc-expect.md) · [`/xc-data-rules`](commands/xc-data-rules.md) · [`/xc-counterexample`](commands/xc-counterexample.md) · [`/xc-cube-replay`](commands/xc-cube-replay.md) · [`/xc-tlp`](commands/xc-tlp.md) · [`/xc-shacl-corpus`](commands/xc-shacl-corpus.md) · [`/xc-shacl-repair`](commands/xc-shacl-repair.md) · [`/xc-grain`](commands/xc-grain.md) · [`/xc-boundary-schema`](commands/xc-boundary-schema.md) · [`/xc-preflight`](commands/xc-preflight.md) · [`/xc-sql-structure`](commands/xc-sql-structure.md) · [`/xc-okf`](commands/xc-okf.md) · [`/xc-knowledge-evolution`](commands/xc-knowledge-evolution.md) · [`/xc-ontop`](commands/xc-ontop.md) · [`/xc-robot`](commands/xc-robot.md) · [`/xc-rdfunit`](commands/xc-rdfunit.md) · [`/xc-contracts`](commands/xc-contracts.md) · [`/xc-self-audit`](commands/xc-self-audit.md) · [`/xc-morph-kgc`](commands/xc-morph-kgc.md) · [`/xc-odcs`](commands/xc-odcs.md) · [`/xc-ossie`](commands/xc-ossie.md) · [`/xc-pgvector-defaults`](commands/xc-pgvector-defaults.md) · [`/xc-oracle-ledger`](commands/xc-oracle-ledger.md)
+- **선택 단계·진단:** [`/xc-expect`](commands/xc-expect.md) · [`/xc-data-rules`](commands/xc-data-rules.md) · [`/xc-counterexample`](commands/xc-counterexample.md) · [`/xc-cube-replay`](commands/xc-cube-replay.md) · [`/xc-tlp`](commands/xc-tlp.md) · [`/xc-shacl-corpus`](commands/xc-shacl-corpus.md) · [`/xc-shacl-repair`](commands/xc-shacl-repair.md) · [`/xc-grain`](commands/xc-grain.md) · [`/xc-boundary-schema`](commands/xc-boundary-schema.md) · [`/xc-preflight`](commands/xc-preflight.md) · [`/xc-sql-structure`](commands/xc-sql-structure.md) · [`/xc-okf`](commands/xc-okf.md) · [`/xc-knowledge-evolution`](commands/xc-knowledge-evolution.md) · [`/xc-ontop`](commands/xc-ontop.md) · [`/xc-robot`](commands/xc-robot.md) · [`/xc-rdfunit`](commands/xc-rdfunit.md) · [`/xc-contracts`](commands/xc-contracts.md) · [`/xc-self-audit`](commands/xc-self-audit.md) · [`/xc-morph-kgc`](commands/xc-morph-kgc.md) · [`/xc-odcs`](commands/xc-odcs.md) · [`/xc-ossie`](commands/xc-ossie.md) · [`/xc-pgvector-defaults`](commands/xc-pgvector-defaults.md) · [`/xc-oracle-ledger`](commands/xc-oracle-ledger.md) · [`/xc-shacl12-profile`](commands/xc-shacl12-profile.md) · [`/xc-sssom`](commands/xc-sssom.md)
 
 - **선택 독립 검산·계획 비교:** [`/xc-measure-oracle`](commands/xc-measure-oracle.md) · [`/xc-plan-compare`](commands/xc-plan-compare.md). 두 진단은 기본 `report` 판정에 포함되지 않습니다.
 
@@ -237,7 +237,7 @@ git clone --branch v0.64.0 --depth 1 https://github.com/Technoetic/semantic-cros
 릴리스 태그를 고정해 등록합니다.
 
 ```text
-codex plugin marketplace add Technoetic/semantic-crosscheck --ref v0.64.0
+codex plugin marketplace add Technoetic/semantic-crosscheck --ref v0.65.0
 codex plugin add semantic-crosscheck@semantic-crosscheck-local
 ```
 
@@ -249,10 +249,10 @@ Windows PowerShell에서 실행 정책 때문에 `codex.ps1`이 거부되면 두
 릴리스 태그의 `antigravity` 하위 폴더를 지정해 설치합니다. 저장소 루트는 Claude Code 형식으로 변환되므로 반드시 `/antigravity` 경로를 사용합니다.
 
 ```text
-agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.64.0/antigravity
+agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.65.0/antigravity
 ```
 
-공용 스킬 `semantic-crosscheck`와 33개 `/xc-*` 명령 스킬, Python 엔진, Cube 1.8.41 어댑터, 고정 `requirements/`, `demo/`, `examples/`가 함께 설치됩니다. 설치 확인·한계·갱신 절차는 [Antigravity CLI 사용 안내](docs/antigravity.md)를 참고합니다.
+공용 스킬 `semantic-crosscheck`와 35개 `/xc-*` 명령 스킬, Python 엔진, Cube 1.8.47 어댑터, 고정 `requirements/`, `demo/`, `examples/`가 함께 설치됩니다. 설치 확인·한계·갱신 절차는 [Antigravity CLI 사용 안내](docs/antigravity.md)를 참고합니다.
 
 <a id="plugin-setup"></a>
 ### 플러그인 설치 후 준비
@@ -265,7 +265,7 @@ agy plugin install https://github.com/Technoetic/semantic-crosscheck/tree/v0.64.
    python -m pip install -r "<plugin root>/requirements/reason.txt"
    ```
 
-   `<plugin root>` 예: `~/.claude/plugins/cache/semantic-crosscheck/semantic-crosscheck/0.64.0`, `~/.codex/plugins/cache/semantic-crosscheck-local/semantic-crosscheck/0.64.0`, `~/.gemini/config/plugins/semantic-crosscheck`. 패키지가 없으면 `/xc-doctor`가 실제 경로에 맞는 설치 명령을 안내합니다.
+   `<plugin root>` 예: `~/.claude/plugins/cache/semantic-crosscheck/semantic-crosscheck/0.65.0`, `~/.codex/plugins/cache/semantic-crosscheck-local/semantic-crosscheck/0.65.0`, `~/.gemini/config/plugins/semantic-crosscheck`. 패키지가 없으면 `/xc-doctor`가 실제 경로에 맞는 설치 명령을 안내합니다.
 2. psql을 사용하는 superuser가 `docs/setup-roles.sql`로 **loader·check 역할**을 만듭니다.
 3. Java를 `PATH`에 추가하거나 `SXC_JAVA`를 지정합니다.
 4. Node.js와 npm을 준비하고 `/xc-install` 또는 `sxc.py cube-install`로 **Cube 어댑터**를 한 번 설치합니다.
@@ -630,7 +630,7 @@ Cube의 기본 오류 로그에는 오류 클래스·코드·대략적인 범주
 
 **[문자 그대로 기대 행](commands/xc-expect.md):** gold SQL과 설정이 같은 실수를 공유하면 둘은 일치하고 V1은 통과한다. `[[gold]]` 항목에 선택 `[[gold.expect]]` 사례(파라미터, 기대 행, 출처 `authored`/`captured`, 명세 위치 `spec`, 선택 `fixture_sha256` 고정값)를 두면, `expect`가 사용자가 미리 적재한 전용 fixture DB(`SXC_EXPECT_DSN`, 명시적 `--allow-fixture-database`)에서 build·cube를 돌리고 gold SQL과 Cube를 각각 실행해 기대 행과 비교한다. 둘이 서로 같은데 기대 행과 다르면 `common_mode`(authored)·`regression`(captured), 한쪽만 다르면 `gold_mismatch`·`cube_mismatch`, 서로 다르게 틀리면 `both_mismatch`로 실패한다. `common_mode`이면 gold SQL과 설정을 고치기 전에 fixture 행과 기대 행이 명세를 따르는지부터 확인한다. fixture를 잘못 적재해도 같은 결과가 나오기 때문이다. `regression`이면 먼저 지금 적재한 fixture가 행을 캡처한 그 fixture인지 확인한다(`expect:fixture`의 `fixture_sha256`을 사례의 고정값과 비교하거나, 고정값을 둔다). 고정값은 원본 테이블의 이름·행·열 순서와 자료형으로 정해지며(비ASCII 텍스트는 DB 인코딩에도 좌우됨), DB의 기본 정렬 규칙이나 세션 설정(시간대 등)에는 좌우되지 않는다. 운영 설정을 읽지만 운영 DSN에는 접속하지 않는다. fixture DSN이 이 환경에 설정된 운영 DSN 변수와 값이 같거나 같은 호스트·포트·DB를 가리키면 거부하지만, 같은 서버를 다른 이름으로 가리키면 알아내지 못하므로 fixture는 전용 DB여야 한다. fixture SQL은 실행하지 않고 임시 스키마도 만들지 않는다. build가 만든 뷰와 closure 테이블은 fixture DB의 출력 스키마에 남고 다음 실행 때 다시 만들어지며, 모든 사례가 하나의 fixture DB를 함께 쓴다. 명세에서 쓴 `authored` 행만 독립 근거이고 `captured` 행은 회귀 감지용이다. 결과는 `report`에 포함하지 않으며 운영 V1–V5 범위를 넓히지 않는다. 사례를 고치면 `crosscheck.toml`이 바뀌므로 `report` 전에 운영 단계를 다시 실행한다. 예제는 `examples/expect/`에 있다.
 
-독립 작성 경계 예제는 [examples/expect-boundaries/fixture-spec.md](examples/expect-boundaries/fixture-spec.md)에 있다. 재고가 없는 부품의 원시 NULL, 모든 재고가 필터로 빠진 부품의 명시적 0, 같은 이름을 가진 서로 다른 지역의 복합 키를 세 개의 SHA 고정 `authored` 사례로 확인한다. 실행 오류를 통과로 바꾸지 않으며, PostgreSQL 17+·Cube 1.8.41에서 이 합성 fixture만 검증한다.
+독립 작성 경계 예제는 [examples/expect-boundaries/fixture-spec.md](examples/expect-boundaries/fixture-spec.md)에 있다. 재고가 없는 부품의 원시 NULL, 모든 재고가 필터로 빠진 부품의 명시적 0, 같은 이름을 가진 서로 다른 지역의 복합 키를 세 개의 SHA 고정 `authored` 사례로 확인한다. 실행 오류를 통과로 바꾸지 않으며, PostgreSQL 17+·Cube 1.8.47에서 이 합성 fixture만 검증한다.
 
 **[데이터 규칙](docs/data-rules.md) (0.22.0부터, [명령](commands/xc-data-rules.md)):** `[data_rules]` 표가 가리키는 별도 규칙 파일에 여섯 종류(`row`·`duplicate`·`mode_outlier`·`same_signature`·`stored_metric`·`text_quantity`)의 타입이 있는 규칙과, 업무 규칙에서 직접 쓴 예제 행(`[[rule.example]]`)을 둔다. `data-rules`는 각 규칙을 하나의 READ ONLY REPEATABLE READ 스냅샷에서 두 번 평가한다. 한 번은 값을 바인딩한 PostgreSQL SQL로, 한 번은 같은 트랜잭션에서 내보낸 행을 SQL을 보지 않는 표준 라이브러리 Python으로 평가하고, 정규화한 결과 다중집합을 비교한다. 두 결과가 같고 예제도 맞을 때만 `rule:<id>`가 판정을 받는다. 두 결과가 다르면 `not_run`(`paths_disagree`)이고, 둘이 같은데 직접 쓴 예제 행과 다르면 `rule_example:<id>`가 `common_mode`로 실패하며 규칙은 `not_run`이다. `views = true`(기본값)이면 `build`가 출력 스키마에 규칙별 `v_rule_<id>`와 문제 키를 모은 `v_rules_subjects`를 만들고, `data-rules`가 두 뷰가 합의된 행을 정해진 순서(`ord`)로 정확히 돌려주는지 확인한다. 찾은 키는 결과 파일이 아니라 이 뷰를 사용자와 함께 DB에서 조회해 본다(`SELECT * FROM sxc_out.v_rules_subjects ORDER BY ord`). 뷰는 살아 있어 검사 시점의 행과만 같으므로 데이터가 바뀌면 다시 실행한다. 지원하지 않는 열 형식·비결정적 정렬 규칙(collation)·NaN·NULL이나 중복 키·순환·행 예산처럼 판정할 수 없는 조건은 통과가 아니라 `not_run`이다. 이 단계는 DB에 쓰지 않고, `report`는 그 결과를 읽지 않으며 `[data_rules]`가 있을 때 `not_proven` 한 줄만 더한다. `[data_rules]`가 없는 설정의 build 출력·검사 목록·결과·보고서는 엔진 fingerprint를 빼면 바뀌지 않는다. shape 규칙(`[[shapes]]`)은 한 열의 class·범위 규칙과 SHACL 대조에 계속 쓰고, 데이터 규칙은 끝점·하위/상위 부품 조건·참조 집합·중복·최빈값 이탈·같은 구성의 조립품·저장된 높이·이름에 적힌 수량처럼 더 넓은 구조 규칙의 문제 키를 찾는 데 쓴다. 합성 예제는 [examples/data-rules](examples/data-rules/)에 있다.
 
@@ -665,7 +665,7 @@ Cube의 기본 오류 로그에는 오류 클래스·코드·대략적인 범주
 - Cube 응답의 상한은 **50,000행**입니다. 상한에 도달하면 부분 비교로 통과시키지 않고 오류로 처리합니다.
 - Cube 응답이 load 형식(`data`가 행 객체의 목록인 JSON 객체)이 아니거나 gold 질의(V1·V2) 또는 V3의 각 반환 행에 요청한 차원·지표 멤버가 빠져 있으면 빈 결과·NULL·0으로 읽지 않고 `error`로 처리합니다. 정상 크기의 `error` 멤버 응답·HTTP 오류는 원시 본문 오류와 구분하며, 상한을 넘은 HTTP 오류 본문은 `CubeResponseError`로 처리합니다. 필드가 존재하며 값이 NULL인 경우는 계속 허용합니다. V1·V3 검사는 `cube=invalid_response`를 담고 다음 조치가 어댑터 점검을 가리키며, V2 층 검사는 그런 바인딩을 오류 유형별(`CubeResponseError`·`MissingMember`)로 셉니다. V3의 합계·가산·지표 쌍·조각·NULL 그룹과 V4 재생에도 같은 멤버 검사를 적용합니다. V4는 그런 응답을 받은 시험 항목을 한 번 재시도하고, 재시도에서도 그런 응답이면 변형을 `suite_error`(판정 보류)로 남기며 검출(kill)로 세지 않습니다.
 - 식별자는 소문자 SQL 이름만 지원합니다. 인용한 혼합 대소문자 이름은 지원하지 않습니다.
-- Cube 1.8.41 고정, PostgreSQL 17 이전 버전·클라이언트 인증서 미지원입니다.
+- Cube 1.8.47 고정, PostgreSQL 17 이전 버전·클라이언트 인증서 미지원입니다.
 - V4는 변이마다 Cube 프로세스를 시작합니다. SHACL·OWL 입력은 `verify.shacl_max_rows`·`verify.owl_max_individuals`로 제한하며 초과 시 not_run입니다.
 - 설정·gold SQL의 변경 감지는 원본 데이터 snapshot/version의 단계 전체 연결을 대신하지 않습니다.
 
@@ -676,20 +676,20 @@ Cube의 기본 오류 로그에는 오류 클래스·코드·대략적인 범주
 <a id="development"></a>
 ## 🧪 검증 근거와 개발
 
-| v0.64.0의 확인 근거 | 범위 |
+| v0.65.0의 확인 근거 | 범위 |
 |---|---|
-| [릴리스 검증 JSON](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.64.0/verification.json) | 공개 커밋과 CI 실행 기록을 대조하고 실행·건너뜀·실패 건수를 확인합니다. |
+| [릴리스 검증 JSON](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.65.0/verification.json) | 공개 커밋과 CI 실행 기록을 대조하고 실행·건너뜀·실패 건수를 확인합니다. |
 | [GitHub Actions](https://github.com/Technoetic/semantic-crosscheck/actions/workflows/tests.yml) | 운영체제·Python 버전별 단위 검사, PostgreSQL·HermiT·Cube 통합, 정적 검사와 배포 파일 검사를 실행합니다. |
 | 통합 검사 | 정상 데모와 오류 데모가 예상한 종료 코드를 반환하는지 확인합니다. 통합 테스트가 비어 있거나 건너뛴 검사·실패·오류가 있으면 작업이 실패합니다. |
 | 데이터 규칙 | PostgreSQL에서 실행한 SQL 결과를 독립 Python 평가 및 직접 작성한 기대 결과와 대조합니다. SQL을 의도적으로 바꿔 `rule_xcheck:<id>`가 차이를 잡는지도 확인합니다. |
-| 배포 파일 | [소스 ZIP](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.64.0/semantic-crosscheck-0.64.0.zip) · [SHA256SUMS](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.64.0/SHA256SUMS) |
+| 배포 파일 | [소스 ZIP](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.65.0/semantic-crosscheck-0.65.0.zip) · [SHA256SUMS](https://github.com/Technoetic/semantic-crosscheck/releases/download/v0.65.0/SHA256SUMS) |
 
 검증할 때는 위 ZIP과 같은 버전의 `SHA256SUMS`를 받아 ZIP의 SHA-256을 대조합니다. GitHub가 자동 생성하는 **Source code** 압축 파일에는 이 체크섬을 적용할 수 없습니다. 릴리스의 실행 기록은 태그와 커밋을 확인하고 읽으세요. 이전 버전의 검증 결과는 해당 버전에만 적용됩니다.
 
 v0.31.1부터 릴리스 ZIP은 커밋 시각(`SOURCE_DATE_EPOCH`)의 UTC 시각, 정렬된 POSIX 경로, 고정 Unix 메타데이터(`create_system = 3`), deflate `-9`를 쓰는 `tools/build_release_zip.py`로 만듭니다. 명령에 적힌 태그가 있는 clone에서 아래 명령을 실행하면 `TZ=KST-9`, `TZ=UTC0`, `TZ=EST5` 등 시간대와 무관하게 같은 SHA-256의 ZIP이 생성됩니다. 다른 Python·zlib 버전에서의 바이트 동일성은 주장하지 않습니다. (v0.31.0 이하 과거 릴리스는 `TZ=KST-9 git archive --format=zip -9`로 생성했습니다.)
 
 ```bash
-python tools/build_release_zip.py --ref v0.64.0 -o semantic-crosscheck-0.64.0.zip
+python tools/build_release_zip.py --ref v0.65.0 -o semantic-crosscheck-0.65.0.zip
 ```
 
 확인 기록(2026-11-11, v0.22.0 자산): git 2.55.0(Windows), 시간대 UTC+9에서 버전이 0.22.0인 당시 `git archive` 명령의 결과는 게시된 `semantic-crosscheck-0.22.0.zip`과 바이트 단위로 같았고, SHA-256이 같은 릴리스의 SHA256SUMS 값과 일치했습니다. 이 기록은 그 자산 하나에 대한 것이며, 위 명령의 버전을 바꿀 때 함께 바꾸지 않습니다.
@@ -737,7 +737,7 @@ CI는 전체 이력을 가진 clone의 작업 트리·이력을 일반 패턴과
 | Claude Code | `/plugin uninstall semantic-crosscheck@semantic-crosscheck` 후 `/plugin marketplace remove semantic-crosscheck` |
 | Codex | `codex plugin remove semantic-crosscheck@semantic-crosscheck-local` 후 `codex plugin marketplace remove semantic-crosscheck-local` |
 | Antigravity CLI | `agy plugin uninstall semantic-crosscheck` |
-| Cube 어댑터 | `SXC_CUBE_HOME`에 지정한 디렉터리 삭제. 기본값은 Windows `%LOCALAPPDATA%\semantic-crosscheck\cube-1.8.41`, 그 외 `$XDG_CACHE_HOME/semantic-crosscheck/cube-1.8.41` 또는 `~/.cache/semantic-crosscheck/cube-1.8.41` |
+| Cube 어댑터 | `SXC_CUBE_HOME`에 지정한 디렉터리 삭제. 기본값은 Windows `%LOCALAPPDATA%\semantic-crosscheck\cube-1.8.47`, 그 외 `$XDG_CACHE_HOME/semantic-crosscheck/cube-1.8.47` 또는 `~/.cache/semantic-crosscheck/cube-1.8.47` |
 | 결과 | 설정 옆 `.sxc`, 설정 없이 doctor·cube-install을 실행한 위치의 `./.sxc` 삭제 |
 | DB 객체 | 전용 DB 삭제 또는 생성 객체만 `DROP SCHEMA sxc_out CASCADE`로 정리 |
 | DB 역할 | 소유 객체가 남아 있지 않을 때 `DROP ROLE sxc_loader, sxc_check`; 필요하면 각 DB의 `DROP OWNED BY`로 정리. DB 삭제만으로 역할은 없어지지 않음 |
@@ -750,22 +750,22 @@ CI는 전체 이력을 가진 clone의 작업 트리·이력을 일반 패턴과
 
 **MIT** · [LICENSE](LICENSE). 런타임 의존성을 저장소에 포함하지 않으며 의존성 라이선스는 [THIRD_PARTY.md](THIRD_PARTY.md)에 정리했습니다.
 
-[설계 문서](docs/design.md) · [설정 레퍼런스](skills/semantic-crosscheck/references/config.md) · [데이터 규칙](docs/data-rules.md) · [인식론 감사](docs/epistemic-audit.md) · [신뢰 게이트](docs/trust-gates.md) · [Antigravity CLI 안내](docs/antigravity.md) · [문제와 함정](skills/semantic-crosscheck/references/pitfalls.md) · [변경 이력](CHANGELOG.md) · [v0.64.0 릴리스 노트](docs/releases/v0.64.0.md)
+[설계 문서](docs/design.md) · [설정 레퍼런스](skills/semantic-crosscheck/references/config.md) · [데이터 규칙](docs/data-rules.md) · [인식론 감사](docs/epistemic-audit.md) · [신뢰 게이트](docs/trust-gates.md) · [Antigravity CLI 안내](docs/antigravity.md) · [문제와 함정](skills/semantic-crosscheck/references/pitfalls.md) · [변경 이력](CHANGELOG.md) · [v0.65.0 릴리스 노트](docs/releases/v0.65.0.md)
 
 <div align="center">
 
 **한 계층의 설명을 믿기 전에, 다른 계층의 답과 대조합니다.**
 
-[빠른 시작으로 이동 ↑](#quick-start-with-the-demo) · [GitHub 릴리스](https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.64.0)
+[빠른 시작으로 이동 ↑](#quick-start-with-the-demo) · [GitHub 릴리스](https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.65.0)
 
 </div>
 
 <a id="recent-changes"></a>
 ## 최근 변경
 
-**[v0.64.0 릴리스 노트](docs/releases/v0.64.0.md)** · [전체 변경 이력](CHANGELOG.md)
+**[v0.65.0 릴리스 노트](docs/releases/v0.65.0.md)** · [전체 변경 이력](CHANGELOG.md)
 
-같은 재고 열을 쓰는 보유분과 위탁분 지표를 각각 내보냅니다. 데모에서 [ODCS](commands/xc-odcs.md)는 지표 4개와 숫자 규칙 2개를 보존하며, v0.63.0부터 [Apache Ossie (OSI)](commands/xc-ossie.md)도 데이터셋·관계·지표와 명시적 손실 공시(`loss_disclosure`)를 표준 라이브러리만으로 내보냅니다. 필터 값과 사용자 SQL을 생략했다는 사실은 검사 결과에서 확인할 수 있습니다. 모든 선언을 온전히 표현할 수 있어야 하는 경우 `--require-full-coverage`를 사용합니다. v0.64.0부터 [오라클 실행 기록](commands/xc-oracle-ledger.md)은 재시도 체인과 품질 게이트 판정을 기록하고 엔진 실패를 findings·거부와 분리하며, `doctor --maturity`는 단계 성숙도(stable/beta/experimental) 레지스트리를 보고합니다.
+같은 재고 열을 쓰는 보유분과 위탁분 지표를 각각 내보냅니다. 데모에서 [ODCS](commands/xc-odcs.md)는 지표 4개와 숫자 규칙 2개를 보존하며, v0.63.0부터 [Apache Ossie (OSI)](commands/xc-ossie.md)도 데이터셋·관계·지표와 명시적 손실 공시(`loss_disclosure`)를 표준 라이브러리만으로 내보냅니다. 필터 값과 사용자 SQL을 생략했다는 사실은 검사 결과에서 확인할 수 있습니다. 모든 선언을 온전히 표현할 수 있어야 하는 경우 `--require-full-coverage`를 사용합니다. v0.64.0부터 [오라클 실행 기록](commands/xc-oracle-ledger.md)은 재시도 체인과 품질 게이트 판정을 기록하고 엔진 실패를 findings·거부와 분리하며, `doctor --maturity`는 단계 성숙도(stable/beta/experimental) 레지스트리를 보고합니다. v0.65.0부터 [SHACL 1.2 선언 감사](commands/xc-shacl12-profile.md)(실험, Working Draft 규율이며 적합성 주장이 아님)와 [SSSOM provenance 감사](commands/xc-sssom.md)(실험)가 추가되고, Cube 핀은 1.8.47로 올라가며 macOS Intel native 모듈은 더 이상 고정되지 않습니다(Cube가 1.8.42에서 Intel 빌드를 제거).
 
 [자체 감사](commands/xc-self-audit.md)는 전후 비교(`--fail-on-coverage-loss`)와 함께 4×3 계층화 변조·청정 입력 FPR(`--stratified-falsify`), SQL 반증 포화·비공백 분기 커버리지·정렬/집합 분류(`--refutation-audit`), DDL 진화 등가(`--ddl-equivalence`), BioQ/AstroQ 오프라인 인식론 계약(`--epistemic-contracts`)을 지원합니다. [RDF 그래프 비교](commands/xc-morph-kgc.md)의 `--rdf-isomorphic` 옵션은 익명 노드의 이름이 달라도 같은 그래프인지 확인합니다. [검증 자료](#development)에서 실행 기록과 체크섬을 확인할 수 있습니다.
 
@@ -791,4 +791,4 @@ CI는 전체 이력을 가진 clone의 작업 트리·이력을 일반 패턴과
 
 설정 하나로 PostgreSQL의 계층·규칙, SHACL, OWL·HermiT, Cube 모델을 만들고 서로와 gold SQL을 비교합니다. `not_run`은 통과가 아니며, 전체 판정은 `report`와 `not_proven`을 함께 읽습니다. 원본 조회와 생성 스키마 기록을 분리하고, 데모 적재는 별도의 loader 역할을 사용합니다. 0.22.0부터 선택 단계 `data-rules`가 별도 규칙 파일의 데이터 규칙을 PostgreSQL과 독립 Python으로 두 번 평가해 둘이 같을 때만 판정하며, 찾은 키는 출력 스키마의 뷰에서 사용자와 함께 조회합니다.
 
-요구 환경은 **Python 3.11 이상 · PostgreSQL 17 이상 · Java 11 이상 · Node.js 22 이상**입니다. Linux Cube에는 **glibc 2.34** 이상(x64), 2.30 이상(arm64)이 필요합니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)입니다. Claude Code · Codex · Antigravity CLI 설치 태그는 **v0.64.0**, 라이선스는 MIT입니다.
+요구 환경은 **Python 3.11 이상 · PostgreSQL 17 이상 · Java 11 이상 · Node.js 22 이상**입니다. Linux Cube에는 **glibc 2.34** 이상(x64), 2.30 이상(arm64)이 필요합니다. 최소 버전 가운데 상류 지원이 가장 먼저 끝나는 것은 Node.js 22(2027-04-30)입니다. Claude Code · Codex · Antigravity CLI 설치 태그는 **v0.65.0**, 라이선스는 MIT입니다.

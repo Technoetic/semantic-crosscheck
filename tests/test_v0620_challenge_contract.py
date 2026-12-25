@@ -25,7 +25,7 @@ from semantic_crosscheck.result import EXIT_CONFIG, StageError, inputs_fingerpri
 ROOT = pgfixture.ROOT
 ACTIVE_BASELINE = ["doctor_not_run", "trusted_sql_present", "unbound_data_revision",
                    "unbound_runtime_evidence", "verification_evidence_missing"]
-BASELINE_DEPS = [("cube", "1.8.41"), ("owlrl", "7.6.2"), ("oxigraph", "0.5.14"), ("pg8000", "1.31.5"),
+BASELINE_DEPS = [("cube", "1.8.47"), ("owlrl", "7.6.2"), ("oxigraph", "0.5.14"), ("pg8000", "1.31.5"),
                  ("pglast", "7.22"), ("pyshacl", "0.40.2"), ("z3", "4.15.3.0")]
 
 

@@ -1,4 +1,4 @@
-"""v0.56.0: Morph-KGC oracle, ODCS export/lint, Cube 1.8.41 pin, SemOps/pySHACL pins."""
+"""v0.56.0: Morph-KGC oracle, ODCS export/lint, Cube 1.8.47 pin, SemOps/pySHACL pins."""
 
 import hashlib
 import json
@@ -94,18 +94,20 @@ class OdcsTests(unittest.TestCase):
 
 class PinTests(unittest.TestCase):
     def test_cube_pin_is_1_8_41_everywhere(self):
-        self.assertEqual(config.CUBE_VERSION, "1.8.41")
+        self.assertEqual(config.CUBE_VERSION, "1.8.47")
         adapter = ROOT / "skills/semantic-crosscheck/adapters/cube"
         package = json.loads((adapter / "package.json").read_text())
-        self.assertEqual(package["dependencies"]["@cubejs-backend/server-core"], "1.8.41")
-        self.assertEqual(package["dependencies"]["@cubejs-backend/postgres-driver"], "1.8.41")
+        self.assertEqual(package["dependencies"]["@cubejs-backend/server-core"], "1.8.47")
+        self.assertEqual(package["dependencies"]["@cubejs-backend/postgres-driver"], "1.8.47")
         pins = json.loads((adapter / "native-sha256.json").read_text())
-        self.assertEqual(pins["cube_version"], "1.8.41")
+        self.assertEqual(pins["cube_version"], "1.8.47")
+        # Cube dropped x86_64-apple-darwin native builds in 1.8.42; the 1.8.47
+        # pin (v0.65.0) therefore carries four platforms, no macOS Intel.
         self.assertEqual(sorted(pins["assets"]),
-                         ["darwin-arm64-unknown", "darwin-x64-unknown", "linux-arm64-glibc",
+                         ["darwin-arm64-unknown", "linux-arm64-glibc",
                           "linux-x64-glibc", "win32-x64-unknown"])
         for asset in pins["assets"].values():
-            self.assertIn("/v1.8.41/", asset["url"])
+            self.assertIn("/v1.8.47/", asset["url"])
             self.assertEqual(len(asset["sha256"]), 64)
             self.assertGreater(asset["size"], 0)
 

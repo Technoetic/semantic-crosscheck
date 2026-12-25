@@ -39,8 +39,8 @@ SCRIPT_REF = "${CLAUDE_PLUGIN_ROOT}/skills/semantic-crosscheck/scripts/sxc.py"
 MANIFESTS = (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".codex-plugin/plugin.json",
              ".agents/plugins/marketplace.json")
 
-STAGE_MENTION = re.compile(r'sxc\.py"?\s+([a-z][a-z_-]*)')
-SLASH_COMMAND = re.compile(r"(?<![\w/.-])/(xc-[a-z]+(?:-[a-z]+)*)\b")
+STAGE_MENTION = re.compile(r'sxc\.py"?\s+([a-z][a-z0-9_-]*)')
+SLASH_COMMAND = re.compile(r"(?<![\w/.-])/(xc-[a-z0-9]+(?:-[a-z0-9]+)*)\b")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
 PINNED_ACTION = re.compile(r"[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}")

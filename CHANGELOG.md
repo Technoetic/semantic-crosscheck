@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.65.0] - 2026-12-25
+
+- SHACL 1.2 Profiling/Inference Rules declaration audit, ODCS v3.2.0 delta, SSSOM provenance audit, and the Cube 1.8.47 pin (zero new runtime dependencies, no network calls, default `build`/`report` outputs byte-identical to `v0.64.0`):
+  - **SHACL 1.2 declaration audit (`shacl12_profile.py`, `shacl12-profile` diagnostic stage, experimental)**: strict version 1 JSON declaration of profile imports, defined/used shapes, inference-rule `sh:sourceRule` provenance and node-expression coverage in the oracle-ledger status vocabulary (`shacl12_profile:schema`, `shacl12_profile:imports`, `shacl12_profile:shapes`, `shacl12_profile:inference_provenance`, `shacl12_profile:node_expression_coverage`). Working Draft discipline only (W3C Document License 2023; no specification text vendored), never a SHACL 1.2 conformance claim.
+  - **ODCS v3.2.0 delta (`odcs.py`)**: the export carries a contract-level `context` block (instructions/constraints; no fabricated `verifiedStatements`), and `odcs:v320_delta` audits the delta fields (semanticType enumeration, synonyms shape, vector dimensions/distanceMetric), counting any `verifiedStatements` as claims, never as verification evidence.
+  - **SSSOM provenance audit (`sssom.py`, `sssom` diagnostic stage, experimental)**: stdlib TSV audit of mapping justification vocabulary (semapv, sssom-schema 1.1.0a6 reference pin), lexical-only strong-predicate overclaims and duplicate rows (`sssom:schema`, `sssom:justification`, `sssom:duplicates`), with a normalized sorted TSV `--export`.
+  - **Cube pin 1.8.41 to 1.8.47**: takes the 1.8.46 dev-token scope fix and the 1.8.47 JWK `use`/`alg` fix. macOS Intel (`darwin-x64`) no longer has a pinned Cube native module (Cube dropped x86_64-apple-darwin native builds in 1.8.42; cubestored Intel already went in 1.8.40); pure-Python stages still run there and `cube-install` is an environment error.
+- Reference sources recorded in `docs/references.md`; new tests `tests/test_v0650_shacl12_sssom.py`; command docs `commands/xc-shacl12-profile.md` and `commands/xc-sssom.md`; rebuild the deterministic Antigravity package.
+- [Release notes and verification](docs/releases/v0.65.0.md)
+
 ## [0.64.0] - 2026-12-24
 
 - Absorb two verification-discipline patterns from `bsafdi/axionMultiPhysics` (BSD-3-Clause; pattern reimplementation only, no code copied; zero new runtime dependencies, no network calls, Cube stays pinned at `1.8.41`, default `build`/`report` outputs byte-identical to `v0.63.0`):
@@ -1567,4 +1577,5 @@ First release. Release notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 [0.61.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.61.0
 [0.62.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.62.0
 [0.63.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.63.0
+[0.65.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.65.0
 [0.64.0]: https://github.com/Technoetic/semantic-crosscheck/releases/tag/v0.64.0

@@ -31,7 +31,7 @@ PLATFORM_MATRIX: dict[str, dict[str, object]] = {
         "pg17_integration": "ci_integrated",
         "reason_hermit_jena": "ci_integrated",
         "cube_e2e_integration": "ci_integrated",
-        "notes": "Full CI integration target (Ubuntu x64, PG 17, Temurin Java 21, Jena 6.2.0, Node 22, Cube 1.8.41).",
+        "notes": "Full CI integration target (Ubuntu x64, PG 17, Temurin Java 21, Jena 6.2.0, Node 22, Cube 1.8.47).",
     },
     "linux-arm64-glibc": {
         "os": "linux",
@@ -62,12 +62,12 @@ PLATFORM_MATRIX: dict[str, dict[str, object]] = {
         "arch": "x64",
         "libc": "apple",
         "glibc_min": None,
-        "cube_native_pin": "supported",
+        "cube_native_pin": "unsupported",
         "ci_unit": "ci_unit_only",
         "pg17_integration": "not_measured",
         "reason_hermit_jena": "not_measured",
         "cube_e2e_integration": "not_measured",
-        "notes": "CI runs unit tests on macos-15-intel (Python 3.11/3.13); Cube/PG integration is not run in CI.",
+        "notes": "CI runs unit tests on macos-15-intel (Python 3.11/3.13); Cube dropped x86_64-apple-darwin native builds in 1.8.42, so the 1.8.47 pin has no macOS Intel native module (pure-Python stages only).",
     },
     "darwin-arm64-unknown": {
         "os": "macos",
@@ -91,7 +91,7 @@ PLATFORM_MATRIX: dict[str, dict[str, object]] = {
         "pg17_integration": "not_measured",
         "reason_hermit_jena": "not_measured",
         "cube_e2e_integration": "unsupported",
-        "notes": "musl and unpinned architectures have no Cube 1.8.41 native pin; pure Python stages remain unmeasured.",
+        "notes": "musl and unpinned architectures have no Cube 1.8.47 native pin; pure Python stages remain unmeasured.",
     },
 }
 

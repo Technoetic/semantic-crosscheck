@@ -49,7 +49,9 @@ from .result import EXIT_CONFIG, EXIT_ENV, Result, StageError
 
 PINS_FILE = "native-sha256.json"
 PACKAGES = ("@cubejs-backend/server-core", "@cubejs-backend/postgres-driver", "@cubejs-backend/native", "express")
-PLATFORMS = ("win32-x64-unknown", "linux-x64-glibc", "linux-arm64-glibc", "darwin-x64-unknown", "darwin-arm64-unknown")
+# Cube dropped x86_64-apple-darwin native builds in 1.8.42 (cubestored Intel went in 1.8.40),
+# so macOS Intel has no pinned native module from the 1.8.47 pin on; pure-Python stages still run.
+PLATFORMS = ("win32-x64-unknown", "linux-x64-glibc", "linux-arm64-glibc", "darwin-arm64-unknown")
 GLIBC_MIN = {"linux-x64-glibc": (2, 34), "linux-arm64-glibc": (2, 30)}   # highest GLIBC_ symbol index.node needs
 STEPS = ("npm_ci", "native_sha256", "extract", "smoke")
 MEMBER = "native/index.node"

@@ -67,7 +67,6 @@ class PlatformKeyTest(unittest.TestCase):
             (("linux", "x86_64", "glibc"), "linux-x64-glibc"),
             (("linux", "aarch64", "glibc"), "linux-arm64-glibc"),
             (("linux", "arm64", "glibc"), "linux-arm64-glibc"),
-            (("darwin", "x86_64", ""), "darwin-x64-unknown"),
             (("darwin", "arm64", ""), "darwin-arm64-unknown"),
         ]
         for args, key in cases:
@@ -75,7 +74,8 @@ class PlatformKeyTest(unittest.TestCase):
                 self.assertEqual(cube_install.platform_key(*args), key)
 
     def test_unsupported_platforms_are_environment_errors(self):
-        cases = [("linux", "x86_64", "musl"), ("linux", "x86_64", ""), ("linux", "riscv64", "glibc"),
+        # darwin x86_64: Cube dropped Intel macOS native builds in 1.8.42 (pin 1.8.47).
+        cases = [("darwin", "x86_64", ""), ("linux", "x86_64", "musl"), ("linux", "x86_64", ""), ("linux", "riscv64", "glibc"),
                  ("win32", "ARM64", ""), ("win32", "x86", ""), ("freebsd14", "amd64", ""), ("cygwin", "x86_64", ""),
                  ("darwin", "", "")]
         for args in cases:
@@ -95,11 +95,11 @@ class PinsTest(unittest.TestCase):
         self.lock = json.loads((ADAPTER / "package-lock.json").read_text(encoding="utf-8"))
         self.pins = cube_install.load_pins()
 
-    def test_native_pins_cover_the_five_platforms(self):
+    def test_native_pins_cover_the_four_platforms(self):
         self.assertEqual(self.pins["cube_version"], config.CUBE_VERSION)
         self.assertEqual(self.pins["member"], cube_install.MEMBER)
         self.assertEqual(sorted(self.pins["assets"]), sorted(["win32-x64-unknown", "linux-x64-glibc", "linux-arm64-glibc",
-                                                              "darwin-x64-unknown", "darwin-arm64-unknown"]))
+                                                              "darwin-arm64-unknown"]))
         for key, a in self.pins["assets"].items():
             with self.subTest(key=key):
                 self.assertEqual(a["url"], f"https://github.com/cube-js/cube/releases/download/v{config.CUBE_VERSION}/"
@@ -108,7 +108,7 @@ class PinsTest(unittest.TestCase):
                 self.assertIsInstance(a["size"], int)
                 self.assertGreater(a["size"], 1_000_000)
                 self.assertEqual(cube_install.pinned_asset(self.pins, key), a)
-        self.assertEqual(len({a["sha256"] for a in self.pins["assets"].values()}), 5)
+        self.assertEqual(len({a["sha256"] for a in self.pins["assets"].values()}), 4)
 
     def test_index_node_goes_where_the_package_loader_looks(self):
         # @cubejs-backend/native loads <package>/index.node or <package>/native/index.node; the tarball holds native/index.node
@@ -117,8 +117,8 @@ class PinsTest(unittest.TestCase):
 
     def test_damaged_pins_are_refused(self):
         key = "linux-x64-glibc"
-        damage = [("url", "http://github.com/cube-js/cube/releases/download/v1.8.41/x.tar.gz"),
-                  ("url", "https://example.org/cube-js/cube/releases/download/v1.8.41/x.tar.gz"),
+        damage = [("url", "http://github.com/cube-js/cube/releases/download/v1.8.47/x.tar.gz"),
+                  ("url", "https://example.org/cube-js/cube/releases/download/v1.8.47/x.tar.gz"),
                   ("sha256", "abc"), ("sha256", "F" * 64), ("size", True), ("size", 0), ("size", "22213579")]
         for field, value in damage:
             with self.subTest(field=field, value=value):

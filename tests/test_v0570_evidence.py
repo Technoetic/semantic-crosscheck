@@ -425,7 +425,7 @@ class DeclarationCoverage(unittest.TestCase):
                 args.require_full_coverage = True
                 res = odcs.run(self.cfg, args, Path(tmp))
                 self.assertEqual(res.status, "fail")
-                self.assertEqual(res.checks[-1].id, "odcs:coverage")
+                self.assertEqual(res.checks[-2].id, "odcs:coverage")  # v0.65.0 appends odcs:v320_delta after it
                 self.assertNotIn("CONSIGN", json.dumps(res.to_dict()))
 
     def test_quoted_identifiers_and_finite_bounds(self):

@@ -71,6 +71,7 @@ default.
 | `challenge`, `signature`, `pairs` (since v0.62.0) | [xc-verify.md](../../../commands/xc-verify.md) | `sxc.py challenge verify --config crosscheck.toml --out .sxc`, `sxc.py signature --config crosscheck.toml --catalog catalog.json --out .sxc`, `sxc.py pairs --config crosscheck.toml --out .sxc` |
 | `ossie` (since v0.63.0) | [xc-ossie.md](../../../commands/xc-ossie.md) | `sxc.py ossie --config crosscheck.toml --export ossie.yaml` (optional `--require-full-coverage`) |
 | `oracle-ledger` (since v0.64.0) | [xc-oracle-ledger.md](../../../commands/xc-oracle-ledger.md) | `sxc.py oracle-ledger --ledger ledger.json` (rejects `--config`); `sxc.py doctor --maturity` reports stage maturity labels |
+| `shacl12-profile`, `sssom` (since v0.65.0, experimental) | [xc-shacl12-profile.md](../../../commands/xc-shacl12-profile.md), [xc-sssom.md](../../../commands/xc-sssom.md) | `sxc.py shacl12-profile --declaration declaration.json`, `sxc.py sssom --mappings mappings.tsv [--export normalized.tsv]` (both reject `--config`) |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a

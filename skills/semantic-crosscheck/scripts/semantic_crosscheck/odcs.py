@@ -13,6 +13,14 @@ Export rules (metadata only, never row values or credentials):
   - ``apiVersion`` is pinned to ``v3.2.0``; ``semanticType`` uses the ODCS
     enumeration (``column``/``measure``/``dimension``) verified against
     datacontract-cli 1.3.0;
+  - the v3.2.0 delta (RFC 0034/0038/0041/0042) is audited as
+    ``odcs:v320_delta``: the export carries a contract-level ``context``
+    block (instructions and constraints only -- no ``verifiedStatements``
+    are fabricated, and any present in an audited document are counted as
+    claims, never as verification evidence), ``synonyms`` entries keep the
+    required ``synonym`` shape, and a ``vector`` logical type must declare
+    positive ``dimensions`` in ``logicalTypeOptions`` with a known
+    ``distanceMetric`` when one is named;
   - trusted SQL (``sql_violation`` predicates, gold SQL) is never copied
     into the export; only generated bound checks over declared columns;
   - the export file is written atomically and never overwrites the config.
@@ -114,6 +122,14 @@ def _header() -> str:
         "  purpose: Exported from crosscheck.toml by semantic-crosscheck.\n"
         "  usage: Review the configured semantic layer. crosscheck.toml remains authoritative.\n"
         '  limitations: "Metadata only. Filter values, credentials and trusted SQL are omitted."\n'
+        "context:\n"
+        "  instructions: >\n"
+        "    Review the configured semantic layer. crosscheck.toml remains authoritative;\n"
+        "    this contract is a derived metadata view.\n"
+        "  constraints:\n"
+        "    - id: metadata-only\n"
+        "      constraint: Do not treat this export as data; filter values, credentials and\n"
+        "        trusted SQL are omitted and must not be reconstructed from it.\n"
     )
 
 
@@ -240,6 +256,59 @@ def audit_export(cfg, text: str) -> dict:
     }
 
 
+SEMANTIC_TYPES = ("column", "measure", "dimension")
+DISTANCE_METRICS = ("cosine", "euclidean", "dotProduct", "manhattan", "hamming")
+
+
+def audit_v320_delta(schema, context=None) -> dict:
+    """Audit the ODCS v3.2.0 delta fields of a parsed schema (and context block).
+
+    ``semanticType`` must stay inside the v3.2.0 enumeration, ``synonyms``
+    entries must carry the required ``synonym`` text, and a ``vector``
+    logical type must declare positive integer ``dimensions`` (the pgvector
+    column width it would be checked against) with a known ``distanceMetric``
+    when named. ``verifiedStatements`` in a context block are counted as
+    claims: this audit never treats them as verification evidence.
+    """
+    findings = []
+    counts = {"properties": 0, "semantic_types": 0, "synonyms": 0,
+              "vector_properties": 0, "verified_statement_claims": 0}
+    if isinstance(context, dict):
+        statements = context.get("verifiedStatements") or []
+        if isinstance(statements, list):
+            counts["verified_statement_claims"] = len(statements)
+    for entity in schema if isinstance(schema, list) else []:
+        if not isinstance(entity, dict):
+            findings.append("entity_not_object")
+            continue
+        for prop in entity.get("properties") or []:
+            if not isinstance(prop, dict):
+                findings.append("property_not_object")
+                continue
+            counts["properties"] += 1
+            semantic_type = prop.get("semanticType")
+            if semantic_type is not None:
+                counts["semantic_types"] += 1
+                if semantic_type not in SEMANTIC_TYPES:
+                    findings.append("semantic_type_outside_enumeration")
+            for entry in prop.get("synonyms") or []:
+                counts["synonyms"] += 1
+                if not isinstance(entry, dict) or not isinstance(entry.get("synonym"), str) \
+                        or not entry["synonym"]:
+                    findings.append("synonym_without_text")
+            if prop.get("logicalType") == "vector":
+                counts["vector_properties"] += 1
+                options = prop.get("logicalTypeOptions") or {}
+                dimensions = options.get("dimensions") if isinstance(options, dict) else None
+                if isinstance(dimensions, bool) or not isinstance(dimensions, int) \
+                        or dimensions <= 0:
+                    findings.append("vector_without_positive_dimensions")
+                metric = options.get("distanceMetric") if isinstance(options, dict) else None
+                if metric is not None and metric not in DISTANCE_METRICS:
+                    findings.append("vector_unknown_distance_metric")
+    return {"ok": not findings, "findings": sorted(set(findings)), **counts}
+
+
 def executable(env=None) -> str | None:
     env = os.environ if env is None else env
     configured = env.get(DATACONTRACT_ENV)
@@ -322,6 +391,18 @@ def run(cfg, args, out) -> Result:
     res.add("odcs:datacontract_lint", status, "", **detail)
     covered = audited["full_coverage" if strict else "complete"]
     res.add("odcs:coverage", "pass" if covered else "fail", "", require_full_coverage=strict, **audited)
+    try:
+        delta = audit_v320_delta(json.loads(text.partition("\nschema:\n")[2]),
+                                 context={"instructions": "exported"})
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        delta = {"ok": False, "findings": ["unparseable_export"], "properties": 0,
+                 "semantic_types": 0, "synonyms": 0, "vector_properties": 0,
+                 "verified_statement_claims": 0}
+    res.add("odcs:v320_delta", "pass" if delta["ok"] else "fail", "",
+            findings=",".join(delta["findings"]), properties=delta["properties"],
+            semantic_types=delta["semantic_types"], synonyms=delta["synonyms"],
+            vector_properties=delta["vector_properties"],
+            verified_statement_claims=delta["verified_statement_claims"])
     if not audited["complete"]:
         res.next_safe_action = "review missing or changed declaration IDs before replacing the contract"
     elif not covered:
@@ -335,5 +416,7 @@ def run(cfg, args, out) -> Result:
         "The ODCS export is a derived metadata view. crosscheck.toml stays authoritative.",
         "datacontract lint validates the export document only. No data checks have been executed.",
         "Trusted SQL, filter values and row values are never exported. Consumers may ignore customProperties.",
+        "ODCS context verifiedStatements, where present, are claims by the contract author, "
+        "not verification evidence; this export fabricates none.",
     ]
     return res

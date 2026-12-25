@@ -9,8 +9,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@cubejs-backend/postgres-driver": "1.8.41",
-    "@cubejs-backend/server-core": "1.8.41",
+    "@cubejs-backend/postgres-driver": "1.8.47",
+    "@cubejs-backend/server-core": "1.8.47",
     "express": "4.22.3"
   }
 }

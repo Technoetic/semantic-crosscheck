@@ -58,6 +58,8 @@ python skills/semantic-crosscheck/scripts/sxc.py <stage> [--config PATH] [--out 
 | `pairs` | 짝 아티팩트 `source_id` 교차 바인딩·산출물 다이제스트 검사(진단) | 별도 옵션 없음 | `pairs/result.json` |
 | `ossie` | Apache Ossie(OSI 0.1.1) 시맨틱 모델 YAML 내보내기·독립 재독·손실 공시(진단) | `--export FILE`, `--require-full-coverage` | `ossie/result.json`, 지정한 `--export` 파일 |
 | `oracle-ledger` | 오라클 실행 기록 감사: 재시도 체인·품질 게이트 판정, 엔진 실패를 findings·거부와 분리(진단) | `--ledger FILE`; `--config` 불가 | `oracle_ledger/result.json` |
+| `shacl12-profile` | SHACL 1.2 Profiling/Inference Rules 선언 감사: profile import·정의/사용 shape·추론 provenance·node expression 커버리지(실험, Working Draft 규율이며 적합성 주장이 아님) | `--declaration FILE`; `--config` 불가 | `shacl12_profile/result.json` |
+| `sssom` | SSSOM 매핑 provenance 감사: justification 어휘·어휘 일치만으로 exactMatch를 주장하는 과잉 주장·중복 행(실험) | `--mappings FILE`, `--export FILE`; `--config` 불가 | `sssom/result.json`, 지정한 `--export` 파일 |
 
 나머지 네 단계 `shacl-repair`·`grain`·`okf`·`knowledge-evolution`의 옵션은 영문 부록의 [Optional diagnostic contracts](#optional-diagnostic-contracts) 표에 있습니다.
 

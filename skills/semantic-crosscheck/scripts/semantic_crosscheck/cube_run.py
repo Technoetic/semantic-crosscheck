@@ -16,7 +16,7 @@
   a query the client gave up on also stops in PostgreSQL instead of running on and holding Cube's queue. The timeout is set twice because Cube's Postgres driver runs `SET statement_timeout` from
   CUBEJS_DB_QUERY_TIMEOUT (default 10 minutes, also its queue's execution timeout) on every connection, overriding the
   PGOPTIONS default; PGOPTIONS also makes every Cube session read-only.
-- The SQL planner is pinned: Cube 1.8.41 reads CUBEJS_TESSERACT_SQL_PLANNER (default true, Tesseract; false selects the
+- The SQL planner is pinned: Cube 1.8.47 reads CUBEJS_TESSERACT_SQL_PLANNER (default true, Tesseract; false selects the
   legacy planner, which Cube says it will remove), and the runner sets it to true itself, so neither Cube's implicit
   default nor an inherited value decides which planner serves a result. serve() records the planner it started the
   child with next to the Cube version on client.runtime (runtime_facts), the cube stage writes both into cube:meta and
@@ -141,7 +141,7 @@ def load_install_record(home: Path) -> tuple[dict | None, str]:
     return rec, "verified"
 
 
-def cube_home(version: str = "1.8.41") -> Path:
+def cube_home(version: str = "1.8.47") -> Path:
     """Absolute per-user install location of the adapter (override with SXC_CUBE_HOME; a relative value is resolved
     against the current directory)."""
     if os.environ.get("SXC_CUBE_HOME"):

@@ -157,8 +157,8 @@ Direct dependencies pinned in `skills/semantic-crosscheck/adapters/cube/package.
 
 | Package | Version | Licence |
 |---|---|---|
-| @cubejs-backend/server-core | 1.8.41 | Apache-2.0 |
-| @cubejs-backend/postgres-driver | 1.8.41 | Apache-2.0 |
+| @cubejs-backend/server-core | 1.8.47 | Apache-2.0 |
+| @cubejs-backend/postgres-driver | 1.8.47 | Apache-2.0 |
 | express | 4.22.3 | MIT |
 
 The lockfile pins the complete transitive tree with each package's licence field. For this release the
@@ -171,8 +171,8 @@ packages (`@cubejs-backend/*`) are Apache-2.0.
 
 | Package | Version | Note |
 |---|---|---|
-| `@cubejs-backend/native` | 1.8.41 | its script would download the native module without an integrity check; `cube-install` fetches and verifies it instead (below) |
-| `@cubejs-backend/cubestore` | 1.8.41 | Cube Store is not used: the adapter runs with the in-memory cache and queue driver |
+| `@cubejs-backend/native` | 1.8.47 | its script would download the native module without an integrity check; `cube-install` fetches and verifies it instead (below) |
+| `@cubejs-backend/cubestore` | 1.8.47 | Cube Store is not used: the adapter runs with the in-memory cache and queue driver |
 | `es5-ext` | 0.10.64 | a postinstall script (`_postinstall.js`); nothing in the adapter depends on it |
 | `fsevents` | 2.3.3 | an optional dependency installed on macOS only |
 
@@ -190,7 +190,7 @@ added, is-in-ssh and powershell-utils, are MIT; the Cube packages stayed at 1.8.
 
 | Component | Version | Licence | Source |
 |---|---|---|---|
-| @cubejs-backend/native (`native/index.node`) | 1.8.41 | Apache-2.0 (package licence field) | `native-<platform>-fallback.tar.gz` assets of the Cube v1.8.41 GitHub release, downloaded at install time and pinned by size and SHA-256 in `native-sha256.json` |
+| @cubejs-backend/native (`native/index.node`) | 1.8.47 | Apache-2.0 (package licence field) | `native-<platform>-fallback.tar.gz` assets of the Cube v1.8.47 GitHub release, downloaded at install time and pinned by size and SHA-256 in `native-sha256.json` |
 
 On Linux the pinned modules need glibc 2.34 or later (x64) and 2.30 or later (arm64), the highest
 `GLIBC_` symbol versions they reference.
@@ -471,3 +471,13 @@ filters. No pgvector code is copied, installed or bundled.
 Cube stays pinned at 1.8.41 in v0.59.0: 1.8.45 ships only four native
 fallback assets (darwin-x64 disappeared in 1.8.42), so bumping would
 drop macOS Intel support, a decision left to the operator.
+
+Cube moves to 1.8.47 in v0.65.0, taking the 1.8.46 dev-token scope fix for
+`/cubejs-system/v1` routes and the 1.8.47 JWK `use`/`alg` handling fix. The
+operator decision deferred since v0.59.0 is now taken explicitly: macOS Intel
+(`darwin-x64`) has no pinned Cube native module, because Cube dropped
+x86_64-apple-darwin native builds in 1.8.42 (cubestored Intel already went in
+1.8.40, so it was absent at the 1.8.41 pin too). Pure-Python stages still run
+on macOS Intel; `cube-install` there is an environment error. The four
+`native-sha256.json` hashes were measured from the downloaded v1.8.47
+fallback assets.

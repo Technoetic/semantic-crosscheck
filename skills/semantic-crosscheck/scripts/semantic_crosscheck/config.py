@@ -22,7 +22,7 @@ from .result import EXIT_CONFIG, StageError
 AGGS = ("sum", "count", "min", "max")
 DEFINED_KINDS = ("has_child", "has_parent", "contains_class", "class_with_child", "class_used_as_part")
 STRATA = ("top", "mid", "leaf", "leaf_parent", "deep", "shared", "empty")
-CUBE_VERSION = "1.8.41"           # the adapter's package-lock and native hashes are pinned to this release
+CUBE_VERSION = "1.8.47"           # the adapter's package-lock and native hashes are pinned to this release
 PAIR_KEY_CAP = 2000              # keys per V3 pair query (shape_q: the sample and chunk size); the least budget
 TABLES = ("version", "source", "entities", "hierarchies", "shapes", "measures", "ontology", "cube", "verify", "gold",
           "semantic_preflight", "data_rules", "decisions", "prior_insights", "findings", "claims", "universes", "census",

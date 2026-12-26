@@ -17,6 +17,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 if __package__:
     from .verify_release_bundle import REPO, V2_SCHEMA, EXPECTED_JOBS, INTEGRATION_JOB, verify
@@ -76,6 +77,71 @@ def api(endpoint, **kwargs):
     return json.loads(raw) if raw else None
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Inspect GitHub's temporary-download redirect before making another request."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def temporary_download(endpoint, *, accept="application/octet-stream"):
+    """Obtain the exact GitHub log or asset bytes, never forwarding the job token.
+
+    GitHub may respond with bytes or with an expiring HTTPS Location. Fetch a
+    fresh Location for each bounded retry. Never print signed URLs or bodies.
+    """
+    require(re.fullmatch(rf"{BASE}/(?:actions/jobs/[1-9][0-9]*/logs|releases/assets/[1-9][0-9]*)",
+                         endpoint), "unexpected authenticated download endpoint")
+    token = os.environ.get("GH_TOKEN")
+    require(token, "repository workflow token missing")
+    opener = urllib.request.build_opener(NoRedirect())
+    for attempt in range(3):
+        stage = "GitHub API"
+        status = None
+        try:
+            request = urllib.request.Request(f"https://api.github.com/{endpoint}", headers={
+                "Authorization": f"Bearer {token}", "Accept": accept,
+                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "semantic-crosscheck-release",
+            })
+            try:
+                with opener.open(request, timeout=60) as response:
+                    return bounded_download(response)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (301, 302, 303, 307, 308):
+                    raise
+                with exc:
+                    location = exc.headers.get("Location", "")
+                parts = urlsplit(location)
+                require(parts.scheme == "https" and parts.hostname
+                        and not parts.username and not parts.password and not parts.fragment,
+                        "invalid temporary download location")
+            stage = "temporary download"
+            # An entirely new request intentionally carries no Authorization.
+            with opener.open(urllib.request.Request(location, headers={
+                "User-Agent": "semantic-crosscheck-release",
+            }), timeout=60) as response:
+                return bounded_download(response)
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            exc.close()
+            retry = status in (429, 500, 502, 503, 504) or (
+                stage == "temporary download" and status in (403, 404, 410)
+            )
+            if not retry:
+                raise RuntimeError(f"{stage} failed: HTTP {status}") from None
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        if attempt < 2:
+            time.sleep(3)
+    raise RuntimeError(f"{stage} failed after retries: HTTP {status or 'transport error'}")
+
+
+def bounded_download(response):
+    raw = response.read(MAX_ASSET + 1)
+    require(len(raw) <= MAX_ASSET, "download exceeds size limit")
+    return raw
+
+
 def ref(endpoint):
     return api(f"{BASE}/git/ref/{endpoint}")
 
@@ -126,7 +192,7 @@ def validate_run(run_id, event, branch, commit, tree, workflow_id):
     integration = next(j for j in jobs if j["name"] == INTEGRATION_JOB)
     require(any(s["name"] == "Unit and integration tests (no skips)" and s["conclusion"] == "success"
                 for s in integration["steps"]), "integration test step missing or unsuccessful")
-    log = gh(f"{BASE}/actions/jobs/{number(integration['id'])}/logs")
+    log = temporary_download(f"{BASE}/actions/jobs/{number(integration['id'])}/logs")
     result = parse_log(log, tree)
     if event != "pull_request":
         require(result["checkout_sha"] == commit, "integration checkout commit mismatch")
@@ -291,7 +357,7 @@ def download_asset(asset, target, *, public, tag):
         opener = urllib.request.build_opener(HttpsRedirect())
         raw = public_download(opener, url)
     else:
-        raw = gh(f"{BASE}/releases/assets/{asset_id}", accept="application/octet-stream")
+        raw = temporary_download(f"{BASE}/releases/assets/{asset_id}")
     require(len(raw) == asset["size"], "downloaded asset size mismatch")
     target.write_bytes(raw)
 

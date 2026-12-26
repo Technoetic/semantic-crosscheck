@@ -1,6 +1,8 @@
 """Offline negative controls for repository-scoped release workflow evidence."""
 import argparse
 import copy
+import io
+import os
 from pathlib import Path
 import sys
 import subprocess
@@ -70,7 +72,7 @@ class RunTest(unittest.TestCase):
     def invoke(self, raw=None):
         with patch.object(flow, "api", side_effect=[
             self.run, {"total_count": len(self.jobs), "jobs": self.jobs}, self.run,
-        ]), patch.object(flow, "gh", return_value=raw if raw is not None else log()):
+        ]), patch.object(flow, "temporary_download", return_value=raw if raw is not None else log()):
             return flow.validate_run(self.id, "push", "main", COMMIT, TREE, 1)
 
     def test_success_preserves_job_attempts(self):
@@ -110,6 +112,75 @@ class RunTest(unittest.TestCase):
     def test_actual_non_pr_checkout_must_equal_release_commit(self):
         with self.assertRaises(ValueError):
             self.invoke(log(commit=PR_COMMIT))
+
+
+class TemporaryDownloadTest(unittest.TestCase):
+    url = f"https://api.github.com/{flow.BASE}/actions/jobs/123/logs"
+    endpoint = f"{flow.BASE}/actions/jobs/123/logs"
+    location = "https://example.org/temporary?signature=secret-value"
+
+    def response(self, payload):
+        return io.BytesIO(payload)
+
+    def error(self, code, *, redirect=False):
+        return urllib.error.HTTPError(self.url, code, "redacted",
+                                      {"Location": self.location} if redirect else {}, io.BytesIO())
+
+    def invoke(self, opener):
+        with patch.dict(os.environ, {"GH_TOKEN": "synthetic-test-token"}), \
+                patch.object(flow.urllib.request, "build_opener", return_value=opener):
+            return flow.temporary_download(self.endpoint)
+
+    def test_redirect_drops_authorization_and_preserves_bytes(self):
+        opener = Mock()
+        opener.open.side_effect = [self.error(302, redirect=True), self.response(b"actual log")]
+        self.assertEqual(self.invoke(opener), b"actual log")
+        requests = [call.args[0] for call in opener.open.call_args_list]
+        self.assertEqual(requests[0].full_url, self.url)
+        self.assertEqual(requests[0].get_header("Authorization"), "Bearer synthetic-test-token")
+        self.assertEqual(requests[1].full_url, self.location)
+        self.assertIsNone(requests[1].get_header("Authorization"))
+
+    def test_direct_bytes_are_supported(self):
+        opener = Mock()
+        opener.open.return_value = self.response(b"direct")
+        self.assertEqual(self.invoke(opener), b"direct")
+        self.assertEqual(opener.open.call_count, 1)
+
+    def test_expired_redirect_reobtains_location(self):
+        opener = Mock()
+        opener.open.side_effect = [self.error(302, redirect=True), self.error(403),
+                                   self.error(302, redirect=True), self.response(b"fresh")]
+        with patch.object(flow.time, "sleep") as sleep:
+            self.assertEqual(self.invoke(opener), b"fresh")
+        self.assertEqual(opener.open.call_count, 4)
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_api_error_fails_closed_and_redacts_credentials(self):
+        opener = Mock()
+        opener.open.side_effect = self.error(403)
+        with self.assertRaisesRegex(RuntimeError, "^GitHub API failed: HTTP 403$"):
+            self.invoke(opener)
+        self.assertEqual(opener.open.call_count, 1)
+
+    def test_non_https_redirect_rejected(self):
+        self.location = "http://example.org/temporary?signature=secret-value"
+        opener = Mock()
+        opener.open.side_effect = self.error(302, redirect=True)
+        with self.assertRaisesRegex(ValueError, "^invalid temporary download location$"):
+            self.invoke(opener)
+        self.assertEqual(opener.open.call_count, 1)
+
+    def test_oversize_and_retry_limit(self):
+        opener = Mock()
+        opener.open.return_value = self.response(b"long")
+        with patch.object(flow, "MAX_ASSET", 3), self.assertRaisesRegex(ValueError, "size limit"):
+            self.invoke(opener)
+        opener.reset_mock()
+        opener.open.side_effect = [self.error(503) for _ in range(3)]
+        with patch.object(flow.time, "sleep"), self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+            self.invoke(opener)
+        self.assertEqual(opener.open.call_count, 3)
 
 
 class EvidenceTest(unittest.TestCase):
@@ -282,7 +353,7 @@ class PublicationBoundaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "verification.json"
             asset = {"id": 1, "name": path.name, "state": "uploaded", "size": 3}
-            with patch.object(flow, "gh", return_value=b"bad!"):
+            with patch.object(flow, "temporary_download", return_value=b"bad!"):
                 with self.assertRaises(ValueError):
                     flow.download_asset(asset, path, public=False, tag=TAG)
                 self.assertFalse(path.exists())

@@ -126,10 +126,10 @@ class TemporaryDownloadTest(unittest.TestCase):
         return urllib.error.HTTPError(self.url, code, "redacted",
                                       {"Location": self.location} if redirect else {}, io.BytesIO())
 
-    def invoke(self, opener):
+    def invoke(self, opener, endpoint=None):
         with patch.dict(os.environ, {"GH_TOKEN": "synthetic-test-token"}), \
                 patch.object(flow.urllib.request, "build_opener", return_value=opener):
-            return flow.temporary_download(self.endpoint)
+            return flow.temporary_download(endpoint or self.endpoint)
 
     def test_redirect_drops_authorization_and_preserves_bytes(self):
         opener = Mock()
@@ -138,6 +138,7 @@ class TemporaryDownloadTest(unittest.TestCase):
         requests = [call.args[0] for call in opener.open.call_args_list]
         self.assertEqual(requests[0].full_url, self.url)
         self.assertEqual(requests[0].get_header("Authorization"), "Bearer synthetic-test-token")
+        self.assertEqual(requests[0].get_header("Accept"), "application/vnd.github+json")
         self.assertEqual(requests[1].full_url, self.location)
         self.assertIsNone(requests[1].get_header("Authorization"))
 
@@ -145,6 +146,18 @@ class TemporaryDownloadTest(unittest.TestCase):
         opener = Mock()
         opener.open.return_value = self.response(b"direct")
         self.assertEqual(self.invoke(opener), b"direct")
+        self.assertEqual(opener.open.call_count, 1)
+
+    def test_release_asset_uses_binary_accept_and_rejects_other_endpoint(self):
+        opener = Mock()
+        opener.open.return_value = self.response(b"asset")
+        endpoint = f"{flow.BASE}/releases/assets/123"
+        self.assertEqual(self.invoke(opener, endpoint), b"asset")
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, f"https://api.github.com/{endpoint}")
+        self.assertEqual(request.get_header("Accept"), "application/octet-stream")
+        with self.assertRaisesRegex(ValueError, "unexpected authenticated download endpoint"):
+            self.invoke(opener, "repos/other/repo/actions/jobs/123/logs")
         self.assertEqual(opener.open.call_count, 1)
 
     def test_expired_redirect_reobtains_location(self):

@@ -84,7 +84,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def temporary_download(endpoint, *, accept="application/octet-stream"):
+def temporary_download(endpoint):
     """Obtain the exact GitHub log or asset bytes, never forwarding the job token.
 
     GitHub may respond with bytes or with an expiring HTTPS Location. Fetch a
@@ -92,6 +92,10 @@ def temporary_download(endpoint, *, accept="application/octet-stream"):
     """
     require(re.fullmatch(rf"{BASE}/(?:actions/jobs/[1-9][0-9]*/logs|releases/assets/[1-9][0-9]*)",
                          endpoint), "unexpected authenticated download endpoint")
+    # Logs and binary release assets have different documented media types.
+    # Logs reject octet-stream (HTTP 415); assets require it for raw bytes.
+    accept = ("application/vnd.github+json" if endpoint.endswith("/logs")
+              else "application/octet-stream")
     token = os.environ.get("GH_TOKEN")
     require(token, "repository workflow token missing")
     opener = urllib.request.build_opener(NoRedirect())

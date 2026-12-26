@@ -223,10 +223,11 @@ def bundle_files(args, tree, tag_object, runs, repo, folder):
         "runs": runs,
     }
     proof = folder / "verification.json"
-    proof.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    proof.write_bytes((json.dumps(evidence, indent=2, sort_keys=True) + "\n").encode("utf-8"))
     paths = [folder / name, proof, folder / "SHA256SUMS"]
-    paths[-1].write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in paths[:2]),
-                         encoding="ascii")
+    paths[-1].write_bytes("".join(
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in paths[:2]
+    ).encode("ascii"))
     verify(folder, args.tag, repo)
     return paths
 

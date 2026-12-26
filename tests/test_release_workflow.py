@@ -167,6 +167,12 @@ class EvidenceTest(unittest.TestCase):
             folder = repo / "assets"
             folder.mkdir()
             flow.bundle_files(args, tree, tag_object, self.doc["runs"], repo, folder)
+            # Release evidence and checksum manifests must use identical LF bytes
+            # on Windows and POSIX; verification must not normalize CRLF.
+            for filename in ("verification.json", "SHA256SUMS"):
+                raw = (folder / filename).read_bytes()
+                self.assertTrue(raw.endswith(b"\n"))
+                self.assertNotIn(b"\r", raw)
             self.assertEqual(bundle.verify(folder, TAG, repo)["commit"], commit)
             git("tag", "-d", TAG)
             git("tag", TAG)

@@ -71,6 +71,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Record integration checked-out source
+        shell: bash
+        run: |
+          printf 'integration source: commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.13'  # purrdf (SHACL 1.2 EvalNodeExpr/Infer oracle) needs Python 3.13+
@@ -460,7 +464,7 @@ jobs:
       - name: sqruff PostgreSQL SQL lint (demo gold queries)
         run: sqruff lint --ignore-local-config --config .sqruff demo/gold
       - name: Workflow security static analysis (zizmor)
-        run: zizmor --offline .github/workflows/tests.yml
+        run: zizmor --offline .github/workflows/tests.yml .github/workflows/prepare-release.yml .github/workflows/publish-release.yml
       - name: Python requirements vulnerability audit (pip-audit)
         run: >-
           python -m pip_audit --no-deps --disable-pip --progress-spinner off

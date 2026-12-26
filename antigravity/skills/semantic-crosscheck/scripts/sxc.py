@@ -8,7 +8,7 @@ cube-replay, tlp, shacl-corpus, expect, shacl-repair, grain, okf, boundary-schem
 sql-structure, knowledge-evolution, data-rules, measure-oracle, plan-compare, ontop, robot, rdfunit,
 contracts, self-audit, morph-kgc, odcs, ossie, pgvector-defaults, decisions, claims, universes, census, impact,
 error-report, guardrail, constant-sensitivity, report-audit, challenge, signature, pairs, oracle-ledger,
-shacl12-profile, sssom.
+shacl12-profile, sssom, mapping-evidence.
 Each stage writes <out>/<stage>/result.json (counts and check ids only, never row values) and exits with
 0 pass, 1 a check failed or could not run, 2 configuration or usage error, 3 environment missing.
 
@@ -49,7 +49,7 @@ _UNRESOLVED = object()
 _STANDALONE_NO_CFG = {
     "counterexample", "cube-replay", "tlp", "shacl-corpus",
     "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc",
-    "pgvector-defaults", "error-report", "oracle-ledger", "shacl12-profile", "sssom",
+    "pgvector-defaults", "error-report", "oracle-ledger", "shacl12-profile", "sssom", "mapping-evidence",
 }
 
 STAGES = {
@@ -100,6 +100,7 @@ STAGES = {
     "oracle-ledger": "oracle_ledger",
     "shacl12-profile": "shacl12_profile",
     "sssom": "sssom",
+    "mapping-evidence": "mapping_evidence",
 }
 NEEDS_CONFIG = {"demo", "build", "reason", "cube", "verify", "report", "expect", "grain", "semantic-preflight",
                 "data-rules", "measure-oracle", "ontop", "robot", "rdfunit", "contracts", "odcs", "ossie",
@@ -109,7 +110,7 @@ DIAGNOSTIC_STAGES = {"shacl-repair", "grain", "okf", "knowledge-evolution", "bou
                      "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit",
                      "morph-kgc", "odcs", "ossie", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact",
                      "error-report", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature",
-                     "pairs", "oracle-ledger", "shacl12-profile", "sssom"}
+                     "pairs", "oracle-ledger", "shacl12-profile", "sssom", "mapping-evidence"}
 DEFAULT_CONFIG = "crosscheck.toml"
 
 
@@ -590,6 +591,10 @@ def parser(*, audit_errors=False) -> argparse.ArgumentParser:
                    help="SSSOM TSV mapping set to audit")
     s.add_argument("--export", default=None, metavar="FILE",
                    help="write the normalized, sorted SSSOM TSV export to FILE (never the input)")
+    s = sub.add_parser("mapping-evidence", parents=[common], allow_abbrev=False,
+                       help="audit scoped mapping identity, provenance and declared evaluation coverage (experimental)")
+    s.add_argument("--spec", required=True, metavar="FILE",
+                   help="strict version 1 JSON with cases, expected slots and observations")
     return p
 
 
@@ -601,7 +606,7 @@ def config_path(stage: str, given: str | None) -> Path | None:
             raise StageError("counterexample uses synthetic fixtures, not --config; pass the trusted SQL instead "
                              "(--reference-sql and --candidate-sql, or --metamorphic-sql)", EXIT_CONFIG)
         return None
-    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc", "pgvector-defaults", "error-report", "oracle-ledger", "shacl12-profile", "sssom"}:
+    if stage in {"cube-replay", "tlp", "shacl-corpus", "shacl-repair", "knowledge-evolution", "boundary-schema", "plan-compare", "morph-kgc", "pgvector-defaults", "error-report", "oracle-ledger", "shacl12-profile", "sssom", "mapping-evidence"}:
         if given is not None:
             raise StageError(f"{stage} uses standalone synthetic inputs, not --config", EXIT_CONFIG)
         return None
@@ -642,7 +647,7 @@ def _summary(res: Result, path, quiet: bool) -> str:
                                 "ossie", "pgvector_defaults", "knowledge_evolution", "boundary_schema", "contracts", "self_audit",
                                 "decisions", "claims", "universes", "census", "impact", "error_report", "guardrail",
                                 "constant_sensitivity", "report_audit", "challenge", "signature", "pairs", "oracle_ledger",
-                                "shacl12_profile", "sssom"}
+                                "shacl12_profile", "sssom", "mapping_evidence"}
                   or 'constraint_audit' in res.inputs or 'spec_sources' in res.inputs
                   or getattr(res, '_suppress_paths', False))
     if standalone:
@@ -817,20 +822,22 @@ def _diagnostic_cli_inputs(argv):
         # Also sanitize a boundary command preceded by invalid global options.
         # The first recognized stage keeps other commands' dispatch unchanged.
         found = next(((index, value) for index, value in enumerate(argv) if value in STAGES), None)
-        if found is None or found[1] != 'boundary-schema':
+        if found is None or found[1] not in {'boundary-schema', 'mapping-evidence', 'sssom'}:
             return None
         offset = found[0]
     args = argparse.Namespace(stage=argv[offset], spec=None, config=None, out=None, quiet=False,
                               revisit_before=None, revisit_after=None, control_balance=None,
                               representation_audit=None, query_provenance=None,
                               refutation_audit=None, ddl_equivalence=None, epistemic_contracts=None,
-                              export=None, allowlist=None, show=None, recall=None, sql=[], _boundary_inputs=[])
+                              export=None, mappings=None, allowlist=None, show=None, recall=None, sql=[],
+                              _boundary_inputs=[], _mapping_evidence_inputs=[], _sssom_inputs=[],
+                              _mapping_options=[])
     fields = {"--spec": "spec", "--config": "config", "--out": "out",
               "--revisit-before": "revisit_before", "--revisit-after": "revisit_after",
               "--control-balance": "control_balance", "--representation-audit": "representation_audit",
               "--query-provenance": "query_provenance", "--refutation-audit": "refutation_audit",
               "--ddl-equivalence": "ddl_equivalence", "--epistemic-contracts": "epistemic_contracts",
-              "--export": "export", "--allowlist": "allowlist",
+              "--export": "export", "--mappings": "mappings", "--allowlist": "allowlist",
               "--show": "show", "--recall": "recall"}
     tokens = argv[offset + 1:]
     if "--" in tokens:
@@ -839,6 +846,8 @@ def _diagnostic_cli_inputs(argv):
         option, sep, value = token.partition("=")
         if option == "--quiet":
             args.quiet = True
+        if args.stage in ("mapping-evidence", "sssom") and option in ("--spec", "--mappings", "--config", "--export", "--out", "--universe"):
+            args._mapping_options.append(option)
         if option == "--sql":
             if sep:
                 args.sql.append(value)
@@ -850,10 +859,18 @@ def _diagnostic_cli_inputs(argv):
                 setattr(args, fields[option], value)
                 if args.stage == 'boundary-schema' and option in ('--spec', '--config'):
                     args._boundary_inputs.append(value)
+                if args.stage == 'mapping-evidence' and option in ('--spec', '--config'):
+                    args._mapping_evidence_inputs.append(value)
+                if args.stage == 'sssom' and option in ('--mappings', '--config'):
+                    args._sssom_inputs.append(value)
             elif index + 1 < len(tokens) and not tokens[index + 1].startswith("--"):
                 setattr(args, fields[option], tokens[index + 1])
                 if args.stage == 'boundary-schema' and option in ('--spec', '--config'):
                     args._boundary_inputs.append(tokens[index + 1])
+                if args.stage == 'mapping-evidence' and option in ('--spec', '--config'):
+                    args._mapping_evidence_inputs.append(tokens[index + 1])
+                if args.stage == 'sssom' and option in ('--mappings', '--config'):
+                    args._sssom_inputs.append(tokens[index + 1])
     return args
 
 
@@ -905,11 +922,11 @@ def _diagnostic_prepare(args, out):
 
 def _diagnostic_write(res, out, args=None):
     try:
-        if res.stage == 'boundary_schema' and out is not None:
-            from semantic_crosscheck import boundary_schema
-            boundary_schema.prepare_run(args, out)
+        if res.stage in {'boundary_schema', 'mapping_evidence', 'sssom'} and out is not None:
+            mod = importlib.import_module(f'semantic_crosscheck.{res.stage}')
+            mod.prepare_run(args, out)
             ensure_out(out)
-            boundary_schema.prepare_run(args, out)
+            mod.prepare_run(args, out)
         if out is not None:
             # Never follow a stale temporary hardlink/symlink when writing.
             (Path(out) / res.stage / "result.json.part").unlink(missing_ok=True)
@@ -922,11 +939,11 @@ def _diagnostic_write(res, out, args=None):
 def _diagnostic_usage_failure(args, raw_argv=()):
     stage_name = args.stage.replace("-", "_")
     candidate = _diagnostic_output(args)
-    if args.stage == 'boundary-schema':
+    if args.stage in {'boundary-schema', 'mapping-evidence', 'sssom'}:
         # Unsupported argv may conceal an input path. Remove only an unlinked,
         # non-aliased own v1 receipt; perform no new writes.
-        discard_own_verdict(candidate, 'boundary_schema', protected_paths=raw_argv, config_hint=args.config)
-        res = Result('boundary_schema')
+        discard_own_verdict(candidate, stage_name, protected_paths=raw_argv, config_hint=args.config)
+        res = Result(stage_name)
         res.add('stage', 'error', reason='invalid_diagnostic_arguments')
         print(_summary(res, None, args.quiet), file=sys.stderr)
         return EXIT_CONFIG
@@ -1051,6 +1068,12 @@ def main(argv=None) -> int:
     stage = args.stage
     if stage == 'boundary-schema':
         args._boundary_inputs = diagnostic_inputs._boundary_inputs
+    elif stage in {'mapping-evidence', 'sssom'}:
+        options = diagnostic_inputs._mapping_options
+        if len(options) != len(set(options)) or '--config' in options or '--universe' in options:
+            return _diagnostic_usage_failure(diagnostic_inputs, argv)
+        args._mapping_evidence_inputs = diagnostic_inputs._mapping_evidence_inputs
+        args._sssom_inputs = diagnostic_inputs._sssom_inputs
     diagnostic_mode = stage in DIAGNOSTIC_STAGES
     audit_mode = stage == "counterexample" and args.constraint_audit is not None
     if stage == "counterexample" and args.scenario is None and args.mutation_operator is None and args.witness_schema is None and args.constraint_audit is None:

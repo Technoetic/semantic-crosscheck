@@ -57,7 +57,7 @@ SCENARIOS = {
 STAGES = "static/stages.txt"
 # Only these explicitly optional additions may differ from the historical stage list.
 # All build/report output goldens remain byte-identical.
-NEW_STAGES = {"data-rules", "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit", "morph-kgc", "odcs", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact", "error-report", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature", "pairs", "ossie", "oracle-ledger", "shacl12-profile", "sssom"}
+NEW_STAGES = {"data-rules", "measure-oracle", "plan-compare", "ontop", "robot", "rdfunit", "contracts", "self-audit", "morph-kgc", "odcs", "pgvector-defaults", "decisions", "claims", "universes", "census", "impact", "error-report", "guardrail", "constant-sensitivity", "report-audit", "challenge", "signature", "pairs", "ossie", "oracle-ledger", "shacl12-profile", "sssom", "mapping-evidence"}
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4}|Z)?")
 ENGINE = re.compile(r'"engine_sha256": "[0-9a-f]{64}"')
 CONFIG = re.compile(r'"config_sha256": "[0-9a-f]{64}"')  # demo config Cube pin moved in v0.56.0

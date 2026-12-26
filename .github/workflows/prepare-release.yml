@@ -1,0 +1,60 @@
+name: Prepare Release Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: New stable release tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      commit:
+        description: Exact merged main commit SHA
+        required: true
+        type: string
+      pr_number:
+        description: Merged release PR number
+        required: true
+        type: string
+      pr_run:
+        description: Successful Tests run ID for the merged PR head
+        required: true
+        type: string
+      main_run:
+        description: Successful Tests run ID for the exact main push
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: semantic-crosscheck-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Technoetic/semantic-crosscheck'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Check evidence, create annotated tag, explicitly dispatch tag Tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          PR_RUN: ${{ inputs.pr_run }}
+          MAIN_RUN: ${{ inputs.main_run }}
+        run: |
+          python tools/release_workflow.py prepare --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" \
+            --pr-number "$PR_NUMBER" --pr-run "$PR_RUN" --main-run "$MAIN_RUN"

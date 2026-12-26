@@ -72,6 +72,7 @@ default.
 | `ossie` (since v0.63.0) | [xc-ossie.md](../../xc-ossie/SKILL.md) | `sxc.py ossie --config crosscheck.toml --export ossie.yaml` (optional `--require-full-coverage`) |
 | `oracle-ledger` (since v0.64.0) | [xc-oracle-ledger.md](../../xc-oracle-ledger/SKILL.md) | `sxc.py oracle-ledger --ledger ledger.json` (rejects `--config`); `sxc.py doctor --maturity` reports stage maturity labels |
 | `shacl12-profile`, `sssom` (since v0.65.0, experimental) | [xc-shacl12-profile.md](../../xc-shacl12-profile/SKILL.md), [xc-sssom.md](../../xc-sssom/SKILL.md) | `sxc.py shacl12-profile --declaration declaration.json`, `sxc.py sssom --mappings mappings.tsv [--export normalized.tsv]` (both reject `--config`) |
+| `mapping-evidence` (since v0.66.0, experimental) | [xc-mapping-evidence.md](../../xc-mapping-evidence/SKILL.md) | `sxc.py mapping-evidence --spec evidence.json` (rejects `--config`) |
 
 `measure-oracle` independently computes one bounded global SUM/COUNT from raw
 rows and compares an explicitly authored Cube query. It requires `--spec`, a
